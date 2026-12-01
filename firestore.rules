@@ -41,5 +41,11 @@ service cloud.firestore {
       allow list: if true;
       allow get, write: if isValidId(staffId);
     }
+
+    // Storefront traffic & per-link visits analytics collection
+    match /visits/{visitId} {
+      allow list: if true;
+      allow get, create: if isValidId(visitId);
+    }
   }
 }

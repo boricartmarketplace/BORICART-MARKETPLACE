@@ -93,6 +93,46 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   // Package Offers & Bundle Deals State (Buy 1, Buy 2, Buy 3 + Free Gifts)
   const [packageOffers, setPackageOffers] = useState<ProductPackageOffer[]>([]);
+  const [autoSyncPackagePrices, setAutoSyncPackagePrices] = useState<boolean>(true);
+
+  const buildSyncedPackageOffers = (
+    regPrice: number | '',
+    promoPrice: number | '',
+    existingOffers: ProductPackageOffer[]
+  ): ProductPackageOffer[] => {
+    const reg = Number(regPrice) || 0;
+    const promo = Number(promoPrice) || 0;
+    const unitPrice = promo > 0 ? promo : reg;
+    if (unitPrice <= 0) return existingOffers;
+    const struckUnit = promo > 0 && reg > promo ? reg : Math.round(unitPrice * 1.3);
+
+    const source = existingOffers.length > 0 ? existingOffers : createDefaultPackageOffers(unitPrice);
+    return source.map((offer) => {
+      const units = Math.max(1, Number(offer.units) || 1);
+      const multiplier = units === 1 ? 1 : units === 2 ? 0.92 : units === 3 ? 0.85 : 0.8;
+      return {
+        ...offer,
+        price: units === 1 ? unitPrice : Math.round(unitPrice * multiplier) * units,
+        originalPrice: struckUnit * units,
+      };
+    });
+  };
+
+  const handleRegularPriceChange = (rawVal: string) => {
+    const nextReg: number | '' = rawVal !== '' ? Number(rawVal) : '';
+    setRegularPrice(nextReg);
+    if (autoSyncPackagePrices) {
+      setPackageOffers((prev) => buildSyncedPackageOffers(nextReg, promotionalPrice, prev));
+    }
+  };
+
+  const handlePromotionalPriceChange = (rawVal: string) => {
+    const nextPromo: number | '' = rawVal !== '' ? Number(rawVal) : '';
+    setPromotionalPrice(nextPromo);
+    if (autoSyncPackagePrices) {
+      setPackageOffers((prev) => buildSyncedPackageOffers(regularPrice, nextPromo, prev));
+    }
+  };
 
   const createDefaultPackageOffers = (price: number): ProductPackageOffer[] => {
     const p = price > 0 ? price : 35000;
@@ -273,6 +313,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setFaqsList([]);
       setPackageOffers(createDefaultPackageOffers(35000));
     }
+    setAutoSyncPackagePrices(true);
     setErrorMessage(null);
     setAiSuccessMessage(null);
     setActiveTab('basics');
@@ -401,14 +442,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   // Package Deals & Bundle Offers Handlers
   const handleAutoCalculateOffers = () => {
-    const base = Number(promotionalPrice) || Number(regularPrice) || 35000;
+    const reg = Number(regularPrice) || 0;
+    const promo = Number(promotionalPrice) || 0;
+    const base = promo > 0 ? promo : reg || 35000;
+    const struckUnit = promo > 0 && reg > promo ? reg : Math.round(base * 1.3);
+    setAutoSyncPackagePrices(true);
     setPackageOffers([
       {
         id: packageOffers[0]?.id || 'offer-1',
         title: packageOffers[0]?.title || 'Buy 1 Piece (Single Pack)',
         units: 1,
         price: base,
-        originalPrice: Math.round(base * 1.3),
+        originalPrice: struckUnit,
         badge: packageOffers[0]?.badge || 'Standard Starter Pack',
         gift: packageOffers[0]?.gift || '',
         isFreeDelivery: Boolean(packageOffers[0]?.isFreeDelivery),
@@ -419,7 +464,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         title: packageOffers[1]?.title || 'Buy 2 Pieces (Double Pack - Most Popular)',
         units: 2,
         price: Math.round(base * 0.92) * 2,
-        originalPrice: Math.round(base * 1.3) * 2,
+        originalPrice: struckUnit * 2,
         badge: packageOffers[1]?.badge || '🔥 MOST POPULAR',
         gift: packageOffers[1]?.gift || 'Free Extra Attachment + Scrub Cloth',
         isFreeDelivery: true,
@@ -430,7 +475,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         title: packageOffers[2]?.title || 'Buy 3 Pieces (Family Pack - Best Value)',
         units: 3,
         price: Math.round(base * 0.85) * 3,
-        originalPrice: Math.round(base * 1.3) * 3,
+        originalPrice: struckUnit * 3,
         badge: packageOffers[2]?.badge || '⚡ BEST VALUE',
         gift: packageOffers[2]?.gift || 'Free 2 Extra Attachments + VIP Gift Bag',
         isFreeDelivery: true,
@@ -457,6 +502,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   };
 
   const handleUpdatePackageOffer = (id: string, field: keyof ProductPackageOffer, value: any) => {
+    if (field === 'price' || field === 'originalPrice') {
+      setAutoSyncPackagePrices(false);
+    }
     setPackageOffers(
       packageOffers.map((o) => (o.id === id ? { ...o, [field]: value } : o))
     );
@@ -1073,8 +1121,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           min="0"
                           placeholder="e.g. 35000"
                           value={regularPrice}
-                          onChange={(e) => setRegularPrice(e.target.value ? Number(e.target.value) : '')}
-                          className="w-full text-sm font-black bg-white border-2 border-gray-300 rounded-xl pl-8 pr-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-gray-950 shadow-2xs"
+                          onChange={(e) => handleRegularPriceChange(e.target.value)}
+                          className="w-full text-sm font-black tabular-nums bg-white border-2 border-gray-300 rounded-xl pl-8 pr-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-gray-950 shadow-2xs"
                         />
                       </div>
                       <span className="text-[10px] text-gray-500 mt-1 block">Full standard retail price</span>
@@ -1091,11 +1139,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           min="0"
                           placeholder="e.g. 26500"
                           value={promotionalPrice}
-                          onChange={(e) => setPromotionalPrice(e.target.value ? Number(e.target.value) : '')}
-                          className="w-full text-sm font-black bg-white border-2 border-gray-300 rounded-xl pl-8 pr-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-[#D98200] shadow-2xs"
+                          onChange={(e) => handlePromotionalPriceChange(e.target.value)}
+                          className="w-full text-sm font-black tabular-nums bg-white border-2 border-gray-300 rounded-xl pl-8 pr-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-[#D98200] shadow-2xs"
                         />
                       </div>
-                      <span className="text-[10px] text-gray-500 mt-1 block">Active price on sales page if set</span>
+                      <span className="text-[10px] text-gray-500 mt-1 block">Active price on sales page if set (leave blank to use Regular Price)</span>
                     </div>
 
                     <div>
@@ -1107,10 +1155,34 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         min="0"
                         value={stockQuantity}
                         onChange={(e) => setStockQuantity(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full text-sm font-bold bg-white border-2 border-gray-300 rounded-xl px-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-gray-900 shadow-2xs"
+                        className="w-full text-sm font-bold tabular-nums bg-white border-2 border-gray-300 rounded-xl px-3 py-2.5 focus:border-[#F5A623] focus:outline-none text-gray-900 shadow-2xs"
                       />
                       <span className="text-[10px] text-gray-500 mt-1 block">Inventory stock counter</span>
                     </div>
+                  </div>
+
+                  {/* Direct-to-Consumer Live Price Sync Indicator */}
+                  <div className="p-3 bg-white rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <label className="flex items-center gap-2 font-bold text-gray-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoSyncPackagePrices}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAutoSyncPackagePrices(checked);
+                          if (checked) {
+                            setPackageOffers((prev) => buildSyncedPackageOffers(regularPrice, promotionalPrice, prev));
+                          }
+                        }}
+                        className="w-4 h-4 accent-[#F5A623] rounded"
+                      />
+                      <span>Auto-sync Direct-to-Consumer Offer Prices (Buy 1, 2, 3) when selling price changes</span>
+                    </label>
+                    {(Number(promotionalPrice) > 0 || Number(regularPrice) > 0) && (
+                      <span className="text-[11px] font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                        Live DTC Price: ₦{(Number(promotionalPrice) || Number(regularPrice)).toLocaleString('en-NG')}
+                      </span>
+                    )}
                   </div>
 
                   {/* Delivery Rules for this Product */}
@@ -2098,8 +2170,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         min="0"
                         placeholder="38000"
                         value={regularPrice}
-                        onChange={(e) => setRegularPrice(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623] font-bold text-gray-900"
+                        onChange={(e) => handleRegularPriceChange(e.target.value)}
+                        className="w-full text-xs tabular-nums bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623] font-bold text-gray-900"
                       />
                     </div>
 
@@ -2112,8 +2184,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         min="0"
                         placeholder="29500"
                         value={promotionalPrice}
-                        onChange={(e) => setPromotionalPrice(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623] text-gray-900"
+                        onChange={(e) => handlePromotionalPriceChange(e.target.value)}
+                        className="w-full text-xs tabular-nums bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623] text-gray-900"
                       />
                     </div>
 

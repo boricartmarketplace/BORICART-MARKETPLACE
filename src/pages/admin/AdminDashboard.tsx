@@ -37,6 +37,8 @@ import {
   Globe,
   Share2,
   Copy,
+  Zap,
+  Activity,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminRole, PixelSettings, HeroAdSlide } from '../../types';
@@ -51,6 +53,8 @@ import {
   updateStoreSettings,
   seedInitialDatabase,
   uploadProductImage,
+  getPageVisits,
+  getLagosDateKey,
 } from '../../firebase/services';
 import { ProductFormModal } from './ProductFormModal';
 import { CategoryFormModal } from './CategoryFormModal';
@@ -61,7 +65,8 @@ import { PixelSettingsCard } from './PixelSettingsCard';
 import { OfflinePosModal } from './OfflinePosModal';
 import { ProfitReportsTab } from './ProfitReportsTab';
 import { AdLinksCampaignTab } from './AdLinksCampaignTab';
-import { generateShareUrl } from '../../services/pixelService';
+import { TrafficAnalyticsTab } from './TrafficAnalyticsTab';
+import { generateShareUrl, initPixels } from '../../services/pixelService';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
 
 interface AdminDashboardProps {
@@ -73,7 +78,18 @@ interface AdminDashboardProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
 }
 
-type TabType = 'overview' | 'products' | 'categories' | 'orders' | 'profit-reports' | 'pages-cms' | 'staff' | 'settings' | 'ad-links';
+type TabType =
+  | 'overview'
+  | 'products'
+  | 'categories'
+  | 'orders'
+  | 'traffic'
+  | 'pixels'
+  | 'profit-reports'
+  | 'pages-cms'
+  | 'staff'
+  | 'settings'
+  | 'ad-links';
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   products,
@@ -85,19 +101,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const { user, logout, adminRole, staffUser, switchRole } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [todayVisitorCount, setTodayVisitorCount] = useState<number>(0);
+  const [todayViewCount, setTodayViewCount] = useState<number>(0);
+
+  useEffect(() => {
+    const todayKey = getLagosDateKey();
+    getPageVisits(1000)
+      .then((rows) => {
+        const todays = rows.filter((r) => r.dateKey === todayKey);
+        setTodayVisitorCount(new Set(todays.map((r) => r.visitorId)).size);
+        setTodayViewCount(todays.length);
+      })
+      .catch(() => {});
+  }, [activeTab]);
 
   // Role permissions:
   // - overall_admin: all tabs
-  // - store_keeper: overview, products, categories, profit-reports, ad-links
+  // - store_keeper: overview, products, categories, traffic, pixels, profit-reports, ad-links
   // - order_dispatcher: overview, orders
   const allowedTabs = useMemo(() => {
     if (adminRole === 'store_keeper') {
-      return ['overview', 'products', 'categories', 'profit-reports', 'ad-links'] as TabType[];
+      return ['overview', 'products', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
     }
     if (adminRole === 'order_dispatcher') {
       return ['overview', 'orders'] as TabType[];
     }
-    return ['overview', 'products', 'categories', 'orders', 'profit-reports', 'pages-cms', 'staff', 'settings', 'ad-links'] as TabType[];
+    return [
+      'overview',
+      'products',
+      'categories',
+      'orders',
+      'traffic',
+      'pixels',
+      'profit-reports',
+      'pages-cms',
+      'staff',
+      'settings',
+      'ad-links',
+    ] as TabType[];
   }, [adminRole]);
 
   // Safety fallback if active tab not allowed
@@ -577,6 +618,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  // Dedicated Pixel Save Handler (Meta, Google, TikTok, Pinterest)
+  const handleSavePixels = async (updatedPixels: PixelSettings) => {
+    try {
+      setPixels(updatedPixels);
+      await updateStoreSettings({
+        ...settings,
+        pixels: updatedPixels,
+      });
+      initPixels(updatedPixels);
+      await onRefreshData();
+      showActionNotice(
+        'success',
+        'Meta, Google & TikTok Pixels successfully installed and activated across your store!'
+      );
+    } catch (err: any) {
+      console.error('Error saving pixels:', err);
+      showActionNotice('error', 'Failed to save pixel configuration. Please try again.');
+    }
+  };
+
   // Handle Database Re-seed
   const handleReseed = () => {
     setDeleteConfirm({
@@ -766,6 +827,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           )}
 
+          {allowedTabs.includes('traffic') && (
+            <button
+              onClick={() => setActiveTab('traffic')}
+              className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'traffic'
+                  ? 'border-[#F5A623] text-[#F5A623]'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5 text-[#F5A623]" />
+              <span>Traffic & Links</span>
+            </button>
+          )}
+
+          {allowedTabs.includes('pixels') && (
+            <button
+              onClick={() => setActiveTab('pixels')}
+              className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'pixels'
+                  ? 'border-[#F5A623] text-[#F5A623]'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 text-[#F5A623]" />
+              <span>Pixels (Meta/Google/TikTok)</span>
+            </button>
+          )}
+
           {allowedTabs.includes('profit-reports') && (
             <button
               onClick={() => setActiveTab('profit-reports')}
@@ -918,7 +1007,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">
                     Collected Revenue
                   </span>
-                  <div className="text-2xl font-black text-[#333333] mt-1">
+                  <div className="text-2xl font-black text-[#333333] mt-1 tabular-nums">
                     {formatNaira(totalRevenue)}
                   </div>
                   <span className="text-xs text-gray-400 font-semibold">
@@ -930,6 +1019,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Today's Traffic & Pixel Quick Strip */}
+            {allowedTabs.includes('traffic') && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div
+                  onClick={() => setActiveTab('traffic')}
+                  className="bg-white p-5 rounded-2xl border border-gray-200 hover:border-[#F5A623] transition-colors flex items-center justify-between cursor-pointer"
+                >
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                      Site Visitors Today (WAT)
+                    </span>
+                    <div className="flex items-baseline gap-2.5 mt-1 tabular-nums">
+                      <span className="text-2xl font-black text-[#1F1F1F]">
+                        {todayVisitorCount.toLocaleString()}
+                      </span>
+                      <span className="text-xs font-semibold text-gray-500">
+                        ({todayViewCount.toLocaleString()} page views)
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-[#D98200] mt-1 inline-block">
+                      View per-link visits & traffic sources →
+                    </span>
+                  </div>
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <Activity className="w-5 h-5" />
+                  </div>
+                </div>
+
+                {allowedTabs.includes('pixels') && (
+                  <div
+                    onClick={() => setActiveTab('pixels')}
+                    className="bg-white p-5 rounded-2xl border border-gray-200 hover:border-[#F5A623] transition-colors flex items-center justify-between cursor-pointer"
+                  >
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                        Ad Tracking Pixels
+                      </span>
+                      <div className="text-sm font-extrabold text-[#1F1F1F] mt-1.5">
+                        Meta: {pixels.facebookPixelId ? 'Installed' : 'Not set'} · Google:{' '}
+                        {pixels.googleTagId ? 'Installed' : 'Not set'} · TikTok:{' '}
+                        {pixels.tiktokPixelId ? 'Installed' : 'Not set'}
+                      </div>
+                      <span className="text-xs font-bold text-[#D98200] mt-1 inline-block">
+                        Configure Meta, Google & TikTok Pixels →
+                      </span>
+                    </div>
+                    <div className="w-11 h-11 rounded-xl bg-amber-50 text-[#D98200] flex items-center justify-center shrink-0">
+                      <Zap className="w-5 h-5" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Quick Actions & Recent Orders */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -2361,7 +2504,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               {/* CARD 5: MARKETING & TRACKING PIXELS (FACEBOOK, GOOGLE, TIKTOK, PINTEREST) */}
-              <PixelSettingsCard pixels={pixels} onChange={setPixels} />
+              <PixelSettingsCard
+                pixels={pixels}
+                onChange={setPixels}
+                onSave={handleSavePixels}
+              />
 
               {/* Submit Buttons */}
               <div className="pt-2 flex items-center justify-between">
@@ -2375,6 +2522,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </form>
           </div>
+        )}
+
+        {/* TAB: SITE TRAFFIC, PER-LINK VISITS & TRAFFIC SOURCES */}
+        {activeTab === 'traffic' && (
+          <TrafficAnalyticsTab
+            products={products}
+            customDomain={customDomain}
+          />
+        )}
+
+        {/* TAB: DEDICATED META, GOOGLE & TIKTOK PIXEL INSTALLATION */}
+        {activeTab === 'pixels' && (
+          <PixelSettingsCard
+            pixels={pixels}
+            onChange={setPixels}
+            onSave={handleSavePixels}
+            standalone
+          />
         )}
 
         {/* TAB 8: AD CAMPAIGN LINKS & TRACKING */}

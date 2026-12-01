@@ -74,14 +74,28 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [isCheckoutVisible, setIsCheckoutVisible] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  // Sync selected package when product data updates
+  // Sync selected package & image smoothly whenever live product data updates from backend
   useEffect(() => {
     if (product.packageOffers && product.packageOffers.length > 0) {
-      const pop = product.packageOffers.find((p) => p.isPopular) || product.packageOffers[0];
-      setSelectedPackage(pop.id);
-      setQuantity(pop.units || 1);
+      setSelectedPackage((prev) => {
+        const stillExists = product.packageOffers!.find((p) => String(p.id) === String(prev));
+        if (stillExists) {
+          setQuantity(stillExists.units || 1);
+          return prev;
+        }
+        const pop = product.packageOffers!.find((p) => p.isPopular) || product.packageOffers![0];
+        setQuantity(pop.units || 1);
+        return pop.id;
+      });
     }
-  }, [product.packageOffers]);
+  }, [product.packageOffers, product.regularPrice, product.promotionalPrice, product.updatedAt]);
+
+  useEffect(() => {
+    const validImgs = [product.mainImage, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean);
+    if (product.mainImage && (!selectedImage || !validImgs.includes(selectedImage))) {
+      setSelectedImage(product.mainImage);
+    }
+  }, [product.mainImage, product.images]);
 
   // Live Countdown Timer state
   const timerHoursInitial = product.timerHours || 24;
@@ -648,19 +662,36 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
 
-        {/* ================= AD CONVERSION QUICK JUMP BANNER ================= */}
+        {/* ================= AD CONVERSION QUICK JUMP BANNER + LIVE DTC PRICE ================= */}
         <div className="bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50 border-2 border-[#F5A623] rounded-2xl p-4 sm:p-5 shadow-xs text-center space-y-2.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-black text-[#D98200] uppercase tracking-wider">
-            <Flame className="w-4 h-4 text-[#D98200] fill-current animate-bounce" />
-            <span>⚡ TODAY'S DIRECT PROMOTIONAL SALE • 100% PAY ON DELIVERY</span>
+            <Flame className="w-4 h-4 text-[#D98200] fill-current" />
+            <span>TODAY'S DIRECT PROMOTIONAL SALE • 100% PAY ON DELIVERY</span>
           </div>
+
+          <div className="flex flex-wrap items-baseline justify-center gap-2.5 pt-0.5 tabular-nums">
+            <span className="text-2xl sm:text-3xl font-black text-[#111111]">
+              {formatNaira(basePrice)}
+            </span>
+            {isDiscounted && (
+              <>
+                <span className="text-sm sm:text-base font-bold text-gray-400 line-through">
+                  {formatNaira(product.regularPrice)}
+                </span>
+                <span className="text-xs font-extrabold text-[#B91C1C]">
+                  Save {discountPercent}%
+                </span>
+              </>
+            )}
+          </div>
+
           <p className="text-xs sm:text-sm text-gray-800 font-bold max-w-xl mx-auto leading-relaxed">
             Ready to claim your discount package? Skip the long text and fill the 60-second delivery form below with ₦0 upfront payment.
           </p>
           <div className="pt-0.5">
             <button
               onClick={() => scrollToOrderForm('smooth')}
-              className="inline-flex items-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md transition-all cursor-pointer transform hover:scale-102"
+              className="inline-flex items-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md transition-all cursor-pointer"
             >
               <span>Go Directly to Package Deals & Order Form</span>
               <ArrowDown className="w-4 h-4 stroke-[3]" />

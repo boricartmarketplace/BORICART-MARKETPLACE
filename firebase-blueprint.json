@@ -97,6 +97,27 @@
         "createdAt": { "type": "string" }
       },
       "required": ["email", "role"]
+    },
+    "PageVisit": {
+      "title": "PageVisit",
+      "description": "Storefront visitor and per-link traffic analytics record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "visitorId": { "type": "string", "maxLength": 100 },
+        "path": { "type": "string", "maxLength": 300 },
+        "pageLabel": { "type": "string", "maxLength": 200 },
+        "pageType": { "type": "string", "enum": ["home", "product", "shop", "category", "checkout", "other"] },
+        "productSlug": { "type": "string", "maxLength": 200 },
+        "source": { "type": "string", "maxLength": 100 },
+        "medium": { "type": "string", "maxLength": 100 },
+        "campaign": { "type": "string", "maxLength": 150 },
+        "referrer": { "type": "string", "maxLength": 500 },
+        "deviceType": { "type": "string", "enum": ["Mobile", "Desktop"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["dateKey", "visitorId", "path", "pageLabel", "pageType", "source", "deviceType", "createdAt"]
     }
   },
   "firestore": {
@@ -119,6 +140,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },
       "description": "Authorized administrators"
+    },
+    "/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/PageVisit" },
+      "description": "Daily site traffic, per-link visits, and traffic sources"
     }
   }
 }

@@ -8,10 +8,13 @@ import {
   deleteDoc,
   query,
   where,
+  onSnapshot,
+  orderBy,
+  limit,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from './config';
-import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminUser, AdminRole } from '../types';
+import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminUser, AdminRole, PageVisit } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS, DEFAULT_SETTINGS, INITIAL_STAFF, INITIAL_ORDERS, DEFAULT_STATE_DELIVERY_FEES } from '../data/initialCatalog';
 
 // Collection references
@@ -20,6 +23,7 @@ const CATEGORIES_COLLECTION = 'categories';
 const ORDERS_COLLECTION = 'orders';
 const SETTINGS_COLLECTION = 'settings';
 const ADMINS_COLLECTION = 'admins';
+const VISITS_COLLECTION = 'visits';
 
 // Local storage keys for instant, resilient offline/online dual persistence
 const STORAGE_KEY_PRODUCTS = 'boricart_catalog_products';
@@ -27,6 +31,8 @@ const STORAGE_KEY_CATEGORIES = 'boricart_catalog_categories';
 const STORAGE_KEY_SETTINGS = 'boricart_store_settings';
 const STORAGE_KEY_STAFF = 'boricart_staff_members';
 const STORAGE_KEY_ORDERS = 'boricart_customer_orders';
+const STORAGE_KEY_VISITS = 'boricart_page_visits';
+const STORAGE_KEY_VISITOR_ID = 'boricart_visitor_id';
 const STORAGE_KEY_SEEDED = 'boricart_database_seeded';
 const STORAGE_KEY_DELETED_PRODUCT_IDS = 'boricart_deleted_product_ids';
 const STORAGE_KEY_DELETED_CATEGORY_IDS = 'boricart_deleted_category_ids';
@@ -247,9 +253,26 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     );
 
-    // Update local cache with non-deleted items only
+    // ALWAYS sync fresh Firestore data back into local cache so direct-to-consumer pages never display stale prices
     if (!onlyPublished) {
       setLocalCache(STORAGE_KEY_PRODUCTS, products);
+    } else {
+      const existingCache = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+      const mergedCache = [...products];
+      existingCache.forEach((cachedItem) => {
+        const existsInFresh = mergedCache.some(
+          (p) => p.id === cachedItem.id || (cachedItem.slug && p.slug === cachedItem.slug)
+        );
+        if (
+          !existsInFresh &&
+          cachedItem.status === 'draft' &&
+          !deletedIds.has(cachedItem.id) &&
+          (!cachedItem.slug || !deletedIds.has(cachedItem.slug))
+        ) {
+          mergedCache.push(cachedItem);
+        }
+      });
+      setLocalCache(STORAGE_KEY_PRODUCTS, mergedCache);
     }
 
     return products;
@@ -315,6 +338,90 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
     const found = cached.find((p) => p.slug === slug || p.id === slug);
     return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug) ? found : null;
   }
+}
+
+/**
+ * Real-time Firestore subscription for a single product by slug or ID.
+ * Guarantees that when an admin updates a product price or offer in the backend,
+ * any open Direct-to-Consumer product page reflects the new price immediately.
+ */
+export function subscribeToProduct(
+  slugOrId: string,
+  onUpdate: (product: Product | null) => void
+): () => void {
+  if (!slugOrId) return () => {};
+  const deletedIds = getDeletedProductIds();
+  if (deletedIds.has(slugOrId)) return () => {};
+
+  const syncSingleToCache = (fresh: Product) => {
+    const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+    const idx = cached.findIndex((p) => p.id === fresh.id || (fresh.slug && p.slug === fresh.slug));
+    if (idx >= 0) {
+      cached[idx] = fresh;
+    } else {
+      cached.unshift(fresh);
+    }
+    setLocalCache(STORAGE_KEY_PRODUCTS, cached);
+  };
+
+  const unsubscribes: Array<() => void> = [];
+
+  try {
+    const slugQuery = query(collection(db, PRODUCTS_COLLECTION), where('slug', '==', slugOrId));
+    const unsubSlug = onSnapshot(
+      slugQuery,
+      (snapshot) => {
+        if (!snapshot.empty) {
+          const docSnap = snapshot.docs[0];
+          const data = docSnap.data() as Omit<Product, 'id'>;
+          if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
+            onUpdate(null);
+            return;
+          }
+          const freshProduct: Product = { id: docSnap.id, ...data };
+          syncSingleToCache(freshProduct);
+          onUpdate(freshProduct);
+        }
+      },
+      (err) => {
+        console.warn('Live product slug listener notice:', err);
+      }
+    );
+    unsubscribes.push(unsubSlug);
+
+    const docRef = doc(db, PRODUCTS_COLLECTION, slugOrId);
+    const unsubId = onSnapshot(
+      docRef,
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() as Omit<Product, 'id'>;
+          if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
+            onUpdate(null);
+            return;
+          }
+          const freshProduct: Product = { id: docSnap.id, ...data };
+          syncSingleToCache(freshProduct);
+          onUpdate(freshProduct);
+        }
+      },
+      (err) => {
+        console.warn('Live product id listener notice:', err);
+      }
+    );
+    unsubscribes.push(unsubId);
+  } catch (err) {
+    console.warn('Could not attach live product listener:', err);
+  }
+
+  return () => {
+    unsubscribes.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    });
+  };
 }
 
 export async function saveProduct(productData: Partial<Product> & { name: string }): Promise<Product> {
@@ -389,17 +496,18 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     updatedAt: now,
   };
 
-  // 1. Optimistic Local Cache Update
+  // 1. Optimistic Local Cache Update (dedupe by both id and slug so old copies never shadow updates)
   const cachedProducts = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
-  const existingIdx = cachedProducts.findIndex((p) => p.id === id);
+  const filteredCache = cachedProducts.filter((p) => p.id !== id && p.slug !== slug);
+  const existingIdx = cachedProducts.findIndex((p) => p.id === id || p.slug === slug);
   if (existingIdx >= 0) {
-    cachedProducts[existingIdx] = productToSave;
+    filteredCache.splice(Math.min(existingIdx, filteredCache.length), 0, productToSave);
   } else {
-    cachedProducts.unshift(productToSave);
+    filteredCache.unshift(productToSave);
   }
-  setLocalCache(STORAGE_KEY_PRODUCTS, cachedProducts);
+  setLocalCache(STORAGE_KEY_PRODUCTS, filteredCache);
 
-  // 2. Persist to Firestore
+  // 2. Persist to Firestore (full overwrite so removed promotionalPrice or updated packageOffers replace old values)
   try {
     const cleanPayload = stripUndefined(productToSave);
     await setDoc(doc(db, PRODUCTS_COLLECTION, id), cleanPayload);
@@ -1029,5 +1137,127 @@ export async function updateStaffStatus(id: string, status: 'active' | 'suspende
     await updateDoc(doc(db, ADMINS_COLLECTION, id), { status });
   } catch (error) {
     console.warn('Firestore staff status update warning:', error);
+  }
+}
+
+// =================== SITE TRAFFIC, PER-LINK VISITS & SOURCE ANALYTICS ===================
+
+/**
+ * Returns YYYY-MM-DD in Africa/Lagos (WAT) timezone for accurate daily visitor tracking.
+ */
+export function getLagosDateKey(date: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(date);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback below
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+export function getOrCreateVisitorId(): string {
+  if (typeof window === 'undefined') return 'server-visitor';
+  try {
+    const existing = localStorage.getItem(STORAGE_KEY_VISITOR_ID);
+    if (existing && existing.length >= 8) return existing;
+    const generated = `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(STORAGE_KEY_VISITOR_ID, generated);
+    return generated;
+  } catch {
+    return `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+export async function recordPageVisit(input: {
+  path: string;
+  pageLabel: string;
+  pageType: PageVisit['pageType'];
+  productSlug?: string;
+  source: string;
+  medium?: string;
+  campaign?: string;
+  referrer?: string;
+}): Promise<PageVisit | null> {
+  if (typeof window === 'undefined') return null;
+
+  const now = new Date();
+  const isMobile = /android|iphone|ipad|ipod|mobile|blackberry|opera mini|iemobile/i.test(
+    navigator.userAgent || ''
+  );
+  const visitId = `vis-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const visit: PageVisit = {
+    id: visitId,
+    dateKey: getLagosDateKey(now),
+    visitorId: getOrCreateVisitorId(),
+    path: (input.path || '/').slice(0, 300),
+    pageLabel: (input.pageLabel || 'Store Page').slice(0, 200),
+    pageType: input.pageType,
+    productSlug: input.productSlug ? input.productSlug.slice(0, 200) : undefined,
+    source: (input.source || 'Direct').slice(0, 100),
+    medium: input.medium ? input.medium.slice(0, 100) : undefined,
+    campaign: input.campaign ? input.campaign.slice(0, 150) : undefined,
+    referrer: input.referrer ? input.referrer.slice(0, 500) : undefined,
+    deviceType: isMobile ? 'Mobile' : 'Desktop',
+    createdAt: now.toISOString(),
+  };
+
+  // 1. Update local cache (keep latest 500 locally for instant fallback)
+  const localVisits = getLocalCache<PageVisit[]>(STORAGE_KEY_VISITS) || [];
+  const nextLocal = [visit, ...localVisits].slice(0, 500);
+  setLocalCache(STORAGE_KEY_VISITS, nextLocal);
+
+  // 2. Persist to Firestore so all customer phones/browsers aggregate in Admin Dashboard
+  try {
+    await setDoc(doc(db, VISITS_COLLECTION, visitId), stripUndefined(visit));
+  } catch (error) {
+    console.warn('Firestore visit record warning:', error);
+  }
+
+  return visit;
+}
+
+export async function getPageVisits(maxRecords = 2500): Promise<PageVisit[]> {
+  const localVisits = getLocalCache<PageVisit[]>(STORAGE_KEY_VISITS) || [];
+  try {
+    const q = query(
+      collection(db, VISITS_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(maxRecords)
+    );
+    const snapshot = await getDocs(q);
+    const remoteVisits: PageVisit[] = [];
+    snapshot.forEach((docSnap) => {
+      remoteVisits.push({ id: docSnap.id, ...(docSnap.data() as Omit<PageVisit, 'id'>) });
+    });
+
+    // Merge any uncommitted local visits
+    const seen = new Set(remoteVisits.map((v) => v.id));
+    localVisits.forEach((lv) => {
+      if (!seen.has(lv.id)) {
+        remoteVisits.push(lv);
+      }
+    });
+
+    remoteVisits.sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+
+    if (remoteVisits.length > 0) {
+      setLocalCache(STORAGE_KEY_VISITS, remoteVisits.slice(0, 500));
+    }
+
+    return remoteVisits;
+  } catch (error) {
+    console.warn('Error fetching page visits from Firestore, using local cache:', error);
+    return localVisits;
   }
 }

@@ -296,3 +296,20 @@ export interface FilterState {
   searchQuery?: string;
 }
 
+export interface PageVisit {
+  id: string;
+  dateKey: string; // YYYY-MM-DD in Africa/Lagos timezone
+  visitorId: string; // Anonymous persistent visitor identifier
+  path: string; // Normalized URL path e.g. "/product/mold-remover-gel", "/", "/shop"
+  pageLabel: string; // Human-readable page or product title
+  pageType: 'home' | 'product' | 'shop' | 'category' | 'checkout' | 'other';
+  productSlug?: string;
+  source: string; // Facebook, Instagram, TikTok, Google, WhatsApp, Pinterest, Twitter/X, YouTube, Direct, Referral
+  medium?: string;
+  campaign?: string;
+  referrer?: string;
+  deviceType: 'Mobile' | 'Desktop';
+  createdAt: string; // ISO timestamp
+}
+
+

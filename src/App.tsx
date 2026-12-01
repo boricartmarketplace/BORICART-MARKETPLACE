@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { CartProvider, useCart } from './context/CartContext';
 import { WishlistProvider } from './context/WishlistContext';
@@ -18,16 +18,18 @@ import { AboutPage } from './pages/AboutPage';
 import { PolicyPages } from './pages/PolicyPages';
 import { AdminLogin } from './pages/admin/AdminLogin';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { Product, Category, Order, StoreSettings } from './types';
+import { Product, Category, Order, StoreSettings, PageVisit } from './types';
 import {
   getProducts,
   getCategories,
   getOrders,
   getStoreSettings,
   getInitialFastProducts,
+  subscribeToProduct,
+  recordPageVisit,
 } from './firebase/services';
 import { DEFAULT_SETTINGS, INITIAL_PRODUCTS, INITIAL_CATEGORIES } from './data/initialCatalog';
-import { initPixels, trackPageView, captureAdAttribution } from './services/pixelService';
+import { initPixels, trackPageView, captureAdAttribution, resolveTrafficSourceInfo } from './services/pixelService';
 import { formatSocialImage } from './utils/seoMetaInjector';
 
 // Parse initial route from URL path, query, or hash
@@ -195,7 +197,7 @@ function MainApp() {
     loadData();
   }, [isAdmin]);
 
-  // Listen to live events across store (orders, new products, deleted products)
+  // Listen to live events across store (orders, new products, deleted products, cross-tab admin updates)
   useEffect(() => {
     const handleOrderCreated = (event: Event) => {
       const customEvent = event as CustomEvent<Order>;
@@ -205,20 +207,139 @@ function MainApp() {
       loadData();
     };
 
-    const handleProductChanged = () => {
+    const handleProductChanged = (event: Event) => {
+      const customEvent = event as CustomEvent<Product>;
+      if (customEvent?.detail?.id) {
+        const updatedProd = customEvent.detail;
+        setProducts((prev) => {
+          const exists = prev.some((p) => p.id === updatedProd.id || p.slug === updatedProd.slug);
+          if (exists) {
+            return prev.map((p) =>
+              p.id === updatedProd.id || p.slug === updatedProd.slug ? updatedProd : p
+            );
+          }
+          return [updatedProd, ...prev];
+        });
+      }
       loadData();
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === 'boricart_catalog_products' || e.key === 'boricart_store_settings') {
+        loadData();
+      }
     };
 
     window.addEventListener('boricart:order_created', handleOrderCreated);
     window.addEventListener('boricart:product_saved', handleProductChanged);
     window.addEventListener('boricart:product_deleted', handleProductChanged);
+    window.addEventListener('storage', handleStorageSync);
 
     return () => {
       window.removeEventListener('boricart:order_created', handleOrderCreated);
       window.removeEventListener('boricart:product_saved', handleProductChanged);
       window.removeEventListener('boricart:product_deleted', handleProductChanged);
+      window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
+
+  // Real-time Firestore listener on the active Direct-to-Consumer product page so price/offer edits update live
+  useEffect(() => {
+    if (currentRoute !== 'product') return;
+    const targetSlugOrId = String(routeParams.slug || routeParams.id || '').trim();
+    if (!targetSlugOrId) return;
+
+    const unsubscribe = subscribeToProduct(targetSlugOrId, (freshProduct) => {
+      if (!freshProduct) return;
+      setProducts((prev) => {
+        const exists = prev.some(
+          (p) => p.id === freshProduct.id || (freshProduct.slug && p.slug === freshProduct.slug)
+        );
+        if (exists) {
+          return prev.map((p) =>
+            p.id === freshProduct.id || (freshProduct.slug && p.slug === freshProduct.slug)
+              ? freshProduct
+              : p
+          );
+        }
+        return [freshProduct, ...prev];
+      });
+    });
+
+    return () => unsubscribe();
+  }, [currentRoute, routeParams.slug, routeParams.id]);
+
+  // Automatic storefront traffic, per-link visits & traffic source analytics recorder
+  const lastTrackedVisitRef = useRef<{ key: string; at: number } | null>(null);
+  useEffect(() => {
+    if (currentRoute === 'admin-dashboard' || currentRoute === 'admin-login') return;
+
+    let normalizedPath = '/';
+    let pageLabel = 'Homepage';
+    let pageType: PageVisit['pageType'] = 'home';
+    let productSlug: string | undefined;
+
+    if (currentRoute === 'product') {
+      const target = String(routeParams.slug || routeParams.id || '').trim();
+      const matched = products.find(
+        (p) =>
+          p.slug.toLowerCase() === target.toLowerCase() ||
+          p.id.toLowerCase() === target.toLowerCase()
+      );
+      productSlug = matched?.slug || target || undefined;
+      normalizedPath = productSlug ? `/product/${productSlug}` : '/product';
+      pageLabel = matched?.name || (productSlug ? `Product: ${productSlug}` : 'Product Page');
+      pageType = 'product';
+    } else if (currentRoute === 'category') {
+      const catSlug = String(routeParams.slug || routeParams.categoryId || '').trim();
+      const matchedCat = categories.find(
+        (c) => c.slug === catSlug || c.id === catSlug
+      );
+      normalizedPath = catSlug ? `/category/${catSlug}` : '/category';
+      pageLabel = matchedCat ? `Category: ${matchedCat.name}` : `Category: ${catSlug || 'All'}`;
+      pageType = 'category';
+    } else if (currentRoute === 'shop') {
+      normalizedPath = '/shop';
+      pageLabel = 'Shop All Products';
+      pageType = 'shop';
+    } else if (currentRoute === 'checkout' || currentRoute === 'cart' || currentRoute === 'order-confirmation') {
+      normalizedPath = `/${currentRoute}`;
+      pageLabel =
+        currentRoute === 'checkout'
+          ? 'Checkout'
+          : currentRoute === 'cart'
+          ? 'Shopping Cart'
+          : 'Order Confirmation';
+      pageType = 'checkout';
+    } else if (currentRoute !== 'home') {
+      normalizedPath = `/${currentRoute}`;
+      pageLabel = currentRoute.charAt(0).toUpperCase() + currentRoute.slice(1).replace(/-/g, ' ');
+      pageType = 'other';
+    }
+
+    const now = Date.now();
+    const visitKey = `${normalizedPath}`;
+    if (
+      lastTrackedVisitRef.current &&
+      lastTrackedVisitRef.current.key === visitKey &&
+      now - lastTrackedVisitRef.current.at < 4000
+    ) {
+      return;
+    }
+    lastTrackedVisitRef.current = { key: visitKey, at: now };
+
+    const trafficSource = resolveTrafficSourceInfo();
+    recordPageVisit({
+      path: normalizedPath,
+      pageLabel,
+      pageType,
+      productSlug,
+      source: trafficSource.source,
+      medium: trafficSource.medium,
+      campaign: trafficSource.campaign,
+      referrer: trafficSource.referrer,
+    }).catch(() => {});
+  }, [currentRoute, routeParams.slug, routeParams.id, routeParams.categoryId]);
 
   // Parse initial route and capture UTM ad attribution from URL on boot
   useEffect(() => {

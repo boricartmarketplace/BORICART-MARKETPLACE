@@ -306,6 +306,11 @@ function recordEvent(platform: FiredPixelEvent['platform'], eventName: string, d
 }
 
 let isInitialized = false;
+const initializedMetaIds = new Set<string>();
+const initializedGoogleIds = new Set<string>();
+const initializedTikTokIds = new Set<string>();
+const initializedPinterestIds = new Set<string>();
+
 let activeConfig: PixelSettings = {
   facebookPixelEnabled: true,
   googleTagEnabled: true,
@@ -313,6 +318,194 @@ let activeConfig: PixelSettings = {
   pinterestTagEnabled: true,
   testMode: false,
 };
+
+/**
+ * Extracts a clean Pixel / Tag ID even if the user pastes a full HTML <script> embed snippet.
+ */
+export function extractPixelId(
+  platform: 'facebook' | 'google' | 'tiktok' | 'pinterest',
+  rawInput: string
+): string {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) return '';
+
+  if (platform === 'facebook') {
+    const fbqMatch = trimmed.match(/fbq\(\s*['"]init['"]\s*,\s*['"](\d{8,20})['"]/i);
+    if (fbqMatch) return fbqMatch[1];
+    const idParamMatch = trimmed.match(/[?&]id=(\d{8,20})/i);
+    if (idParamMatch) return idParamMatch[1];
+    if (/^\d{8,20}$/.test(trimmed)) return trimmed;
+    const anyDigits = trimmed.match(/\b(\d{10,20})\b/);
+    return anyDigits ? anyDigits[1] : trimmed;
+  }
+
+  if (platform === 'google') {
+    const gtagMatch = trimmed.match(/\b((?:G|AW|GT|DC|UA)-[A-Z0-9-]+)\b/i);
+    return gtagMatch ? gtagMatch[1].toUpperCase() : trimmed;
+  }
+
+  if (platform === 'tiktok') {
+    const ttqMatch = trimmed.match(/ttq\.load\(\s*['"]([A-Z0-9]{10,32})['"]/i);
+    if (ttqMatch) return ttqMatch[1];
+    const sdkMatch = trimmed.match(/sdkid=([A-Z0-9]{10,32})/i);
+    if (sdkMatch) return sdkMatch[1];
+    return trimmed;
+  }
+
+  if (platform === 'pinterest') {
+    const pinMatch = trimmed.match(/pintrk\(\s*['"]load['"]\s*,\s*['"](\d{8,20})['"]/i);
+    if (pinMatch) return pinMatch[1];
+    const tidMatch = trimmed.match(/tid=(\d{8,20})/i);
+    if (tidMatch) return tidMatch[1];
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
+/**
+ * Resolves a clean human-readable traffic source for site & per-link analytics
+ * (Facebook, Instagram, TikTok, Google, WhatsApp, YouTube, Twitter/X, Pinterest, Direct, Referral).
+ */
+export function resolveTrafficSourceInfo(): {
+  source: string;
+  medium: string;
+  campaign?: string;
+  referrer?: string;
+} {
+  if (typeof window === 'undefined') {
+    return { source: 'Direct', medium: 'direct' };
+  }
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const referrer = (document.referrer || '').trim();
+    const refLower = referrer.toLowerCase();
+    const ua = (navigator.userAgent || '').toLowerCase();
+    const utmSource = (params.get('utm_source') || '').trim().toLowerCase();
+    const utmMedium = (params.get('utm_medium') || '').trim();
+    const utmCampaign = (params.get('utm_campaign') || '').trim() || undefined;
+
+    const normalizeSourceName = (raw: string): string => {
+      const val = raw.toLowerCase();
+      if (val.includes('insta') || val === 'ig' || val === 'ig_ads') return 'Instagram';
+      if (val.includes('facebook') || val === 'fb' || val === 'meta' || val.includes('fb_')) return 'Facebook';
+      if (val.includes('tiktok') || val === 'tt') return 'TikTok';
+      if (val.includes('google') || val === 'gads' || val === 'adwords') return 'Google';
+      if (val.includes('whatsapp') || val === 'wa') return 'WhatsApp';
+      if (val.includes('youtube') || val === 'yt') return 'YouTube';
+      if (val.includes('twitter') || val === 'x' || val === 't.co') return 'Twitter/X';
+      if (val.includes('pinterest') || val === 'pin') return 'Pinterest';
+      if (val.includes('snapchat') || val === 'snap') return 'Snapchat';
+      return raw.charAt(0).toUpperCase() + raw.slice(1);
+    };
+
+    // 1. Explicit UTM source
+    if (utmSource) {
+      return {
+        source: normalizeSourceName(utmSource),
+        medium: utmMedium || 'campaign',
+        campaign: utmCampaign,
+        referrer: referrer || undefined,
+      };
+    }
+
+    // 2. Platform click IDs
+    if (params.has('fbclid')) {
+      const isIg = refLower.includes('instagram') || ua.includes('instagram');
+      return {
+        source: isIg ? 'Instagram' : 'Facebook',
+        medium: 'paid_social',
+        campaign: utmCampaign,
+        referrer: referrer || undefined,
+      };
+    }
+    if (params.has('ttclid')) {
+      return {
+        source: 'TikTok',
+        medium: 'paid_social',
+        campaign: utmCampaign,
+        referrer: referrer || undefined,
+      };
+    }
+    if (params.has('igsh') || params.has('igshid') || params.has('ig_rid')) {
+      return {
+        source: 'Instagram',
+        medium: 'social',
+        campaign: utmCampaign,
+        referrer: referrer || undefined,
+      };
+    }
+    if (params.has('gclid') || params.has('wbraid') || params.has('gbraid')) {
+      return {
+        source: 'Google',
+        medium: 'cpc',
+        campaign: utmCampaign,
+        referrer: referrer || undefined,
+      };
+    }
+
+    // 3. In-app mobile WebViews (Facebook, Instagram, TikTok, WhatsApp)
+    if (ua.includes('instagram')) {
+      return { source: 'Instagram', medium: 'social', campaign: utmCampaign, referrer: referrer || undefined };
+    }
+    if (ua.includes('fban') || ua.includes('fbav') || ua.includes('fb_iab') || ua.includes('fbios') || ua.includes('fb4a')) {
+      return { source: 'Facebook', medium: 'social', campaign: utmCampaign, referrer: referrer || undefined };
+    }
+    if (ua.includes('tiktok') || ua.includes('bytedancewebview') || ua.includes('musical_ly') || ua.includes('aweme')) {
+      return { source: 'TikTok', medium: 'social', campaign: utmCampaign, referrer: referrer || undefined };
+    }
+
+    // 4. External HTTP Referrer (ignore internal self-referrals)
+    if (referrer) {
+      let refHost = '';
+      try {
+        refHost = new URL(referrer).hostname.replace(/^www\./i, '').toLowerCase();
+      } catch {
+        refHost = refLower;
+      }
+      const currentHost = window.location.hostname.replace(/^www\./i, '').toLowerCase();
+      if (refHost && refHost !== currentHost) {
+        if (refHost.includes('instagram.com')) return { source: 'Instagram', medium: 'social', referrer };
+        if (refHost.includes('facebook.com') || refHost.includes('fb.com') || refHost.includes('fb.me')) {
+          return { source: 'Facebook', medium: 'social', referrer };
+        }
+        if (refHost.includes('tiktok.com')) return { source: 'TikTok', medium: 'social', referrer };
+        if (refHost.includes('google.') || refHost.includes('googleadservices.com') || refHost.includes('doubleclick.net')) {
+          return { source: 'Google', medium: refHost.includes('adservices') ? 'cpc' : 'organic', referrer };
+        }
+        if (refHost.includes('whatsapp.com') || refHost.includes('wa.me')) {
+          return { source: 'WhatsApp', medium: 'messaging', referrer };
+        }
+        if (refHost.includes('youtube.com') || refHost.includes('youtu.be')) {
+          return { source: 'YouTube', medium: 'video', referrer };
+        }
+        if (refHost.includes('twitter.com') || refHost === 't.co' || refHost === 'x.com') {
+          return { source: 'Twitter/X', medium: 'social', referrer };
+        }
+        if (refHost.includes('pinterest.')) {
+          return { source: 'Pinterest', medium: 'social', referrer };
+        }
+        return { source: `Referral (${refHost})`, medium: 'referral', referrer };
+      }
+    }
+
+    // 5. Fallback to session-captured attribution (e.g., visitor arrived from Facebook Ad on page 1, then navigated to page 2)
+    const saved = getAdAttribution();
+    if (saved?.utmSource) {
+      return {
+        source: normalizeSourceName(saved.utmSource),
+        medium: saved.utmMedium || 'campaign',
+        campaign: saved.utmCampaign,
+        referrer: saved.referrer,
+      };
+    }
+
+    return { source: 'Direct', medium: 'direct' };
+  } catch {
+    return { source: 'Direct', medium: 'direct' };
+  }
+}
 
 /**
  * Initializes and injects all active pixels into document head
@@ -328,138 +521,164 @@ export function initPixels(config?: PixelSettings) {
   if (typeof window === 'undefined') return;
 
   // 1. FACEBOOK / META PIXEL
-  const fbId = activeConfig.facebookPixelId?.trim();
-  if (fbId && activeConfig.facebookPixelEnabled && !window.fbq) {
+  const fbId = extractPixelId('facebook', activeConfig.facebookPixelId || '');
+  if (fbId && activeConfig.facebookPixelEnabled) {
     try {
-      (function (f: any, b: any, e: any, v: any, n?: any, t?: any, s?: any) {
-        if (f.fbq) return;
-        n = f.fbq = function () {
-          n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
-        };
-        if (!f._fbq) f._fbq = n;
-        n.push = n;
-        n.loaded = true;
-        n.version = '2.0';
-        n.queue = [];
-        t = b.createElement(e);
-        t.async = true;
-        t.src = v;
-        s = b.getElementsByTagName(e)[0];
-        s.parentNode.insertBefore(t, s);
-      })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+      if (!window.fbq) {
+        (function (f: any, b: any, e: any, v: any, n?: any, t?: any, s?: any) {
+          if (f.fbq) return;
+          n = f.fbq = function () {
+            n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+          };
+          if (!f._fbq) f._fbq = n;
+          n.push = n;
+          n.loaded = true;
+          n.version = '2.0';
+          n.queue = [];
+          t = b.createElement(e);
+          t.async = true;
+          t.src = v;
+          s = b.getElementsByTagName(e)[0];
+          s.parentNode.insertBefore(t, s);
+        })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+      }
 
-      window.fbq('init', fbId);
-      recordEvent('facebook', 'init', { pixelId: fbId });
+      if (!initializedMetaIds.has(fbId)) {
+        window.fbq('init', fbId);
+        initializedMetaIds.add(fbId);
+        recordEvent('facebook', 'init', { pixelId: fbId });
+      }
     } catch (err) {
       console.warn('Meta Pixel initialization warning:', err);
     }
   }
 
   // 2. GOOGLE TAG (GA4 / Google Ads)
-  const gTagId = activeConfig.googleTagId?.trim();
-  if (gTagId && activeConfig.googleTagEnabled && !window.gtag) {
+  const gTagId = extractPixelId('google', activeConfig.googleTagId || '');
+  if (gTagId && activeConfig.googleTagEnabled) {
     try {
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function () {
-        window.dataLayer?.push(arguments);
-      };
-      window.gtag('js', new Date());
-      window.gtag('config', gTagId, {
-        send_page_view: false, // We trigger SPA page_views manually
-      });
+      if (!window.gtag) {
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () {
+          window.dataLayer?.push(arguments);
+        };
+        window.gtag('js', new Date());
+      }
 
-      const script = document.createElement('script');
-      script.async = true;
-      script.src = `https://www.googletagmanager.com/gtag/js?id=${gTagId}`;
-      document.head.appendChild(script);
+      if (!initializedGoogleIds.has(gTagId)) {
+        window.gtag('config', gTagId, {
+          send_page_view: false, // We trigger SPA page_views manually
+        });
 
-      recordEvent('google', 'init', { tagId: gTagId });
+        const existingScript = document.querySelector(
+          `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}"]`
+        );
+        if (!existingScript) {
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}`;
+          document.head.appendChild(script);
+        }
+
+        initializedGoogleIds.add(gTagId);
+        recordEvent('google', 'init', { tagId: gTagId });
+      }
     } catch (err) {
       console.warn('Google Tag initialization warning:', err);
     }
   }
 
   // 3. TIKTOK PIXEL
-  const ttId = activeConfig.tiktokPixelId?.trim();
-  if (ttId && activeConfig.tiktokPixelEnabled && !window.ttq) {
+  const ttId = extractPixelId('tiktok', activeConfig.tiktokPixelId || '');
+  if (ttId && activeConfig.tiktokPixelEnabled) {
     try {
-      (function (w: any, d: any, t: any) {
-        w.TiktokAnalyticsObject = t;
-        const ttq = (w[t] = w[t] || []);
-        ttq.methods = [
-          'page',
-          'track',
-          'identify',
-          'instances',
-          'debug',
-          'on',
-          'off',
-          'once',
-          'ready',
-          'alias',
-          'group',
-          'enableCookie',
-          'disableCookie',
-        ];
-        ttq.setAndDefer = function (t: any, e: any) {
-          t[e] = function () {
-            t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+      if (!window.ttq) {
+        (function (w: any, d: any, t: any) {
+          w.TiktokAnalyticsObject = t;
+          const ttq = (w[t] = w[t] || []);
+          ttq.methods = [
+            'page',
+            'track',
+            'identify',
+            'instances',
+            'debug',
+            'on',
+            'off',
+            'once',
+            'ready',
+            'alias',
+            'group',
+            'enableCookie',
+            'disableCookie',
+          ];
+          ttq.setAndDefer = function (t: any, e: any) {
+            t[e] = function () {
+              t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+            };
           };
-        };
-        for (let i = 0; i < ttq.methods.length; i++) {
-          ttq.setAndDefer(ttq, ttq.methods[i]);
-        }
-        ttq.load = function (e: any, n?: any) {
-          const r = 'https://analytics.tiktok.com/i18n/pixel/events.js';
-          ttq._i = ttq._i || {};
-          ttq._i[e] = [];
-          ttq._i[e]._u = r;
-          ttq._t = ttq._t || {};
-          ttq._t[e] = +new Date();
-          ttq._o = ttq._o || {};
-          ttq._o[e] = n || {};
-          const s = d.createElement('script');
-          s.type = 'text/javascript';
-          s.async = true;
-          s.src = r + '?sdkid=' + e + '&lib=' + t;
-          const a = d.getElementsByTagName('script')[0];
-          a.parentNode.insertBefore(s, a);
-        };
-        ttq.load(ttId);
-      })(window, document, 'ttq');
+          for (let i = 0; i < ttq.methods.length; i++) {
+            ttq.setAndDefer(ttq, ttq.methods[i]);
+          }
+          ttq.load = function (e: any, n?: any) {
+            const r = 'https://analytics.tiktok.com/i18n/pixel/events.js';
+            ttq._i = ttq._i || {};
+            ttq._i[e] = [];
+            ttq._i[e]._u = r;
+            ttq._t = ttq._t || {};
+            ttq._t[e] = +new Date();
+            ttq._o = ttq._o || {};
+            ttq._o[e] = n || {};
+            const s = d.createElement('script');
+            s.type = 'text/javascript';
+            s.async = true;
+            s.src = r + '?sdkid=' + e + '&lib=' + t;
+            const a = d.getElementsByTagName('script')[0];
+            a.parentNode.insertBefore(s, a);
+          };
+        })(window, document, 'ttq');
+      }
 
-      recordEvent('tiktok', 'init', { pixelId: ttId });
+      if (!initializedTikTokIds.has(ttId) && window.ttq && typeof window.ttq.load === 'function') {
+        window.ttq.load(ttId);
+        initializedTikTokIds.add(ttId);
+        recordEvent('tiktok', 'init', { pixelId: ttId });
+      }
     } catch (err) {
       console.warn('TikTok Pixel initialization warning:', err);
     }
   }
 
   // 4. PINTEREST TAG
-  const pinId = activeConfig.pinterestTagId?.trim();
-  if (pinId && activeConfig.pinterestTagEnabled && !window.pintrk) {
+  const pinId = extractPixelId('pinterest', activeConfig.pinterestTagId || '');
+  if (pinId && activeConfig.pinterestTagEnabled) {
     try {
-      (function (e: any) {
-        if (!window.pintrk) {
-          window.pintrk = function () {
-            window.pintrk.queue.push(Array.prototype.slice.call(arguments));
-          };
-          const n: any = window.pintrk;
-          n.queue = [];
-          n.version = '3.0';
-          const t = document.createElement('script');
-          t.async = true;
-          t.src = e;
-          const r = document.getElementsByTagName('script')[0];
-          if (r && r.parentNode) {
-            r.parentNode.insertBefore(t, r);
-          } else {
-            document.head.appendChild(t);
+      if (!window.pintrk) {
+        (function (e: any) {
+          if (!window.pintrk) {
+            window.pintrk = function () {
+              window.pintrk.queue.push(Array.prototype.slice.call(arguments));
+            };
+            const n: any = window.pintrk;
+            n.queue = [];
+            n.version = '3.0';
+            const t = document.createElement('script');
+            t.async = true;
+            t.src = e;
+            const r = document.getElementsByTagName('script')[0];
+            if (r && r.parentNode) {
+              r.parentNode.insertBefore(t, r);
+            } else {
+              document.head.appendChild(t);
+            }
           }
-        }
-      })('https://s.pinimg.com/ct/core.js');
+        })('https://s.pinimg.com/ct/core.js');
+      }
 
-      window.pintrk('load', pinId);
-      recordEvent('pinterest', 'init', { tagId: pinId });
+      if (!initializedPinterestIds.has(pinId) && window.pintrk) {
+        window.pintrk('load', pinId);
+        initializedPinterestIds.add(pinId);
+        recordEvent('pinterest', 'init', { tagId: pinId });
+      }
     } catch (err) {
       console.warn('Pinterest Tag initialization warning:', err);
     }
