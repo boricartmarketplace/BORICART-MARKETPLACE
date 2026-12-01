@@ -1,0 +1,1610 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Save,
+  Plus,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  Gift,
+  Sparkles,
+  Flame,
+  Video,
+  Link as LinkIcon,
+  Upload,
+  Star,
+  Image as ImageIcon,
+  Columns,
+  Sliders,
+  HelpCircle,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  Check,
+  Clock,
+  Tag,
+} from 'lucide-react';
+import {
+  Product,
+  ProductPackageOffer,
+  ProductReview,
+  ProductFaq,
+  SalesPageConfig,
+  SalesPageCustomSection,
+} from '../../types';
+import { formatNaira, uploadProductImage } from '../../firebase/services';
+import { parseVideoUrl } from '../../utils/videoEmbed';
+import { SalesPageEditorPanel } from './SalesPageEditorPanel';
+import { CustomSectionsBuilder } from './CustomSectionsBuilder';
+
+interface SalesPageManagerTabProps {
+  products: Product[];
+  initialProductId?: string | null;
+  onSaveProduct: (productData: Partial<Product> & { name: string }) => Promise<void>;
+  onOpenLiveProduct?: (slug: string) => void;
+  compactHeader?: boolean;
+}
+
+type EditorSectionTab =
+  | 'packages_pricing'
+  | 'media_video'
+  | 'copy_texts'
+  | 'custom_columns'
+  | 'reviews_faqs';
+
+function createDefaultPackages(unitPrice: number): ProductPackageOffer[] {
+  const p = unitPrice > 0 ? unitPrice : 35000;
+  return [
+    {
+      id: `offer-${Date.now()}-1`,
+      title: 'Buy 1 Piece (Single Pack)',
+      subtext: 'Standard Personal Starter Pack',
+      units: 1,
+      price: p,
+      originalPrice: Math.round(p * 1.3),
+      badge: 'Standard Starter Pack',
+      gift: '',
+      isFreeDelivery: false,
+      isPopular: false,
+    },
+    {
+      id: `offer-${Date.now()}-2`,
+      title: 'Buy 2 Pieces (Double Pack - Most Popular)',
+      subtext: 'Double Pack • 1 for You + 1 for Backup',
+      units: 2,
+      price: Math.round(p * 0.92) * 2,
+      originalPrice: Math.round(p * 1.3) * 2,
+      badge: 'MOST POPULAR',
+      gift: 'Free Extra Attachment + Scrub Cloth',
+      isFreeDelivery: true,
+      isPopular: true,
+    },
+    {
+      id: `offer-${Date.now()}-3`,
+      title: 'Buy 3 Pieces (Family Pack - Best Value)',
+      subtext: '3 Pieces • Complete Family / Household Pack',
+      units: 3,
+      price: Math.round(p * 0.85) * 3,
+      originalPrice: Math.round(p * 1.3) * 3,
+      badge: 'BEST VALUE',
+      gift: 'Free 2 Extra Attachments + VIP Gift Bag',
+      isFreeDelivery: true,
+      isPopular: false,
+    },
+  ];
+}
+
+export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
+  products,
+  initialProductId,
+  onSaveProduct,
+  onOpenLiveProduct,
+  compactHeader = false,
+}) => {
+  const [selectedProductId, setSelectedProductId] = useState<string>(
+    initialProductId || products[0]?.id || ''
+  );
+  const [subTab, setSubTab] = useState<EditorSectionTab>('packages_pricing');
+
+  // Editable fields for the selected product
+  const [name, setName] = useState('');
+  const [regularPrice, setRegularPrice] = useState<number | ''>('');
+  const [promotionalPrice, setPromotionalPrice] = useState<number | ''>('');
+  const [stockQuantity, setStockQuantity] = useState<number | ''>(10);
+  const [stockStatus, setStockStatus] = useState<'in_stock' | 'low_stock' | 'out_of_stock'>('in_stock');
+  const [deliveryOption, setDeliveryOption] = useState<'standard' | 'free' | 'custom'>('standard');
+  const [deliveryFeeOverride, setDeliveryFeeOverride] = useState<number | ''>('');
+  const [packageOffers, setPackageOffers] = useState<ProductPackageOffer[]>([]);
+
+  // Media & Video
+  const [photoSlots, setPhotoSlots] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [slotUrlInputs, setSlotUrlInputs] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [mainImage, setMainImage] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
+  const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
+
+  // Core Sales Copy
+  const [urgencyNotice, setUrgencyNotice] = useState('');
+  const [headline, setHeadline] = useState('');
+  const [shortDescription, setShortDescription] = useState('');
+  const [enableTimer, setEnableTimer] = useState(true);
+  const [timerHeadline, setTimerHeadline] = useState('');
+  const [timerHours, setTimerHours] = useState<number>(24);
+  const [storyHeadline, setStoryHeadline] = useState('');
+  const [storyText, setStoryText] = useState('');
+  const [problem, setProblem] = useState('');
+  const [solution, setSolution] = useState('');
+  const [benefitsList, setBenefitsList] = useState<string[]>([]);
+  const [newBenefitInput, setNewBenefitInput] = useState('');
+  const [guaranteeText, setGuaranteeText] = useState('');
+  const [description, setDescription] = useState('');
+  const [specifications, setSpecifications] = useState('');
+  const [usageInstructions, setUsageInstructions] = useState('');
+
+  // Full Sales Page Overrides, Custom Columns, Reviews & FAQs
+  const [salesPageConfig, setSalesPageConfig] = useState<SalesPageConfig>({});
+  const [customSections, setCustomSections] = useState<SalesPageCustomSection[]>([]);
+  const [reviewsList, setReviewsList] = useState<ProductReview[]>([]);
+  const [faqsList, setFaqsList] = useState<ProductFaq[]>([]);
+
+  // Save state
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Sync external product selection jump
+  useEffect(() => {
+    if (initialProductId && products.some((p) => p.id === initialProductId)) {
+      setSelectedProductId(initialProductId);
+    } else if (!selectedProductId && products.length > 0) {
+      setSelectedProductId(products[0].id);
+    }
+  }, [initialProductId, products]);
+
+  const activeProduct = products.find((p) => p.id === selectedProductId) || products[0] || null;
+
+  // Hydrate editor whenever selected product changes
+  useEffect(() => {
+    if (!activeProduct) return;
+
+    setName(activeProduct.name || '');
+    setRegularPrice(activeProduct.regularPrice ?? '');
+    setPromotionalPrice(activeProduct.promotionalPrice ?? '');
+    setStockQuantity(activeProduct.stockQuantity ?? 10);
+    setStockStatus(activeProduct.stockStatus || 'in_stock');
+
+    if (activeProduct.isFreeDelivery) {
+      setDeliveryOption('free');
+      setDeliveryFeeOverride('');
+    } else if (
+      activeProduct.deliveryFeeOverride !== undefined &&
+      activeProduct.deliveryFeeOverride !== null &&
+      activeProduct.deliveryFeeOverride >= 0
+    ) {
+      setDeliveryOption('custom');
+      setDeliveryFeeOverride(activeProduct.deliveryFeeOverride);
+    } else {
+      setDeliveryOption('standard');
+      setDeliveryFeeOverride('');
+    }
+
+    const baseUnit = Number(activeProduct.promotionalPrice) || Number(activeProduct.regularPrice) || 35000;
+    if (activeProduct.packageOffers && activeProduct.packageOffers.length > 0) {
+      setPackageOffers(activeProduct.packageOffers);
+    } else {
+      setPackageOffers(createDefaultPackages(baseUnit));
+    }
+
+    const imgs = Array.from(
+      new Set(
+        [
+          activeProduct.mainImage,
+          ...(Array.isArray(activeProduct.images) ? activeProduct.images : []),
+        ].filter((img): img is string => Boolean(img && img.trim()))
+      )
+    );
+    setPhotoSlots([imgs[0] || '', imgs[1] || '', imgs[2] || '', imgs[3] || '']);
+    setSlotUrlInputs(['', '', '', '']);
+    setMainImage(activeProduct.mainImage || imgs[0] || '');
+    setVideoUrl(activeProduct.videoUrl || '');
+
+    setUrgencyNotice(activeProduct.urgencyNotice || '');
+    setHeadline(activeProduct.headline || '');
+    setShortDescription(activeProduct.shortDescription || '');
+    setEnableTimer(activeProduct.enableTimer !== false);
+    setTimerHeadline(activeProduct.timerHeadline || "TODAY'S PROMOTIONAL DISCOUNT EXPIRES IN:");
+    setTimerHours(activeProduct.timerHours || 24);
+    setStoryHeadline(activeProduct.storyHeadline || '');
+    setStoryText(activeProduct.storyText || '');
+    setProblem(activeProduct.problem || '');
+    setSolution(activeProduct.solution || '');
+    setBenefitsList(Array.isArray(activeProduct.benefits) ? activeProduct.benefits : []);
+    setNewBenefitInput('');
+    setGuaranteeText(activeProduct.guaranteeText || '');
+    setDescription(activeProduct.description || '');
+    setSpecifications(activeProduct.specifications || '');
+    setUsageInstructions(activeProduct.usageInstructions || '');
+
+    setSalesPageConfig(activeProduct.salesPageConfig || {});
+    setCustomSections(Array.isArray(activeProduct.customSections) ? activeProduct.customSections : []);
+    setReviewsList(Array.isArray(activeProduct.reviewsList) ? activeProduct.reviewsList : []);
+    setFaqsList(Array.isArray(activeProduct.faqsList) ? activeProduct.faqsList : []);
+    setSaveMessage(null);
+  }, [activeProduct?.id, activeProduct?.updatedAt]);
+
+  if (!activeProduct) {
+    return (
+      <div className="bg-white rounded-3xl border border-gray-200 p-10 text-center space-y-2">
+        <p className="text-sm font-bold text-gray-800">No products available yet.</p>
+        <p className="text-xs text-gray-500">Create a product first in the Products tab, then customize its entire sales page and packages here.</p>
+      </div>
+    );
+  }
+
+  // Package Handlers
+  const handleAddPackage = () => {
+    const nextUnits = packageOffers.length + 1;
+    const base = Number(promotionalPrice) || Number(regularPrice) || 35000;
+    const discountedPrice = Math.round(base * (nextUnits === 1 ? 1 : nextUnits === 2 ? 0.92 : 0.82)) * nextUnits;
+    const origPrice = (Number(regularPrice) || Math.round(base * 1.3)) * nextUnits;
+
+    setPackageOffers((prev) => [
+      ...prev,
+      {
+        id: `offer-${Date.now()}`,
+        title: `Buy ${nextUnits} ${nextUnits === 1 ? 'Piece' : 'Pieces'}`,
+        subtext: `${nextUnits} ${nextUnits === 1 ? 'Piece' : 'Pieces'} Value Bundle`,
+        units: nextUnits,
+        price: discountedPrice,
+        originalPrice: origPrice,
+        badge: 'SPECIAL DEAL',
+        gift: '',
+        isFreeDelivery: nextUnits >= 2,
+        isPopular: false,
+      },
+    ]);
+  };
+
+  const handleUpdatePackage = (
+    id: string,
+    field: keyof ProductPackageOffer,
+    value: any
+  ) => {
+    setPackageOffers((prev) =>
+      prev.map((pkg) => {
+        if (pkg.id !== id) {
+          if (field === 'isPopular' && value === true) {
+            return { ...pkg, isPopular: false };
+          }
+          return pkg;
+        }
+        return { ...pkg, [field]: value };
+      })
+    );
+  };
+
+  const handleRemovePackage = (id: string) => {
+    if (packageOffers.length <= 1) return;
+    setPackageOffers((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleMovePackage = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= packageOffers.length) return;
+    const next = [...packageOffers];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    setPackageOffers(next);
+  };
+
+  const handleAutoCalculatePackages = () => {
+    const unitPrice = Number(promotionalPrice) || Number(regularPrice) || 35000;
+    const origUnit =
+      Number(promotionalPrice) > 0 && Number(regularPrice) > Number(promotionalPrice)
+        ? Number(regularPrice)
+        : Math.round(unitPrice * 1.3);
+
+    setPackageOffers((prev) =>
+      (prev.length > 0 ? prev : createDefaultPackages(unitPrice)).map((pkg) => {
+        const units = Math.max(1, Number(pkg.units) || 1);
+        const factor = units === 1 ? 1 : units === 2 ? 0.92 : units === 3 ? 0.85 : 0.8;
+        return {
+          ...pkg,
+          price: units === 1 ? unitPrice : Math.round(unitPrice * factor) * units,
+          originalPrice: origUnit * units,
+        };
+      })
+    );
+  };
+
+  // Photo slot handlers
+  const handleSlotUpload = async (idx: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingSlot(idx);
+    try {
+      const url = await uploadProductImage(file);
+      const next = [...photoSlots] as [string, string, string, string];
+      next[idx] = url;
+      setPhotoSlots(next);
+      if (idx === 0 || !mainImage) setMainImage(url);
+    } catch (err) {
+      console.error('Upload failed:', err);
+    } finally {
+      setUploadingSlot(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleSlotUrlApply = (idx: number) => {
+    const raw = slotUrlInputs[idx]?.trim();
+    if (!raw) return;
+    const next = [...photoSlots] as [string, string, string, string];
+    next[idx] = raw;
+    setPhotoSlots(next);
+    if (idx === 0 || !mainImage) setMainImage(raw);
+    const cleared = [...slotUrlInputs] as [string, string, string, string];
+    cleared[idx] = '';
+    setSlotUrlInputs(cleared);
+  };
+
+  const handleClearSlot = (idx: number) => {
+    const removed = photoSlots[idx];
+    const next = [...photoSlots] as [string, string, string, string];
+    next[idx] = '';
+    setPhotoSlots(next);
+    if (mainImage === removed) {
+      setMainImage(next.find(Boolean) || '');
+    }
+  };
+
+  // Benefits handlers
+  const handleAddBenefit = () => {
+    const clean = newBenefitInput.trim();
+    if (!clean) return;
+    setBenefitsList((prev) => [...prev, clean]);
+    setNewBenefitInput('');
+  };
+
+  // Reviews & FAQs handlers
+  const handleAddReview = () => {
+    setReviewsList((prev) => [
+      ...prev,
+      {
+        id: `rev-${Date.now()}`,
+        author: '',
+        location: 'Lagos',
+        rating: 5,
+        comment: '',
+        date: 'Just now',
+        verifiedBuyer: true,
+      },
+    ]);
+  };
+
+  const handleAddFaq = () => {
+    setFaqsList((prev) => [
+      ...prev,
+      {
+        id: `faq-${Date.now()}`,
+        question: '',
+        answer: '',
+      },
+    ]);
+  };
+
+  // Save everything directly to Firestore
+  const handleSaveAll = async () => {
+    if (!name.trim()) {
+      setSaveMessage({ type: 'error', text: 'Product name cannot be empty.' });
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveMessage(null);
+    try {
+      const filledImages = photoSlots.filter((u) => u && u.trim());
+      const effectiveMain =
+        (mainImage && filledImages.includes(mainImage) ? mainImage : filledImages[0]) ||
+        activeProduct.mainImage;
+      const effectiveImages = Array.from(
+        new Set([effectiveMain, ...filledImages].filter(Boolean))
+      );
+
+      await onSaveProduct({
+        ...activeProduct,
+        id: activeProduct.id,
+        name: name.trim(),
+        regularPrice: Number(regularPrice) || 0,
+        promotionalPrice:
+          promotionalPrice !== '' && Number(promotionalPrice) > 0
+            ? Number(promotionalPrice)
+            : undefined,
+        stockQuantity: Number(stockQuantity) || 0,
+        stockStatus,
+        isFreeDelivery: deliveryOption === 'free',
+        deliveryFeeOverride:
+          deliveryOption === 'custom' && deliveryFeeOverride !== ''
+            ? Number(deliveryFeeOverride)
+            : undefined,
+        packageOffers: packageOffers.length > 0 ? packageOffers : undefined,
+        mainImage: effectiveMain,
+        images: effectiveImages,
+        videoUrl: videoUrl.trim() || undefined,
+        urgencyNotice: urgencyNotice.trim() || undefined,
+        headline: headline.trim() || undefined,
+        shortDescription: shortDescription.trim(),
+        enableTimer,
+        timerHeadline: timerHeadline.trim() || undefined,
+        timerHours: Number(timerHours) || 24,
+        storyHeadline: storyHeadline.trim() || undefined,
+        storyText: storyText.trim() || undefined,
+        problem: problem.trim() || undefined,
+        solution: solution.trim() || undefined,
+        benefits: benefitsList.filter((b) => b.trim()).length > 0 ? benefitsList.filter((b) => b.trim()) : undefined,
+        guaranteeText: guaranteeText.trim() || undefined,
+        description: description.trim(),
+        specifications: specifications.trim(),
+        usageInstructions: usageInstructions.trim(),
+        salesPageConfig: Object.keys(salesPageConfig).length > 0 ? salesPageConfig : undefined,
+        customSections: customSections.length > 0 ? customSections : undefined,
+        reviewsList: reviewsList.filter((r) => r.author.trim() || r.comment.trim()),
+        faqsList: faqsList.filter((f) => f.question.trim() || f.answer.trim()),
+      });
+
+      setSaveMessage({
+        type: 'success',
+        text: `Saved all prices, packages, custom columns & sales page edits for "${name.trim()}". Live page updated immediately.`,
+      });
+    } catch (err: any) {
+      setSaveMessage({
+        type: 'error',
+        text: err?.message || 'Failed to save changes. Please try again.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Product Selector & Live Save Bar */}
+      <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 className={`font-black text-[#1F1F1F] ${compactHeader ? 'text-lg' : 'text-xl sm:text-2xl'}`}>
+              Sales Page &amp; Packages Editor
+            </h3>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Select any product to add/edit packages, change prices, add custom columns, embed YouTube/Facebook/TikTok videos, and edit every single word on its sales page.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenLiveProduct && (
+              <button
+                type="button"
+                onClick={() => onOpenLiveProduct(activeProduct.slug)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>View Live Page</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSaveAll}
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-300 text-black font-black rounded-xl text-xs shadow-xs transition-colors cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>{isSaving ? 'Saving Changes...' : 'Save & Publish All Changes'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Product Selector Dropdown */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-3 border-t border-gray-100">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <img
+              src={mainImage || activeProduct.mainImage}
+              alt={activeProduct.name}
+              className="w-11 h-11 rounded-xl object-cover border border-gray-200 shrink-0 bg-gray-50"
+            />
+            <div className="flex-1 min-w-0">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                Currently Editing Product Sales Page:
+              </label>
+              <select
+                value={activeProduct.id}
+                onChange={(e) => setSelectedProductId(e.target.value)}
+                className="w-full text-xs sm:text-sm font-bold bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2 text-gray-900 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+              >
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — {formatNaira(p.promotionalPrice || p.regularPrice)} ({p.packageOffers?.length || 3} packages)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* Sub-navigation Pills (Wrapping cleanly so nothing is ever hidden!) */}
+        <div className="flex flex-wrap gap-2 pt-2">
+          {[
+            {
+              id: 'packages_pricing' as EditorSectionTab,
+              label: `1. Prices & Packages (${packageOffers.length})`,
+              icon: Tag,
+            },
+            {
+              id: 'media_video' as EditorSectionTab,
+              label: '2. Photos & Video (YT / FB / TikTok)',
+              icon: Video,
+            },
+            {
+              id: 'copy_texts' as EditorSectionTab,
+              label: '3. Edit All Sales Page Text',
+              icon: Sliders,
+            },
+            {
+              id: 'custom_columns' as EditorSectionTab,
+              label: `4. Custom Columns (${customSections.length})`,
+              icon: Columns,
+            },
+            {
+              id: 'reviews_faqs' as EditorSectionTab,
+              label: `5. Reviews (${reviewsList.length}) & FAQs (${faqsList.length})`,
+              icon: Star,
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = subTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#1F1F1F] text-[#F5A623] border-[#1F1F1F]'
+                    : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {saveMessage && (
+          <div
+            className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+              saveMessage.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            {saveMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            )}
+            <span>{saveMessage.text}</span>
+          </div>
+        )}
+      </div>
+
+      {/* ====================================================================
+          SECTION 1: PRICES, DELIVERY & FULL PACKAGES MANAGER
+         ==================================================================== */}
+      {subTab === 'packages_pricing' && (
+        <div className="space-y-6">
+          {/* Base Price, Sale Price & Stock */}
+          <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-5">
+            <div>
+              <h4 className="text-sm font-black text-gray-900">
+                Base Product Pricing, Stock &amp; Delivery Fee
+              </h4>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Update the main selling price shown at the top of the sales page and control shipping rules for this product.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Product Name
+                </label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full text-xs sm:text-sm font-bold bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Regular Price (₦)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={regularPrice}
+                  onChange={(e) =>
+                    setRegularPrice(e.target.value !== '' ? Number(e.target.value) : '')
+                  }
+                  className="w-full text-xs sm:text-sm font-bold tabular-nums bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Promotional / Sale Price (₦)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Optional discount price"
+                  value={promotionalPrice}
+                  onChange={(e) =>
+                    setPromotionalPrice(e.target.value !== '' ? Number(e.target.value) : '')
+                  }
+                  className="w-full text-xs sm:text-sm font-bold tabular-nums bg-amber-50/60 border border-amber-300 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Stock Qty
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={stockQuantity}
+                    onChange={(e) =>
+                      setStockQuantity(e.target.value !== '' ? Number(e.target.value) : '')
+                    }
+                    className="w-full text-xs sm:text-sm font-bold tabular-nums bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={stockStatus}
+                    onChange={(e) =>
+                      setStockStatus(e.target.value as 'in_stock' | 'low_stock' | 'out_of_stock')
+                    }
+                    className="w-full text-xs font-bold bg-gray-50 border border-gray-200 rounded-xl px-2 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                  >
+                    <option value="in_stock">In Stock</option>
+                    <option value="low_stock">Low Stock</option>
+                    <option value="out_of_stock">Out</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Delivery Option */}
+            <div className="pt-3 border-t border-gray-100 space-y-3">
+              <label className="block text-xs font-bold text-gray-800">
+                Delivery Fee Rule for this Product
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  {
+                    id: 'standard' as const,
+                    title: 'Location-Based State Rates',
+                    desc: 'Uses your state delivery fees configured in Settings',
+                  },
+                  {
+                    id: 'free' as const,
+                    title: '100% Free Delivery',
+                    desc: '₦0 delivery fee nationwide for all orders of this product',
+                  },
+                  {
+                    id: 'custom' as const,
+                    title: 'Custom Flat Delivery Fee',
+                    desc: 'Set a fixed delivery price specifically for this product',
+                  },
+                ].map((opt) => (
+                  <label
+                    key={opt.id}
+                    className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-colors ${
+                      deliveryOption === opt.id
+                        ? 'bg-amber-50/60 border-[#F5A623]'
+                        : 'bg-gray-50 border-gray-200 hover:bg-white'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      checked={deliveryOption === opt.id}
+                      onChange={() => setDeliveryOption(opt.id)}
+                      className="mt-0.5 text-[#F5A623] focus:ring-[#F5A623]"
+                    />
+                    <div>
+                      <span className="font-bold text-gray-900 block">{opt.title}</span>
+                      <span className="text-[11px] text-gray-500 block">{opt.desc}</span>
+                    </div>
+                  </label>
+                ))}
+              </div>
+
+              {deliveryOption === 'custom' && (
+                <div className="flex flex-wrap items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-200">
+                  <label className="text-xs font-bold text-gray-800">
+                    Custom Delivery Fee (₦):
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 3000"
+                    value={deliveryFeeOverride}
+                    onChange={(e) =>
+                      setDeliveryFeeOverride(e.target.value !== '' ? Number(e.target.value) : '')
+                    }
+                    className="w-40 text-xs font-bold tabular-nums bg-white border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-[#F5A623]"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* FULL PACKAGES & BUNDLE DEALS MANAGER */}
+          <div className="bg-white rounded-3xl border-2 border-amber-300 p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-amber-200">
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#F5A623] text-black flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-black text-gray-900">
+                    Order Form Packages, Prices &amp; Free Gifts ({packageOffers.length} Active)
+                  </h4>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    Add unlimited packages (Buy 1, Buy 2, Buy 3, Buy 5, VIP Pack), change any price or struck-through price, add free gifts, and reorder them freely.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleAutoCalculatePackages}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#D98200]" />
+                  <span>Auto-Calculate Prices</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddPackage}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-black transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#F5A623]" />
+                  <span>Add New Package</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {packageOffers.map((pkg, idx) => (
+                <div
+                  key={pkg.id || idx}
+                  className={`p-4 sm:p-5 rounded-2xl border-2 space-y-4 transition-colors ${
+                    pkg.isPopular
+                      ? 'bg-amber-50/40 border-[#F5A623]'
+                      : 'bg-gray-50/60 border-gray-200'
+                  }`}
+                >
+                  {/* Package Card Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-200/80">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-gray-900 text-white text-xs font-black flex items-center justify-center tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <span className="text-xs sm:text-sm font-black text-gray-900">
+                        {pkg.title || `Package #${idx + 1}`}
+                      </span>
+                      <span className="text-xs font-bold text-[#B91C1C] tabular-nums">
+                        — {formatNaira(pkg.price || 0)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-gray-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pkg.isPopular)}
+                          onChange={(e) =>
+                            handleUpdatePackage(pkg.id, 'isPopular', e.target.checked)
+                          }
+                          className="w-3.5 h-3.5 text-[#F5A623] rounded focus:ring-[#F5A623]"
+                        />
+                        <span>Most Popular</span>
+                      </label>
+
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pkg.isFreeDelivery)}
+                          onChange={(e) =>
+                            handleUpdatePackage(pkg.id, 'isFreeDelivery', e.target.checked)
+                          }
+                          className="w-3.5 h-3.5 text-emerald-600 rounded focus:ring-emerald-500"
+                        />
+                        <span>Free Delivery</span>
+                      </label>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMovePackage(idx, -1)}
+                          className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 disabled:opacity-40 rounded-lg text-gray-700 cursor-pointer"
+                          title="Move package up"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === packageOffers.length - 1}
+                          onClick={() => handleMovePackage(idx, 1)}
+                          className="p-1.5 bg-white border border-gray-200 hover:bg-gray-100 disabled:opacity-40 rounded-lg text-gray-700 cursor-pointer"
+                          title="Move package down"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        {packageOffers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePackage(pkg.id)}
+                            className="p-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 rounded-lg cursor-pointer"
+                            title="Delete package"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Editable Fields Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Package Title (Shown on Order Form)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Buy 2 Pieces (Double Pack)"
+                        value={pkg.title}
+                        onChange={(e) => handleUpdatePackage(pkg.id, 'title', e.target.value)}
+                        className="w-full text-xs font-bold bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Package Subtitle / Short Description
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 1 for You + 1 for Family / Backup"
+                        value={pkg.subtext || ''}
+                        onChange={(e) => handleUpdatePackage(pkg.id, 'subtext', e.target.value)}
+                        className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Quantity / Units
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={pkg.units}
+                        onChange={(e) =>
+                          handleUpdatePackage(pkg.id, 'units', Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className="w-full text-xs font-bold tabular-nums bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-900 mb-1">
+                        Package Price (₦) *
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={pkg.price}
+                        onChange={(e) =>
+                          handleUpdatePackage(pkg.id, 'price', Number(e.target.value) || 0)
+                        }
+                        className="w-full text-xs font-black tabular-nums bg-amber-50 border border-amber-400 rounded-xl px-3 py-2 text-gray-900 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Original / Slashed Price (₦)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="Optional crossed-out price"
+                        value={pkg.originalPrice ?? ''}
+                        onChange={(e) =>
+                          handleUpdatePackage(
+                            pkg.id,
+                            'originalPrice',
+                            e.target.value !== '' ? Number(e.target.value) : undefined
+                          )
+                        }
+                        className="w-full text-xs tabular-nums bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Package Badge Tag
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. MOST POPULAR"
+                        value={pkg.badge || ''}
+                        onChange={(e) => handleUpdatePackage(pkg.id, 'badge', e.target.value)}
+                        className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 lg:col-span-4">
+                      <label className="block text-[11px] font-bold text-emerald-800 mb-1">
+                        Included Free Gift (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Free Extra Brush Head + Microfiber Cloth (leave blank if no gift)"
+                        value={pkg.gift || ''}
+                        onChange={(e) => handleUpdatePackage(pkg.id, 'gift', e.target.value)}
+                        className="w-full text-xs font-semibold bg-emerald-50/50 border border-emerald-300 rounded-xl px-3 py-2 focus:bg-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          SECTION 2: 4 PRODUCT PHOTOS + YOUTUBE / FACEBOOK / TIKTOK VIDEO
+         ==================================================================== */}
+      {subTab === 'media_video' && (
+        <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-6">
+          <div>
+            <h4 className="text-sm font-black text-gray-900">
+              Product Pictures (4 Dedicated Slots)
+            </h4>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Upload or paste links for up to 4 product images. Click the star icon to choose the Main Hero Photo.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {['Picture 1 (Main)', 'Picture 2 (Detail)', 'Picture 3 (In Action)', 'Picture 4 (Box/Extra)'].map(
+              (label, idx) => {
+                const imgUrl = photoSlots[idx];
+                const isMain = Boolean(imgUrl && mainImage === imgUrl);
+                return (
+                  <div
+                    key={idx}
+                    className={`rounded-2xl border p-3 bg-gray-50/60 space-y-2.5 ${
+                      isMain ? 'border-[#F5A623] ring-1 ring-[#F5A623]' : 'border-gray-200'
+                    }`}
+                  >
+                    <span className="text-xs font-bold text-gray-800 block">{label}</span>
+
+                    <div className="relative aspect-square rounded-xl overflow-hidden bg-white border border-dashed border-gray-300 flex items-center justify-center">
+                      {imgUrl ? (
+                        <>
+                          <img
+                            src={imgUrl}
+                            alt={label}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute top-1.5 inset-x-1.5 flex justify-between">
+                            <button
+                              type="button"
+                              onClick={() => setMainImage(imgUrl)}
+                              className={`p-1.5 rounded-lg cursor-pointer ${
+                                isMain ? 'bg-[#F5A623] text-black' : 'bg-white/90 text-gray-600'
+                              }`}
+                              title="Set as Main Photo"
+                            >
+                              <Star className={`w-3.5 h-3.5 ${isMain ? 'fill-current' : ''}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleClearSlot(idx)}
+                              className="p-1.5 bg-white/90 hover:bg-red-500 hover:text-white text-gray-600 rounded-lg cursor-pointer"
+                              title="Remove Photo"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <label className="w-full h-full flex flex-col items-center justify-center gap-1 text-gray-400 hover:text-[#D98200] cursor-pointer p-3 text-center">
+                          <ImageIcon className="w-6 h-6" />
+                          <span className="text-[11px] font-semibold">
+                            {uploadingSlot === idx ? 'Uploading...' : 'Upload Photo'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleSlotUpload(idx, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    <label className="cursor-pointer w-full inline-flex items-center justify-center gap-1.5 bg-white hover:bg-amber-50 border border-gray-200 text-gray-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold">
+                      <Upload className="w-3 h-3" />
+                      <span>{uploadingSlot === idx ? 'Uploading...' : imgUrl ? 'Replace Photo' : 'Choose File'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => handleSlotUpload(idx, e)}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <div className="flex gap-1">
+                      <input
+                        type="url"
+                        placeholder="Or paste image URL..."
+                        value={slotUrlInputs[idx]}
+                        onChange={(e) => {
+                          const next = [...slotUrlInputs] as [string, string, string, string];
+                          next[idx] = e.target.value;
+                          setSlotUrlInputs(next);
+                        }}
+                        className="min-w-0 flex-1 text-[11px] bg-white border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#F5A623]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSlotUrlApply(idx)}
+                        className="px-2 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-lg text-[11px] font-bold cursor-pointer"
+                      >
+                        Set
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+            )}
+          </div>
+
+          {/* Multi-Platform Video */}
+          <div className="pt-5 border-t border-gray-200 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-black text-gray-900">
+                  Sales Page Demo Video (YouTube, Facebook or TikTok)
+                </h4>
+                <p className="text-xs text-gray-500">
+                  Paste any YouTube video/Shorts, Facebook video/Reel/fb.watch, or TikTok video URL.
+                </p>
+              </div>
+              {videoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setVideoUrl('')}
+                  className="text-xs font-bold text-red-600 hover:underline cursor-pointer"
+                >
+                  Remove Video
+                </button>
+              )}
+            </div>
+
+            <div className="relative">
+              <LinkIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+              <input
+                type="url"
+                placeholder="https://youtube.com/watch?v=... | https://fb.watch/... | https://www.tiktok.com/@user/video/..."
+                value={videoUrl}
+                onChange={(e) => setVideoUrl(e.target.value)}
+                className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-300 rounded-xl pl-10 pr-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+              />
+            </div>
+
+            {videoUrl.trim() && (() => {
+              const parsed = parseVideoUrl(videoUrl);
+              if (!parsed) {
+                return (
+                  <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Please paste a valid YouTube, Facebook, or TikTok video URL.</span>
+                  </div>
+                );
+              }
+              return (
+                <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-emerald-700 flex items-center gap-1.5">
+                      <Check className="w-4 h-4 stroke-[3]" />
+                      <span>{parsed.platformLabel} video detected</span>
+                    </span>
+                    <span className="text-gray-500 font-semibold">{parsed.formatLabel}</span>
+                  </div>
+                  {parsed.needsFullUrlHint && (
+                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                      {parsed.needsFullUrlHint}
+                    </p>
+                  )}
+                  {parsed.embedUrl && (
+                    <div
+                      className={`mx-auto rounded-xl overflow-hidden bg-black ${
+                        parsed.isVertical ? 'max-w-[290px] aspect-[9/16]' : 'max-w-lg aspect-video'
+                      }`}
+                    >
+                      <iframe
+                        src={parsed.embedUrl}
+                        title={`${parsed.platformLabel} video preview`}
+                        className="w-full h-full border-0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          SECTION 3: ALL SALES PAGE COPY, STORY, BENEFITS & TEXT OVERRIDES
+         ==================================================================== */}
+      {subTab === 'copy_texts' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-5">
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4 text-[#F5A623]" />
+              <h4 className="text-sm font-black text-gray-900">
+                Main Headline, Urgency Strip, Countdown, Story &amp; Benefits
+              </h4>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Top Red Urgency Announcement Bar
+                </label>
+                <input
+                  type="text"
+                  placeholder="FLASH SALE: PAYMENT ON DELIVERY AVAILABLE NATIONWIDE • OPEN & INSPECT BEFORE PAYMENT!"
+                  value={urgencyNotice}
+                  onChange={(e) => setUrgencyNotice(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Main Sales Page Headline (H1)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Big attention-grabbing sales headline..."
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  className="w-full text-sm font-bold bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Price Deal Box Short Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={shortDescription}
+                  onChange={(e) => setShortDescription(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              {/* Countdown timer controls */}
+              <div className="sm:col-span-2 p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
+                    <Clock className="w-4 h-4 text-[#D98200]" />
+                    <span>Show Countdown Timer Box</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={enableTimer}
+                    onChange={(e) => setEnableTimer(e.target.checked)}
+                    className="w-4 h-4 text-[#F5A623] rounded focus:ring-[#F5A623]"
+                  />
+                </div>
+                {enableTimer && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Timer Headline
+                      </label>
+                      <input
+                        type="text"
+                        value={timerHeadline}
+                        onChange={(e) => setTimerHeadline(e.target.value)}
+                        className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Timer Hours
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="72"
+                        value={timerHours}
+                        onChange={(e) => setTimerHours(Number(e.target.value) || 24)}
+                        className="w-full text-xs tabular-nums bg-white border border-gray-200 rounded-xl px-3 py-2"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Story Section Headline
+                </label>
+                <input
+                  type="text"
+                  value={storyHeadline}
+                  onChange={(e) => setStoryHeadline(e.target.value)}
+                  className="w-full text-xs font-bold bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Story Body Text
+                </label>
+                <textarea
+                  rows={4}
+                  value={storyText}
+                  onChange={(e) => setStoryText(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Problem Card Copy
+                </label>
+                <textarea
+                  rows={3}
+                  value={problem}
+                  onChange={(e) => setProblem(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Solution Card Copy
+                </label>
+                <textarea
+                  rows={3}
+                  value={solution}
+                  onChange={(e) => setSolution(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              {/* Benefits List */}
+              <div className="sm:col-span-2 space-y-2.5">
+                <label className="block text-xs font-bold text-gray-700">
+                  Key Benefits Bullet Points ({benefitsList.length})
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Add a benefit bullet point..."
+                    value={newBenefitInput}
+                    onChange={(e) => setNewBenefitInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddBenefit();
+                      }
+                    }}
+                    className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddBenefit}
+                    className="px-4 py-2 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {benefitsList.map((benefit, bIdx) => (
+                    <div key={bIdx} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={benefit}
+                        onChange={(e) =>
+                          setBenefitsList((prev) =>
+                            prev.map((item, i) => (i === bIdx ? e.target.value : item))
+                          )
+                        }
+                        className="flex-1 text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBenefitsList((prev) => prev.filter((_, i) => i !== bIdx))
+                        }
+                        className="p-2 text-gray-400 hover:text-red-600 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Detailed Product Description
+                </label>
+                <textarea
+                  rows={4}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Specifications &amp; Box Contents
+                </label>
+                <textarea
+                  rows={3}
+                  value={specifications}
+                  onChange={(e) => setSpecifications(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Guarantee Box Copy
+                </label>
+                <textarea
+                  rows={3}
+                  value={guaranteeText}
+                  onChange={(e) => setGuaranteeText(e.target.value)}
+                  className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* All Remaining Labels, Buttons, 3-Steps, Checkout Copy & Visibility Toggles */}
+          <SalesPageEditorPanel
+            config={salesPageConfig}
+            productName={name}
+            onChange={setSalesPageConfig}
+          />
+        </div>
+      )}
+
+      {/* ====================================================================
+          SECTION 4: CUSTOM COLUMNS BUILDER
+         ==================================================================== */}
+      {subTab === 'custom_columns' && (
+        <CustomSectionsBuilder
+          sections={customSections}
+          onChange={setCustomSections}
+        />
+      )}
+
+      {/* ====================================================================
+          SECTION 5: REVIEWS & FAQS MANAGER
+         ==================================================================== */}
+      {subTab === 'reviews_faqs' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+                <span>Customer Reviews ({reviewsList.length})</span>
+              </h4>
+              <button
+                type="button"
+                onClick={handleAddReview}
+                className="inline-flex items-center gap-1 bg-[#F5A623] hover:bg-[#D98200] text-black text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Review</span>
+              </button>
+            </div>
+
+            {reviewsList.length === 0 ? (
+              <p className="text-xs text-gray-500">
+                No custom reviews added yet (default verified Nigerian testimonials are shown until you add yours).
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {reviewsList.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Customer Name"
+                        value={rev.author}
+                        onChange={(e) =>
+                          setReviewsList((prev) =>
+                            prev.map((r) => (r.id === rev.id ? { ...r, author: e.target.value } : r))
+                          )
+                        }
+                        className="flex-1 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 font-bold"
+                      />
+                      <input
+                        type="text"
+                        placeholder="City, State"
+                        value={rev.location || ''}
+                        onChange={(e) =>
+                          setReviewsList((prev) =>
+                            prev.map((r) => (r.id === rev.id ? { ...r, location: e.target.value } : r))
+                          )
+                        }
+                        className="flex-1 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5"
+                      />
+                      <select
+                        value={rev.rating}
+                        onChange={(e) =>
+                          setReviewsList((prev) =>
+                            prev.map((r) =>
+                              r.id === rev.id ? { ...r, rating: Number(e.target.value) } : r
+                            )
+                          )
+                        }
+                        className="bg-white border border-gray-200 rounded-lg px-2 py-1.5 font-bold"
+                      >
+                        <option value={5}>5 Stars</option>
+                        <option value={4}>4 Stars</option>
+                        <option value={3}>3 Stars</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReviewsList((prev) => prev.filter((r) => r.id !== rev.id))
+                        }
+                        className="p-1.5 text-gray-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Review comment..."
+                      value={rev.comment}
+                      onChange={(e) =>
+                        setReviewsList((prev) =>
+                          prev.map((r) => (r.id === rev.id ? { ...r, comment: e.target.value } : r))
+                        )
+                      }
+                      className="w-full bg-white border border-gray-200 rounded-xl p-2.5"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-black text-gray-900 flex items-center gap-2">
+                <HelpCircle className="w-4 h-4 text-gray-700" />
+                <span>Frequently Asked Questions ({faqsList.length})</span>
+              </h4>
+              <button
+                type="button"
+                onClick={handleAddFaq}
+                className="inline-flex items-center gap-1 bg-gray-900 hover:bg-black text-white text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add FAQ</span>
+              </button>
+            </div>
+
+            {faqsList.length === 0 ? (
+              <p className="text-xs text-gray-500">
+                No custom FAQs added yet (default COD &amp; delivery FAQs are shown until you add yours).
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {faqsList.map((faq) => (
+                  <div
+                    key={faq.id}
+                    className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        placeholder="Question"
+                        value={faq.question}
+                        onChange={(e) =>
+                          setFaqsList((prev) =>
+                            prev.map((f) => (f.id === faq.id ? { ...f, question: e.target.value } : f))
+                          )
+                        }
+                        className="flex-1 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 font-bold"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setFaqsList((prev) => prev.filter((f) => f.id !== faq.id))}
+                        className="p-1.5 text-gray-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Answer"
+                      value={faq.answer}
+                      onChange={(e) =>
+                        setFaqsList((prev) =>
+                          prev.map((f) => (f.id === faq.id ? { ...f, answer: e.target.value } : f))
+                        )
+                      }
+                      className="w-full bg-white border border-gray-200 rounded-xl p-2.5"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Sticky Save Bar */}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={handleSaveAll}
+          disabled={isSaving}
+          className="inline-flex items-center gap-2 px-6 py-3 bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-300 text-black font-black rounded-xl text-xs sm:text-sm shadow-sm transition-colors cursor-pointer"
+        >
+          <Save className="w-4 h-4" />
+          <span>{isSaving ? 'Saving Changes...' : 'Save & Publish Sales Page Changes'}</span>
+        </button>
+      </div>
+    </div>
+  );
+};

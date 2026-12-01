@@ -17,6 +17,7 @@ export interface ProductFaq {
 export interface ProductPackageOffer {
   id: string; // e.g. "offer-1", "offer-2", "offer-3"
   title: string; // e.g. "Buy 1 Piece", "Buy 2 Pieces (Most Popular)", "Buy 3 Pieces (Family Pack)"
+  subtext?: string; // Editable subtitle displayed below the package title on the sales page
   units: number; // 1, 2, 3
   price: number; // Bundle selling price in NGN
   originalPrice?: number; // Struck-through original price in NGN

@@ -787,7 +787,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
 
           {/* Tab Navigation */}
-          <div className="flex border-b border-gray-100 bg-gray-50/70 px-6 overflow-x-auto gap-2">
+          <div className="flex flex-wrap border-b border-gray-100 bg-gray-50/70 px-4 sm:px-6 gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('basics')}
@@ -1423,19 +1423,35 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                         {/* Top row: Title, Units, Selling Price, Struck Price */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                          <div className="sm:col-span-5">
-                            <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                              Offer Title on Sales Page
-                            </label>
-                            <input
-                              type="text"
-                              value={offer.title}
-                              onChange={(e) =>
-                                handleUpdatePackageOffer(offer.id, 'title', e.target.value)
-                              }
-                              placeholder="e.g. Buy 2 Pieces (Double Pack)"
-                              className="w-full text-xs font-bold bg-white border border-gray-300 rounded-lg px-2.5 py-2 focus:border-[#F5A623] focus:outline-none text-gray-900"
-                            />
+                          <div className="sm:col-span-5 space-y-2">
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                                Offer Title on Sales Page
+                              </label>
+                              <input
+                                type="text"
+                                value={offer.title}
+                                onChange={(e) =>
+                                  handleUpdatePackageOffer(offer.id, 'title', e.target.value)
+                                }
+                                placeholder="e.g. Buy 2 Pieces (Double Pack)"
+                                className="w-full text-xs font-bold bg-white border border-gray-300 rounded-lg px-2.5 py-2 focus:border-[#F5A623] focus:outline-none text-gray-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-gray-500 mb-1">
+                                Package Subtitle (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                value={offer.subtext || ''}
+                                onChange={(e) =>
+                                  handleUpdatePackageOffer(offer.id, 'subtext', e.target.value)
+                                }
+                                placeholder="e.g. 1 for You + 1 for Backup"
+                                className="w-full text-[11px] bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 focus:border-[#F5A623] focus:outline-none text-gray-800"
+                              />
+                            </div>
                           </div>
 
                           <div className="sm:col-span-2">

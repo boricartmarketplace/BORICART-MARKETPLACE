@@ -432,11 +432,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           id: off.id || `offer-${idx + 1}`,
           title: off.title,
           subtext:
-            off.units === 1
+            off.subtext?.trim() ||
+            (off.units === 1
               ? 'Standard Personal Starter Pack'
               : off.units === 2
               ? 'Double Pack • 1 for You + 1 for Backup'
-              : `${off.units} Pieces • Complete Family / Household Pack`,
+              : `${off.units} Pieces • Complete Family / Household Pack`),
           units: off.units || 1,
           pricePerUnit: Math.round(off.price / (off.units || 1)),
           totalPrice: off.price,

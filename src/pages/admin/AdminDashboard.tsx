@@ -66,6 +66,7 @@ import { OfflinePosModal } from './OfflinePosModal';
 import { ProfitReportsTab } from './ProfitReportsTab';
 import { AdLinksCampaignTab } from './AdLinksCampaignTab';
 import { TrafficAnalyticsTab } from './TrafficAnalyticsTab';
+import { SalesPageManagerTab } from './SalesPageManagerTab';
 import { generateShareUrl, initPixels } from '../../services/pixelService';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
 
@@ -81,6 +82,7 @@ interface AdminDashboardProps {
 type TabType =
   | 'overview'
   | 'products'
+  | 'sales-editor'
   | 'categories'
   | 'orders'
   | 'traffic'
@@ -121,7 +123,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // - order_dispatcher: overview, orders
   const allowedTabs = useMemo(() => {
     if (adminRole === 'store_keeper') {
-      return ['overview', 'products', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
+      return ['overview', 'products', 'sales-editor', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
     }
     if (adminRole === 'order_dispatcher') {
       return ['overview', 'orders'] as TabType[];
@@ -129,6 +131,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return [
       'overview',
       'products',
+      'sales-editor',
       'categories',
       'orders',
       'traffic',
@@ -154,6 +157,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Product modals state
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [salesEditorProductId, setSalesEditorProductId] = useState<string | null>(null);
   const [productSearch, setProductSearch] = useState('');
   const [productFilterStatus, setProductFilterStatus] = useState<string>('all');
 
@@ -795,6 +799,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           )}
 
+          {allowedTabs.includes('sales-editor') && (
+            <button
+              onClick={() => setActiveTab('sales-editor')}
+              className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'sales-editor'
+                  ? 'border-[#F5A623] text-[#F5A623]'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Sliders className="w-3.5 h-3.5 text-[#F5A623]" />
+              <span>Sales Page Editor</span>
+            </button>
+          )}
+
           {allowedTabs.includes('categories') && (
             <button
               onClick={() => setActiveTab('categories')}
@@ -1389,10 +1407,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 onClick={() => {
+                                  setSalesEditorProductId(prod.id);
+                                  setActiveTab('sales-editor');
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#B45309] border border-amber-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                                title="Edit Sales Page, Packages, Prices & Custom Columns"
+                              >
+                                <Sliders className="w-3.5 h-3.5" />
+                                <span>Sales Page</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
                                   setEditingProduct(prod);
                                   setIsProductModalOpen(true);
                                 }}
-                                className="p-1.5 text-gray-500 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors"
+                                className="p-1.5 text-gray-500 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
                                 title="Edit Product"
                               >
                                 <Edit className="w-4 h-4" />
@@ -1400,7 +1430,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                               <button
                                 onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                                 title="Delete Product"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1665,20 +1695,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <StaffManagementTab currentAdminEmail={user?.email || undefined} />
         )}
 
+        {/* TAB: DEDICATED SALES PAGE, PACKAGES & CUSTOM COLUMNS EDITOR */}
+        {activeTab === 'sales-editor' && (
+          <SalesPageManagerTab
+            products={products}
+            initialProductId={salesEditorProductId}
+            onSaveProduct={handleSaveProduct}
+            onOpenLiveProduct={(slug) => onNavigate('product', { slug })}
+          />
+        )}
+
         {/* TAB 7: STORE SETTINGS, DELIVERY FEES & HERO CUSTOMIZATION */}
         {activeTab === 'settings' && (
-          <div className="space-y-8 max-w-4xl">
+          <div className="space-y-8 max-w-5xl">
             <div>
-              <h3 className="font-black text-2xl text-[#333333]">Store, Delivery & Hero Configuration</h3>
+              <h3 className="font-black text-2xl text-[#333333]">Store, Delivery, Packages &amp; Sales Page Configuration</h3>
               <p className="text-xs text-gray-500 mt-1">
-                Customize your homepage hero banner image and messaging, WhatsApp click-to-chat, delivery fees, and contact info.
+                Manage product packages, add/edit prices, customize sales pages &amp; custom columns, plus configure your homepage hero banner, WhatsApp, and delivery fees.
               </p>
             </div>
+
+            {/* INLINE FULL PACKAGES, PRICES & SALES PAGE EDITOR RIGHT ON SETTINGS PAGE */}
+            <SalesPageManagerTab
+              products={products}
+              initialProductId={salesEditorProductId}
+              onSaveProduct={handleSaveProduct}
+              onOpenLiveProduct={(slug) => onNavigate('product', { slug })}
+              compactHeader
+            />
 
             {settingsSuccess && (
               <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold rounded-2xl flex items-center gap-2 shadow-xs">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>Store & Hero settings successfully saved to Cloud Firestore! Homepage will update immediately.</span>
+                <span>Store &amp; Hero settings successfully saved to Cloud Firestore! Homepage will update immediately.</span>
               </div>
             )}
 
