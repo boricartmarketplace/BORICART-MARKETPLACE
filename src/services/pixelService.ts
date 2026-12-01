@@ -41,14 +41,140 @@ export interface AdAttribution {
 const STORAGE_KEY_ATTRIBUTION = 'boricart_ad_attribution';
 
 /**
- * Capture UTM and ad click tracking parameters from URL on entry
+ * Detects whether the current visitor arrived from an advert or social ad platform
+ * (Facebook, Instagram, TikTok, Google, Pinterest, Snapchat, or explicit ad/offer links).
+ * Works across query parameters, mobile in-app WebView user agents (FB/IG/TikTok apps),
+ * document.referrer, and direct #checkout / #order hashes.
+ */
+export function detectAdTrafficSource(): { isFromAd: boolean; platform: string | null } {
+  if (typeof window === 'undefined') return { isFromAd: false, platform: null };
+
+  try {
+    const search = window.location.search.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    const hash = window.location.hash.toLowerCase();
+    const referrer = (document.referrer || '').toLowerCase();
+    const ua = (navigator.userAgent || '').toLowerCase();
+
+    // 1. Direct order/checkout hash anchors
+    if (
+      hash === '#checkout' ||
+      hash === '#order' ||
+      hash === '#order-form' ||
+      hash === '#offer'
+    ) {
+      return { isFromAd: true, platform: params.get('utm_source') || 'direct_offer' };
+    }
+
+    // 2. Explicit ad click IDs & UTM parameters
+    const utmSource = (params.get('utm_source') || '').toLowerCase();
+    const utmMedium = (params.get('utm_medium') || '').toLowerCase();
+    const utmCampaign = params.get('utm_campaign');
+
+    if (params.has('fbclid')) {
+      const isIg = utmSource.includes('ig') || utmSource.includes('insta') || referrer.includes('instagram') || ua.includes('instagram');
+      return { isFromAd: true, platform: isIg ? 'instagram' : 'facebook' };
+    }
+    if (params.has('ttclid')) {
+      return { isFromAd: true, platform: 'tiktok' };
+    }
+    if (params.has('igsh') || params.has('igshid') || params.has('ig_rid')) {
+      return { isFromAd: true, platform: 'instagram' };
+    }
+    if (params.has('gclid') || params.has('wbraid') || params.has('gbraid')) {
+      return { isFromAd: true, platform: 'google' };
+    }
+    if (
+      utmSource ||
+      utmMedium ||
+      utmCampaign ||
+      params.has('ad_id') ||
+      params.has('adset_id') ||
+      params.has('campaign_id') ||
+      params.has('sclid') ||
+      params.has('msclkid') ||
+      params.has('epik') ||
+      search.includes('checkout') ||
+      search.includes('offer') ||
+      search.includes('order') ||
+      search.includes('ad=1')
+    ) {
+      return { isFromAd: true, platform: utmSource || 'paid_ad' };
+    }
+
+    // 3. Mobile In-App Browsers (Facebook App, Instagram App, TikTok App WebViews)
+    // Crucial when iOS/Android privacy strips URL click IDs or an ad uses a clean product URL
+    if (ua.includes('instagram')) {
+      return { isFromAd: true, platform: 'instagram' };
+    }
+    if (
+      ua.includes('fban') ||
+      ua.includes('fbav') ||
+      ua.includes('fb_iab') ||
+      ua.includes('fbios') ||
+      ua.includes('fb4a')
+    ) {
+      return { isFromAd: true, platform: 'facebook' };
+    }
+    if (
+      ua.includes('tiktok') ||
+      ua.includes('bytedancewebview') ||
+      ua.includes('musical_ly') ||
+      ua.includes('aweme') ||
+      ua.includes('bytelocale')
+    ) {
+      return { isFromAd: true, platform: 'tiktok' };
+    }
+
+    // 4. External Ad / Social Referrers
+    if (referrer.includes('instagram.com') || referrer.includes('l.instagram.com')) {
+      return { isFromAd: true, platform: 'instagram' };
+    }
+    if (
+      referrer.includes('facebook.com') ||
+      referrer.includes('fb.com') ||
+      referrer.includes('fb.me') ||
+      referrer.includes('l.facebook.com') ||
+      referrer.includes('m.facebook.com') ||
+      referrer.includes('lm.facebook.com')
+    ) {
+      return { isFromAd: true, platform: 'facebook' };
+    }
+    if (referrer.includes('tiktok.com') || referrer.includes('vm.tiktok.com')) {
+      return { isFromAd: true, platform: 'tiktok' };
+    }
+    if (
+      referrer.includes('googleadservices.com') ||
+      referrer.includes('doubleclick.net') ||
+      referrer.includes('snapchat.com') ||
+      referrer.includes('pinterest.com') ||
+      referrer.includes('t.co')
+    ) {
+      return { isFromAd: true, platform: 'ad_referrer' };
+    }
+
+    return { isFromAd: false, platform: null };
+  } catch {
+    return { isFromAd: false, platform: null };
+  }
+}
+
+/**
+ * Capture UTM and ad click tracking parameters from URL, referrer, or social in-app browser on entry
  */
 export function captureAdAttribution(): AdAttribution | null {
   if (typeof window === 'undefined') return null;
 
   try {
     const params = new URLSearchParams(window.location.search);
-    const utmSource = params.get('utm_source');
+    const detected = detectAdTrafficSource();
+    const utmSource =
+      params.get('utm_source') ||
+      (detected.isFromAd &&
+      detected.platform &&
+      !['direct_offer', 'paid_ad', 'ad_referrer'].includes(detected.platform)
+        ? detected.platform
+        : null);
     const utmMedium = params.get('utm_medium');
     const utmCampaign = params.get('utm_campaign');
     const utmContent = params.get('utm_content');
@@ -57,11 +183,11 @@ export function captureAdAttribution(): AdAttribution | null {
     const ttclid = params.get('ttclid');
     const gclid = params.get('gclid');
 
-    // Only update attribution if at least one parameter is present
+    // Update attribution if any ad parameter, click ID, or social ad platform is detected
     if (utmSource || utmCampaign || fbclid || ttclid || gclid) {
       const attribution: AdAttribution = {
         utmSource: utmSource || undefined,
-        utmMedium: utmMedium || undefined,
+        utmMedium: utmMedium || (detected.isFromAd ? 'paid_social' : undefined),
         utmCampaign: utmCampaign || undefined,
         utmContent: utmContent || undefined,
         utmTerm: utmTerm || undefined,
@@ -99,13 +225,13 @@ export function getAdAttribution(): AdAttribution | null {
 
 /**
  * Helper to build trackable ads campaign links pointing to the custom domain
- * (e.g. https://www.boricart.com.ng/product/mold-remover-gel?utm_source=facebook&utm_campaign=black_friday)
+ * (e.g. https://www.boricart.com.ng/product/mold-remover-gel?utm_source=facebook&utm_campaign=black_friday#checkout)
  */
 export function generateShareUrl(
   path: string,
   options?: {
     customDomain?: string;
-    campaignPlatform?: 'facebook' | 'tiktok' | 'google' | 'pinterest' | 'whatsapp' | 'clean';
+    campaignPlatform?: 'facebook' | 'instagram' | 'tiktok' | 'google' | 'pinterest' | 'whatsapp' | 'clean';
     campaignName?: string;
     adContent?: string;
   }

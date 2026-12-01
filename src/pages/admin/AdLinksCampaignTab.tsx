@@ -43,7 +43,7 @@ export const AdLinksCampaignTab: React.FC<AdLinksCampaignTabProps> = ({
   const [selectedCategorySlug, setSelectedCategorySlug] = useState<string>(categories[0]?.slug || '');
   const [selectedPagePath, setSelectedPagePath] = useState<string>('/shop');
   const [campaignPlatform, setCampaignPlatform] = useState<
-    'facebook' | 'tiktok' | 'google' | 'pinterest' | 'whatsapp' | 'clean'
+    'facebook' | 'instagram' | 'tiktok' | 'google' | 'pinterest' | 'whatsapp' | 'clean'
   >('facebook');
   const [campaignName, setCampaignName] = useState<string>('flash_sale');
   const [adContent, setAdContent] = useState<string>('');
@@ -302,12 +302,13 @@ export const AdLinksCampaignTab: React.FC<AdLinksCampaignTabProps> = ({
               onChange={(e) => setCampaignPlatform(e.target.value as any)}
               className="w-full text-xs font-bold bg-gray-50 border border-gray-200 rounded-xl px-3 py-2"
             >
-              <option value="facebook">📘 Facebook & Instagram Ads</option>
-              <option value="tiktok">🎵 TikTok Ads</option>
-              <option value="google">🔍 Google Search / Performance Max</option>
-              <option value="pinterest">📌 Pinterest Ads</option>
-              <option value="whatsapp">💬 WhatsApp Broadcast / Status</option>
-              <option value="clean">🌐 Clean Direct Link (No UTM)</option>
+              <option value="facebook">Facebook Ads</option>
+              <option value="instagram">Instagram Ads</option>
+              <option value="tiktok">TikTok Ads</option>
+              <option value="google">Google Search / Performance Max</option>
+              <option value="pinterest">Pinterest Ads</option>
+              <option value="whatsapp">WhatsApp Broadcast / Status</option>
+              <option value="clean">Clean Direct Link (No UTM)</option>
             </select>
           </div>
 

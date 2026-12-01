@@ -376,6 +376,7 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     problem: productData.problem,
     solution: productData.solution,
     benefits: productData.benefits,
+    videoUrl: productData.videoUrl?.trim() || undefined,
     urgencyNotice: productData.urgencyNotice,
     enableTimer: productData.enableTimer,
     timerHeadline: productData.timerHeadline,

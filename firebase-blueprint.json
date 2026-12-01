@@ -18,6 +18,7 @@
         "tags": { "type": "array" },
         "mainImage": { "type": "string", "maxLength": 2000 },
         "images": { "type": "array" },
+        "videoUrl": { "type": "string", "maxLength": 2000 },
         "stockQuantity": { "type": "number" },
         "stockStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock"] },
         "specifications": { "type": "string", "maxLength": 5000 },

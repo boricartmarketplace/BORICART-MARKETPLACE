@@ -17,11 +17,14 @@ import {
   ChevronDown,
   ChevronUp,
   Gift,
+  Video,
+  Link as LinkIcon,
 } from 'lucide-react';
 import { Product, Category, ProductReview, ProductFaq, ProductPackageOffer } from '../../types';
 import { slugify, uploadProductImage } from '../../firebase/services';
 import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 import { BORICART_COLLECTIONS } from '../../data/initialCatalog';
+import { getYouTubeEmbedUrl, isYouTubeShort } from '../../utils/youtube';
 
 interface ProductFormModalProps {
   product?: Product | null;
@@ -134,11 +137,14 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [aiSuccessMessage, setAiSuccessMessage] = useState<string | null>(null);
 
-  // Images state
+  // Media state: 4 dedicated product pictures + optional extra images + YouTube sales video
+  const [photoSlots, setPhotoSlots] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [slotUrlInputs, setSlotUrlInputs] = useState<[string, string, string, string]>(['', '', '', '']);
+  const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
   const [images, setImages] = useState<string[]>([]);
   const [mainImage, setMainImage] = useState<string>('');
+  const [videoUrl, setVideoUrl] = useState<string>('');
   const [isUploading, setIsUploading] = useState(false);
-  const [urlInput, setUrlInput] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -179,8 +185,24 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         setDeliveryOption('standard');
         setDeliveryFeeOverride('');
       }
-      setImages(product.images || [product.mainImage]);
-      setMainImage(product.mainImage);
+      const initialImgs = Array.from(
+        new Set(
+          [
+            product.mainImage,
+            ...(Array.isArray(product.images) ? product.images : []),
+          ].filter((img): img is string => Boolean(img && img.trim()))
+        )
+      );
+      setPhotoSlots([
+        initialImgs[0] || '',
+        initialImgs[1] || '',
+        initialImgs[2] || '',
+        initialImgs[3] || '',
+      ]);
+      setSlotUrlInputs(['', '', '', '']);
+      setImages(initialImgs);
+      setMainImage(product.mainImage || initialImgs[0] || '');
+      setVideoUrl(product.videoUrl || '');
 
       // Sales landing page fields
       setHeadline(product.headline || '');
@@ -229,8 +251,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setShowInHeroAds(false);
       setHeroAdBadge('');
       setHeroAdHeadline('');
+      setPhotoSlots(['', '', '', '']);
+      setSlotUrlInputs(['', '', '', '']);
       setImages([]);
       setMainImage('');
+      setVideoUrl('');
 
       // Sales landing page defaults
       setHeadline('');
@@ -445,7 +470,86 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setPackageOffers(packageOffers.filter((o) => o.id !== id));
   };
 
-  // Handle local file selection
+  // Sync helper to keep images array aligned with the 4 dedicated slots
+  const syncSlotsToImages = (nextSlots: [string, string, string, string], preferredMain?: string) => {
+    const filled = nextSlots.filter((u) => Boolean(u && u.trim()));
+    setPhotoSlots(nextSlots);
+    setImages(filled);
+    if (preferredMain && filled.includes(preferredMain)) {
+      setMainImage(preferredMain);
+    } else if (!mainImage || !filled.includes(mainImage)) {
+      setMainImage(filled[0] || '');
+    }
+  };
+
+  // Upload photo into a specific slot (0 to 3)
+  const handleSlotFileUpload = async (
+    slotIndex: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadingSlot(slotIndex);
+    setErrorMessage(null);
+
+    try {
+      const uploadedUrl = await uploadProductImage(file);
+      const nextSlots: [string, string, string, string] = [...photoSlots] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      nextSlots[slotIndex] = uploadedUrl;
+      syncSlotsToImages(nextSlots, slotIndex === 0 ? uploadedUrl : mainImage || uploadedUrl);
+    } catch (err: any) {
+      console.error('File upload error:', err);
+      setErrorMessage('Could not upload image. You can also paste an image URL directly.');
+    } finally {
+      setUploadingSlot(null);
+      e.target.value = '';
+    }
+  };
+
+  // Apply pasted URL into a specific slot (0 to 3)
+  const handleSlotUrlApply = (slotIndex: number) => {
+    const raw = slotUrlInputs[slotIndex]?.trim();
+    if (!raw) return;
+
+    const nextSlots: [string, string, string, string] = [...photoSlots] as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    nextSlots[slotIndex] = raw;
+    syncSlotsToImages(nextSlots, slotIndex === 0 ? raw : mainImage || raw);
+
+    const nextInputs: [string, string, string, string] = [...slotUrlInputs] as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    nextInputs[slotIndex] = '';
+    setSlotUrlInputs(nextInputs);
+  };
+
+  // Remove photo from a specific slot (0 to 3)
+  const handleClearSlot = (slotIndex: number) => {
+    const removed = photoSlots[slotIndex];
+    const nextSlots: [string, string, string, string] = [...photoSlots] as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    nextSlots[slotIndex] = '';
+    syncSlotsToImages(nextSlots, mainImage === removed ? undefined : mainImage);
+  };
+
+  // Bulk upload up to 4 images at once from device
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -454,43 +558,35 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setErrorMessage(null);
 
     try {
-      const uploadPromises: Promise<string>[] = [];
-      for (let i = 0; i < files.length; i++) {
-        uploadPromises.push(uploadProductImage(files[i]));
+      const selectedFiles = Array.from(files).slice(0, 4);
+      const uploadedUrls = await Promise.all(selectedFiles.map((f) => uploadProductImage(f)));
+
+      const nextSlots: [string, string, string, string] = [...photoSlots] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      let urlCursor = 0;
+
+      // Fill empty slots first
+      for (let i = 0; i < 4 && urlCursor < uploadedUrls.length; i++) {
+        if (!nextSlots[i]) {
+          nextSlots[i] = uploadedUrls[urlCursor++];
+        }
+      }
+      // If all slots were already occupied, replace from the start
+      for (let i = 0; i < 4 && urlCursor < uploadedUrls.length; i++) {
+        nextSlots[i] = uploadedUrls[urlCursor++];
       }
 
-      const uploadedUrls = await Promise.all(uploadPromises);
-      const newImages = [...images, ...uploadedUrls];
-      setImages(newImages);
-
-      if (!mainImage && newImages.length > 0) {
-        setMainImage(newImages[0]);
-      }
+      syncSlotsToImages(nextSlots, mainImage || nextSlots[0]);
     } catch (err: any) {
       console.error('File upload error:', err);
       setErrorMessage('Could not upload image. You can also paste an image URL directly.');
     } finally {
       setIsUploading(false);
       e.target.value = '';
-    }
-  };
-
-  const handleAddUrlImage = () => {
-    if (urlInput.trim()) {
-      const newImages = [...images, urlInput.trim()];
-      setImages(newImages);
-      if (!mainImage) {
-        setMainImage(urlInput.trim());
-      }
-      setUrlInput('');
-    }
-  };
-
-  const handleRemoveImage = (imgUrl: string) => {
-    const filtered = images.filter((img) => img !== imgUrl);
-    setImages(filtered);
-    if (mainImage === imgUrl) {
-      setMainImage(filtered[0] || '');
     }
   };
 
@@ -509,8 +605,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
     const fallbackImage =
       'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80';
-    const effectiveImages = images.length > 0 ? images : [fallbackImage];
-    const effectiveMainImage = mainImage || effectiveImages[0];
+    const filledSlotImages = photoSlots.filter((img) => Boolean(img && img.trim()));
+    const effectiveImages =
+      filledSlotImages.length > 0
+        ? filledSlotImages
+        : images.length > 0
+        ? images
+        : [fallbackImage];
+    const effectiveMainImage =
+      mainImage && effectiveImages.includes(mainImage) ? mainImage : effectiveImages[0];
 
     setIsSaving(true);
 
@@ -538,6 +641,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         tags,
         mainImage: effectiveMainImage,
         images: effectiveImages,
+        videoUrl: videoUrl.trim() || undefined,
         status,
         isFeatured,
         isBestSeller,
@@ -1342,123 +1446,241 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   </div>
                 </div>
 
-                {/* Image Management Section */}
-                <div className="space-y-3 p-4 bg-gray-50/70 rounded-2xl border border-gray-100">
-                  <div className="flex items-center justify-between">
+                {/* ================= 4 PRODUCT PICTURES & YOUTUBE VIDEO SECTION ================= */}
+                <div className="space-y-5 p-5 bg-gray-50/80 rounded-2xl border border-gray-200">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200">
                     <div>
-                      <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                        Product Gallery Images <span className="text-red-500">*</span>
+                      <h3 className="text-sm font-black text-gray-900">
+                        Product Pictures (4 Dedicated Slots) <span className="text-red-500">*</span>
                       </h3>
-                      <p className="text-[11px] text-gray-500">
-                        Upload from computer/phone or enter direct image URLs. Star indicates main photo.
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        Upload up to 4 different pictures of your product for the landing page gallery. Click the star to pick the Main Photo.
                       </p>
                     </div>
-                    {isUploading && (
-                      <span className="text-xs text-[#D98200] font-bold animate-pulse">
-                        Optimizing & uploading...
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    <label className="cursor-pointer inline-flex items-center justify-center gap-2 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 px-4 py-2.5 rounded-xl text-xs font-bold shadow-2xs transition-all">
-                      <Upload className="w-4 h-4 text-[#F5A623]" />
-                      <span>Choose Images from Device</span>
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/*"
-                        onChange={handleFileChange}
-                        className="hidden"
-                      />
-                    </label>
-
-                    <div className="flex-1 flex gap-2">
-                      <input
-                        type="url"
-                        placeholder="Or paste an image URL..."
-                        value={urlInput}
-                        onChange={(e) => setUrlInput(e.target.value)}
-                        className="flex-1 text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddUrlImage}
-                        className="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded-xl text-xs font-bold text-gray-700"
-                      >
-                        Add URL
-                      </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isUploading && (
+                        <span className="text-xs text-[#D98200] font-bold">
+                          Uploading photos...
+                        </span>
+                      )}
+                      <label className="cursor-pointer inline-flex items-center justify-center gap-2 bg-gray-900 hover:bg-black text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-colors whitespace-nowrap">
+                        <Upload className="w-3.5 h-3.5 text-[#F5A623]" />
+                        <span>Upload Multiple (Up to 4)</span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*"
+                          onChange={handleFileChange}
+                          className="hidden"
+                        />
+                      </label>
                     </div>
                   </div>
 
-                  {/* Quick Sample Presets */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <span className="text-[11px] font-bold text-gray-500">Quick Presets:</span>
+                  {/* 4 Dedicated Product Image Slots */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     {[
-                      { name: '✨ Scrubber / Cleaning', url: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80' },
-                      { name: '🍳 Kitchen Appliance', url: 'https://images.unsplash.com/photo-1556911220-e15b29be8c8f?auto=format&fit=crop&w=800&q=80' },
-                      { name: '🎧 Smart Tech / Gadget', url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80' },
-                      { name: '🏡 Home & Living', url: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80' },
-                    ].map((preset, pIdx) => (
-                      <button
-                        key={pIdx}
-                        type="button"
-                        onClick={() => {
-                          if (!images.includes(preset.url)) {
-                            setImages((prev) => [...prev, preset.url]);
-                            if (!mainImage) setMainImage(preset.url);
-                          }
-                        }}
-                        className="text-[10px] font-bold bg-white hover:bg-amber-50 text-gray-700 hover:text-[#D98200] border border-gray-200 hover:border-[#F5A623] px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-                      >
-                        {preset.name}
-                      </button>
-                    ))}
-                  </div>
+                      { label: 'Picture 1', subtitle: 'Main Hero View' },
+                      { label: 'Picture 2', subtitle: 'Close-Up / Detail' },
+                      { label: 'Picture 3', subtitle: 'Product In Action' },
+                      { label: 'Picture 4', subtitle: 'Box / Before & After' },
+                    ].map((slotMeta, idx) => {
+                      const imgUrl = photoSlots[idx];
+                      const isMain = Boolean(imgUrl && mainImage === imgUrl);
+                      const isSlotBusy = uploadingSlot === idx;
 
-                  {/* Previews */}
-                  {images.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
-                      {images.map((imgUrl, idx) => {
-                        const isMain = mainImage === imgUrl;
-                        return (
-                          <div
-                            key={idx}
-                            className={`group relative aspect-square rounded-xl overflow-hidden border-2 bg-white shadow-xs ${
-                              isMain ? 'border-[#F5A623]' : 'border-gray-200'
-                            }`}
-                          >
-                            <img src={imgUrl} alt={`Upload ${idx}`} className="w-full h-full object-cover" />
-                            <div className="absolute top-1 left-1 right-1 flex justify-between items-center opacity-90">
-                              <button
-                                type="button"
-                                onClick={() => setMainImage(imgUrl)}
-                                className={`p-1 rounded-md text-xs font-bold shadow-xs ${
-                                  isMain
-                                    ? 'bg-[#F5A623] text-black'
-                                    : 'bg-white/80 text-gray-600 hover:bg-white hover:text-[#F5A623]'
-                                }`}
-                              >
-                                <Star className={`w-3.5 h-3.5 ${isMain ? 'fill-current' : ''}`} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveImage(imgUrl)}
-                                className="p-1 bg-white/80 hover:bg-red-500 hover:text-white text-gray-600 rounded-md transition-colors"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            {isMain && (
-                              <div className="absolute bottom-0 inset-x-0 bg-[#F5A623] text-black text-[9px] font-black text-center py-0.5 uppercase tracking-wider">
-                                Main Photo
-                              </div>
+                      return (
+                        <div
+                          key={idx}
+                          className={`rounded-2xl border bg-white p-3 flex flex-col gap-2.5 transition-colors ${
+                            isMain ? 'border-[#F5A623] ring-1 ring-[#F5A623]' : 'border-gray-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-gray-900">{slotMeta.label}</span>
+                            <span className="text-[11px] text-gray-500">{slotMeta.subtitle}</span>
+                          </div>
+
+                          {/* Preview Box */}
+                          <div className="relative aspect-square rounded-xl overflow-hidden bg-gray-50 border border-dashed border-gray-300 flex items-center justify-center">
+                            {imgUrl ? (
+                              <>
+                                <img
+                                  src={imgUrl}
+                                  alt={`${slotMeta.label} preview`}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                                <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between">
+                                  <button
+                                    type="button"
+                                    onClick={() => setMainImage(imgUrl)}
+                                    title="Set as Main Hero Photo"
+                                    className={`p-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer ${
+                                      isMain
+                                        ? 'bg-[#F5A623] text-black'
+                                        : 'bg-white/90 text-gray-600 hover:text-[#D98200]'
+                                    }`}
+                                  >
+                                    <Star className={`w-3.5 h-3.5 ${isMain ? 'fill-current' : ''}`} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearSlot(idx)}
+                                    title="Remove picture"
+                                    className="p-1.5 bg-white/90 hover:bg-red-500 hover:text-white text-gray-600 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                {isMain && (
+                                  <div className="absolute bottom-0 inset-x-0 bg-[#111111]/85 text-[#F5A623] text-[10px] font-bold text-center py-1">
+                                    Main Hero Photo
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <label className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-gray-400 hover:text-[#D98200] cursor-pointer p-3 text-center transition-colors">
+                                <ImageIcon className="w-7 h-7" />
+                                <span className="text-[11px] font-semibold">
+                                  {isSlotBusy ? 'Uploading...' : `Upload ${slotMeta.label}`}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => handleSlotFileUpload(idx, e)}
+                                  className="hidden"
+                                />
+                              </label>
                             )}
                           </div>
-                        );
-                      })}
+
+                          {/* Slot Upload Button */}
+                          <label className="cursor-pointer w-full inline-flex items-center justify-center gap-1.5 bg-gray-100 hover:bg-amber-50 hover:text-[#D98200] border border-gray-200 text-gray-700 px-2.5 py-2 rounded-lg text-[11px] font-bold transition-colors">
+                            <Upload className="w-3.5 h-3.5" />
+                            <span>
+                              {isSlotBusy
+                                ? 'Uploading...'
+                                : imgUrl
+                                ? 'Replace Photo'
+                                : 'Choose File'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleSlotFileUpload(idx, e)}
+                              className="hidden"
+                            />
+                          </label>
+
+                          {/* Slot Direct URL Input */}
+                          <div className="flex gap-1">
+                            <input
+                              type="url"
+                              placeholder="Or paste image URL..."
+                              value={slotUrlInputs[idx]}
+                              onChange={(e) => {
+                                const next: [string, string, string, string] = [
+                                  ...slotUrlInputs,
+                                ] as [string, string, string, string];
+                                next[idx] = e.target.value;
+                                setSlotUrlInputs(next);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSlotUrlApply(idx);
+                                }
+                              }}
+                              className="min-w-0 flex-1 text-[11px] bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSlotUrlApply(idx)}
+                              className="px-2 py-1.5 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                            >
+                              Set
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* ================= YOUTUBE VIDEO LINK FOR LANDING SALES PAGE ================= */}
+                  <div className="pt-4 border-t border-gray-200 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                          <Video className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="text-sm font-black text-gray-900">
+                            YouTube Product Demo Video (Sales Landing Page)
+                          </h4>
+                          <p className="text-xs text-gray-500">
+                            Paste any YouTube video link (standard link, youtu.be, or YouTube Shorts) to embed directly on the product sales page.
+                          </p>
+                        </div>
+                      </div>
+                      {videoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setVideoUrl('')}
+                          className="text-xs font-bold text-red-600 hover:text-red-700 px-2.5 py-1 rounded-lg hover:bg-red-50 self-start sm:self-auto cursor-pointer"
+                        >
+                          Remove Video
+                        </button>
+                      )}
                     </div>
-                  )}
+
+                    <div className="relative">
+                      <LinkIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+                      <input
+                        type="url"
+                        placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/... or https://youtube.com/shorts/..."
+                        value={videoUrl}
+                        onChange={(e) => setVideoUrl(e.target.value)}
+                        className="w-full text-xs sm:text-sm bg-white border border-gray-300 rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#F5A623] text-gray-900"
+                      />
+                    </div>
+
+                    {videoUrl.trim() && (
+                      getYouTubeEmbedUrl(videoUrl) ? (
+                        <div className="bg-white p-3 rounded-2xl border border-gray-200 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-emerald-700 flex items-center gap-1.5">
+                              <Check className="w-4 h-4 stroke-[3]" />
+                              <span>Valid YouTube link detected — Live Sales Page Preview:</span>
+                            </span>
+                            <span className="text-gray-500">
+                              {isYouTubeShort(videoUrl) ? 'YouTube Shorts (9:16)' : 'Widescreen (16:9)'}
+                            </span>
+                          </div>
+                          <div
+                            className={`mx-auto rounded-xl overflow-hidden bg-black ${
+                              isYouTubeShort(videoUrl) ? 'max-w-[260px] aspect-[9/16]' : 'max-w-lg aspect-video'
+                            }`}
+                          >
+                            <iframe
+                              src={getYouTubeEmbedUrl(videoUrl)!}
+                              title="YouTube video preview"
+                              className="w-full h-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            Please paste a valid YouTube link (for example: https://www.youtube.com/watch?v=dQw4w9WgXcQ or https://youtu.be/...).
+                          </span>
+                        </div>
+                      )
+                    )}
+                  </div>
                 </div>
               </div>
             )}

@@ -25,13 +25,22 @@ import {
   Gift,
   HelpCircle,
   ArrowDown,
+  Play,
+  X,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { Product, ProductReview, ProductFaq, StoreSettings } from '../types';
 import { formatNaira, createOrder, calculateDeliveryFee } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
-import { trackViewContent, trackPurchase, getAdAttribution, generateShareUrl } from '../services/pixelService';
+import {
+  trackViewContent,
+  trackPurchase,
+  getAdAttribution,
+  generateShareUrl,
+  detectAdTrafficSource,
+} from '../services/pixelService';
+import { getYouTubeEmbedUrl, isYouTubeShort } from '../utils/youtube';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -63,6 +72,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [shareMenuOpen, setShareMenuOpen] = useState(false);
   const [isCheckoutVisible, setIsCheckoutVisible] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
   // Sync selected package when product data updates
   useEffect(() => {
@@ -131,32 +141,42 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setSelectedImage(product.mainImage);
   }, [product.id]);
 
-  // Handle immediate auto-scroll to offer form on ad landing or link clicks
+  // Automated smooth scroll to the Order Form when arriving from Facebook, Instagram, TikTok, or any advert link
   useEffect(() => {
-    const hasOfferHash =
-      window.location.hash === '#checkout' ||
-      window.location.hash === '#order' ||
-      window.location.hash === '#order-form';
-    const hasAdQuery =
-      window.location.search.includes('checkout') ||
-      window.location.search.includes('offer') ||
-      window.location.search.includes('order') ||
-      window.location.search.includes('utm_source') ||
-      window.location.search.includes('fbclid') ||
-      window.location.search.includes('gclid') ||
-      window.location.search.includes('ttclid') ||
-      window.location.search.includes('ad=1');
+    const adSignal = detectAdTrafficSource();
+    if (!adSignal.isFromAd) return;
 
-    if (hasOfferHash || hasAdQuery) {
-      // Immediate scroll attempt
-      scrollToOrderForm('smooth');
-      const timer1 = setTimeout(() => scrollToOrderForm('smooth'), 180);
-      const timer2 = setTimeout(() => scrollToOrderForm('smooth'), 450);
-      return () => {
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-      };
-    }
+    let userInteracted = false;
+    const cancelAutoScroll = () => {
+      userInteracted = true;
+    };
+
+    window.addEventListener('touchstart', cancelAutoScroll, { passive: true, once: true });
+    window.addEventListener('wheel', cancelAutoScroll, { passive: true, once: true });
+    window.addEventListener('pointerdown', cancelAutoScroll, { passive: true, once: true });
+    window.addEventListener('keydown', cancelAutoScroll, { passive: true, once: true });
+
+    const runScroll = () => {
+      if (!userInteracted) {
+        scrollToOrderForm('smooth');
+      }
+    };
+
+    // Automated smooth scroll down to the order form after initial paint,
+    // with follow-up alignment passes in case images or YouTube video adjust page height
+    const timer1 = setTimeout(runScroll, 350);
+    const timer2 = setTimeout(runScroll, 950);
+    const timer3 = setTimeout(runScroll, 1600);
+
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+      clearTimeout(timer3);
+      window.removeEventListener('touchstart', cancelAutoScroll);
+      window.removeEventListener('wheel', cancelAutoScroll);
+      window.removeEventListener('pointerdown', cancelAutoScroll);
+      window.removeEventListener('keydown', cancelAutoScroll);
+    };
   }, [product.id]);
 
   // Countdown timer effect
@@ -208,7 +228,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return () => clearInterval(ticker);
   }, []);
 
-  const images = product.images && product.images.length > 0 ? product.images : [product.mainImage];
+  const images = Array.from(
+    new Set(
+      [
+        product.mainImage,
+        ...(Array.isArray(product.images) ? product.images : []),
+      ].filter((img): img is string => Boolean(img && img.trim()))
+    )
+  ).slice(0, 4);
+  const youtubeEmbedUrl = getYouTubeEmbedUrl(product.videoUrl);
+  const isShortVideo = isYouTubeShort(product.videoUrl);
 
   const basePrice = product.promotionalPrice || product.regularPrice;
   const isDiscounted =
@@ -641,12 +670,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
         {/* Hero Visual Media Showcase */}
         <div className="bg-white rounded-3xl p-4 sm:p-6 border-2 border-gray-200 shadow-md space-y-4">
-          <div className="aspect-square bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden relative group flex items-center justify-center p-2">
+          <div
+            onClick={() => setLightboxImage(selectedImage)}
+            className="aspect-square bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden relative group flex items-center justify-center p-2 cursor-zoom-in"
+          >
             <img
               src={selectedImage}
               alt={product.name}
               loading="eager"
               fetchPriority="high"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-contain"
             />
             {isDiscounted && (
@@ -659,18 +692,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
 
-          {/* Thumbnails */}
+          {/* 4-Photo Thumbnail Strip */}
           {images.length > 1 && (
-            <div className="flex items-center justify-center gap-2 overflow-x-auto pb-1">
+            <div className="grid grid-cols-4 gap-2 sm:gap-3 pt-1">
               {images.map((img, idx) => (
                 <button
                   key={idx}
+                  type="button"
                   onClick={() => setSelectedImage(img)}
-                  className={`w-16 h-16 sm:w-20 sm:h-20 rounded-xl border-2 p-1 bg-white shrink-0 transition-all cursor-pointer ${
-                    selectedImage === img ? 'border-[#F5A623] shadow-md ring-2 ring-[#F5A623]/30' : 'border-gray-200 opacity-60 hover:opacity-100'
+                  className={`aspect-square rounded-xl border-2 p-1 bg-white overflow-hidden transition-all cursor-pointer ${
+                    selectedImage === img
+                      ? 'border-[#F5A623] shadow-md ring-2 ring-[#F5A623]/30'
+                      : 'border-gray-200 opacity-75 hover:opacity-100'
                   }`}
                 >
-                  <img src={img} alt={`Thumbnail ${idx}`} className="w-full h-full object-contain" />
+                  <img
+                    src={img}
+                    alt={`${product.name} photo ${idx + 1}`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover rounded-lg"
+                  />
                 </button>
               ))}
             </div>
@@ -692,6 +734,89 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
         </div>
+
+        {/* ================= YOUTUBE PRODUCT DEMO VIDEO SECTION ================= */}
+        {youtubeEmbedUrl && (
+          <section className="bg-white rounded-3xl p-5 sm:p-7 border border-gray-200 shadow-sm space-y-4">
+            <div className="text-center space-y-1">
+              <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#B91C1C]">
+                <Play className="w-4 h-4 fill-current" />
+                <span>Product Video Demonstration</span>
+              </div>
+              <h2 className="text-xl sm:text-2xl font-black text-[#111111]">
+                Watch {product.name} In Action
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto">
+                See the real quality and performance before placing your Pay-on-Delivery order.
+              </p>
+            </div>
+
+            <div
+              className={`mx-auto rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200 ${
+                isShortVideo ? 'max-w-[340px] aspect-[9/16]' : 'w-full aspect-video'
+              }`}
+            >
+              <iframe
+                src={youtubeEmbedUrl}
+                title={`${product.name} Video Demo`}
+                loading="lazy"
+                className="w-full h-full border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => scrollToOrderForm('smooth')}
+                className="inline-flex items-center justify-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-6 py-3 rounded-xl shadow-sm transition-colors cursor-pointer"
+              >
+                <span>Order Now — Pay on Delivery</span>
+                <ArrowDown className="w-4 h-4 stroke-[3]" />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* ================= 4-PHOTO VISUAL GALLERY SECTION ================= */}
+        {images.length >= 2 && (
+          <section className="bg-white rounded-3xl p-5 sm:p-7 border border-gray-200 shadow-sm space-y-4">
+            <div className="text-center space-y-1">
+              <h2 className="text-lg sm:text-2xl font-black text-[#111111]">
+                Closer Look: Product Gallery
+              </h2>
+              <p className="text-xs sm:text-sm text-gray-500">
+                Tap any photo to inspect every angle and detail up close.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:gap-4">
+              {images.map((img, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    setSelectedImage(img);
+                    setLightboxImage(img);
+                  }}
+                  className="group relative aspect-square rounded-2xl overflow-hidden bg-gray-50 border border-gray-200 hover:border-[#F5A623] transition-colors cursor-zoom-in text-left"
+                >
+                  <img
+                    src={img}
+                    alt={`${product.name} angle ${idx + 1}`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-200"
+                  />
+                  <span className="absolute bottom-2 left-2 bg-black/70 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-md">
+                    Photo {idx + 1}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Live Urgency Countdown Box */}
         {product.enableTimer !== false && (
@@ -1358,6 +1483,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <ArrowDown className="w-3.5 h-3.5 stroke-[3]" />
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Fullscreen Photo Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Close full image preview"
+            className="absolute top-4 right-4 p-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightboxImage}
+            alt={product.name}
+            referrerPolicy="no-referrer"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[85vh] object-contain rounded-2xl shadow-2xl bg-white p-1"
+          />
         </div>
       )}
     </div>
