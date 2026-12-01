@@ -19,12 +19,24 @@ import {
   Gift,
   Video,
   Link as LinkIcon,
+  Columns,
+  ExternalLink,
 } from 'lucide-react';
-import { Product, Category, ProductReview, ProductFaq, ProductPackageOffer } from '../../types';
+import {
+  Product,
+  Category,
+  ProductReview,
+  ProductFaq,
+  ProductPackageOffer,
+  SalesPageConfig,
+  SalesPageCustomSection,
+} from '../../types';
 import { slugify, uploadProductImage } from '../../firebase/services';
 import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 import { BORICART_COLLECTIONS } from '../../data/initialCatalog';
-import { getYouTubeEmbedUrl, isYouTubeShort } from '../../utils/youtube';
+import { parseVideoUrl } from '../../utils/videoEmbed';
+import { SalesPageEditorPanel } from './SalesPageEditorPanel';
+import { CustomSectionsBuilder } from './CustomSectionsBuilder';
 
 interface ProductFormModalProps {
   product?: Product | null;
@@ -42,7 +54,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   onSave,
 }) => {
   // Navigation tabs inside modal for clean organization
-  const [activeTab, setActiveTab] = useState<'basics' | 'sales_page' | 'reviews_faqs' | 'pricing' | 'specs'>('basics');
+  const [activeTab, setActiveTab] = useState<
+    'basics' | 'sales_page' | 'custom_columns' | 'reviews_faqs' | 'pricing' | 'specs'
+  >('basics');
 
   // Core Basic Info
   const [name, setName] = useState('');
@@ -90,6 +104,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   // Customer Reviews & FAQs State
   const [reviewsList, setReviewsList] = useState<ProductReview[]>([]);
   const [faqsList, setFaqsList] = useState<ProductFaq[]>([]);
+
+  // Full Sales Page Text/Visibility Overrides & Custom Columns Builder State
+  const [salesPageConfig, setSalesPageConfig] = useState<SalesPageConfig>({});
+  const [customSections, setCustomSections] = useState<SalesPageCustomSection[]>([]);
 
   // Package Offers & Bundle Deals State (Buy 1, Buy 2, Buy 3 + Free Gifts)
   const [packageOffers, setPackageOffers] = useState<ProductPackageOffer[]>([]);
@@ -258,6 +276,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setGuaranteeText(product.guaranteeText || '100% Cash on Delivery: Inspect your parcel upon arrival before paying.');
       setReviewsList(product.reviewsList || []);
       setFaqsList(product.faqsList || []);
+      setSalesPageConfig(product.salesPageConfig || {});
+      setCustomSections(Array.isArray(product.customSections) ? product.customSections : []);
       if (product.packageOffers && product.packageOffers.length > 0) {
         setPackageOffers(product.packageOffers);
       } else {
@@ -311,6 +331,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setGuaranteeText('100% Cash on Delivery: Inspect your package with the courier before paying.');
       setReviewsList([]);
       setFaqsList([]);
+      setSalesPageConfig({});
+      setCustomSections([]);
       setPackageOffers(createDefaultPackageOffers(35000));
     }
     setAutoSyncPackagePrices(true);
@@ -722,6 +744,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         reviewsList: reviewsList.length > 0 ? reviewsList : undefined,
         faqsList: faqsList.length > 0 ? faqsList : undefined,
         packageOffers: packageOffers.length > 0 ? packageOffers : undefined,
+        salesPageConfig: Object.keys(salesPageConfig).length > 0 ? salesPageConfig : undefined,
+        customSections: customSections.length > 0 ? customSections : undefined,
       });
 
       onClose();
@@ -785,8 +809,19 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               }`}
             >
               <Flame className="w-3.5 h-3.5 text-[#F5A623]" />
-              <span>2. Sales Story & Urgency</span>
-              {headline && <span className="w-2 h-2 rounded-full bg-emerald-500" />}
+              <span>2. Sales Page Editor</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('custom_columns')}
+              className={`py-3 px-4 text-xs font-bold border-b-2 whitespace-nowrap flex items-center gap-1.5 transition-colors ${
+                activeTab === 'custom_columns'
+                  ? 'border-[#F5A623] text-[#D98200] bg-white'
+                  : 'border-transparent text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5 text-[#D98200]" />
+              <span>3. Custom Columns ({customSections.length})</span>
             </button>
             <button
               type="button"
@@ -798,7 +833,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               }`}
             >
               <Star className="w-3.5 h-3.5 text-amber-500" />
-              <span>3. Reviews ({reviewsList.length}) & FAQs ({faqsList.length})</span>
+              <span>4. Reviews ({reviewsList.length}) & FAQs ({faqsList.length})</span>
             </button>
             <button
               type="button"
@@ -809,7 +844,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   : 'border-transparent text-gray-600 hover:text-gray-900'
               }`}
             >
-              4. Pricing & Unit Margins
+              5. Pricing & Unit Margins
             </button>
             <button
               type="button"
@@ -820,7 +855,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   : 'border-transparent text-gray-600 hover:text-gray-900'
               }`}
             >
-              5. Specs & Instructions
+              6. Specs & Instructions
             </button>
           </div>
 
@@ -1679,19 +1714,19 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     })}
                   </div>
 
-                  {/* ================= YOUTUBE VIDEO LINK FOR LANDING SALES PAGE ================= */}
+                  {/* ================= MULTI-PLATFORM PRODUCT VIDEO (YOUTUBE, FACEBOOK, TIKTOK) ================= */}
                   <div className="pt-4 border-t border-gray-200 space-y-3">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-gray-900 text-[#F5A623] flex items-center justify-center shrink-0">
                           <Video className="w-4 h-4" />
                         </div>
                         <div>
                           <h4 className="text-sm font-black text-gray-900">
-                            YouTube Product Demo Video (Sales Landing Page)
+                            Product Demo Video — YouTube, Facebook or TikTok
                           </h4>
                           <p className="text-xs text-gray-500">
-                            Paste any YouTube video link (standard link, youtu.be, or YouTube Shorts) to embed directly on the product sales page.
+                            Paste any YouTube video/Shorts, Facebook video/Reel, or TikTok video link to embed directly on the sales page.
                           </p>
                         </div>
                       </div>
@@ -1710,48 +1745,80 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       <LinkIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
                       <input
                         type="url"
-                        placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/... or https://youtube.com/shorts/..."
+                        placeholder="Paste YouTube, Facebook (video/reel/fb.watch), or TikTok video URL..."
                         value={videoUrl}
                         onChange={(e) => setVideoUrl(e.target.value)}
                         className="w-full text-xs sm:text-sm bg-white border border-gray-300 rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-[#F5A623] text-gray-900"
                       />
                     </div>
 
-                    {videoUrl.trim() && (
-                      getYouTubeEmbedUrl(videoUrl) ? (
-                        <div className="bg-white p-3 rounded-2xl border border-gray-200 space-y-2">
-                          <div className="flex items-center justify-between text-xs">
+                    {videoUrl.trim() && (() => {
+                      const parsedVideo = parseVideoUrl(videoUrl);
+                      if (!parsedVideo) {
+                        return (
+                          <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center gap-2">
+                            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span>
+                              Please paste a valid YouTube, Facebook, or TikTok video link (e.g. youtube.com/watch?v=..., fb.watch/..., facebook.com/reel/..., or tiktok.com/@user/video/...).
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="bg-white p-3.5 rounded-2xl border border-gray-200 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span className="font-bold text-emerald-700 flex items-center gap-1.5">
                               <Check className="w-4 h-4 stroke-[3]" />
-                              <span>Valid YouTube link detected — Live Sales Page Preview:</span>
+                              <span>{parsedVideo.platformLabel} video detected — Live Sales Page Preview</span>
                             </span>
-                            <span className="text-gray-500">
-                              {isYouTubeShort(videoUrl) ? 'YouTube Shorts (9:16)' : 'Widescreen (16:9)'}
+                            <span className="text-gray-500 font-semibold">
+                              {parsedVideo.formatLabel}
                             </span>
                           </div>
-                          <div
-                            className={`mx-auto rounded-xl overflow-hidden bg-black ${
-                              isYouTubeShort(videoUrl) ? 'max-w-[260px] aspect-[9/16]' : 'max-w-lg aspect-video'
-                            }`}
-                          >
-                            <iframe
-                              src={getYouTubeEmbedUrl(videoUrl)!}
-                              title="YouTube video preview"
-                              className="w-full h-full border-0"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                              allowFullScreen
-                            />
-                          </div>
+
+                          {parsedVideo.needsFullUrlHint && (
+                            <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-900 text-[11px] rounded-xl">
+                              {parsedVideo.needsFullUrlHint}
+                            </div>
+                          )}
+
+                          {parsedVideo.embedUrl ? (
+                            <div
+                              className={`mx-auto rounded-xl overflow-hidden bg-black ${
+                                parsedVideo.isVertical
+                                  ? 'max-w-[290px] aspect-[9/16]'
+                                  : 'max-w-lg aspect-video'
+                              }`}
+                            >
+                              <iframe
+                                src={parsedVideo.embedUrl}
+                                title={`${parsedVideo.platformLabel} video preview`}
+                                className="w-full h-full border-0"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                allowFullScreen
+                              />
+                            </div>
+                          ) : (
+                            <div className="p-4 bg-gray-900 text-white rounded-xl flex items-center justify-between gap-3">
+                              <div className="text-xs">
+                                <span className="font-bold block">{parsedVideo.platformLabel} Video Ready</span>
+                                <span className="text-gray-400 break-all">{parsedVideo.directUrl}</span>
+                              </div>
+                              <a
+                                href={parsedVideo.directUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 bg-[#F5A623] text-black text-xs font-bold px-3 py-1.5 rounded-lg shrink-0"
+                              >
+                                <span>Test Link</span>
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </div>
+                          )}
                         </div>
-                      ) : (
-                        <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center gap-2">
-                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                          <span>
-                            Please paste a valid YouTube link (for example: https://www.youtube.com/watch?v=dQw4w9WgXcQ or https://youtu.be/...).
-                          </span>
-                        </div>
-                      )
-                    )}
+                      );
+                    })()}
                   </div>
                 </div>
               </div>
@@ -1960,7 +2027,24 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-gray-800"
                   />
                 </div>
+
+                {/* FULL SALES PAGE TEXT & SECTION VISIBILITY EDITOR */}
+                <div className="pt-4 border-t border-gray-200">
+                  <SalesPageEditorPanel
+                    config={salesPageConfig}
+                    productName={name}
+                    onChange={setSalesPageConfig}
+                  />
+                </div>
               </div>
+            )}
+
+            {/* TAB 3: CUSTOM COLUMNS & SECTIONS BUILDER */}
+            {activeTab === 'custom_columns' && (
+              <CustomSectionsBuilder
+                sections={customSections}
+                onChange={setCustomSections}
+              />
             )}
 
             {/* TAB 3: CUSTOMER REVIEWS & FAQS */}
@@ -2397,11 +2481,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           {/* Footer Controls */}
           <div className="p-4 sm:p-6 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3 sticky bottom-0 z-20">
             <div className="text-[11px] text-gray-500 hidden sm:block">
-              {activeTab === 'basics' && 'Step 1 of 5: General & Media'}
-              {activeTab === 'sales_page' && 'Step 2 of 5: Sales Story & Urgency'}
-              {activeTab === 'reviews_faqs' && 'Step 3 of 5: Customer Reviews & FAQs'}
-              {activeTab === 'pricing' && 'Step 4 of 5: Pricing & Margins'}
-              {activeTab === 'specs' && 'Step 5 of 5: Specs & Care'}
+              {activeTab === 'basics' && 'Step 1 of 6: Product, Photos & Video'}
+              {activeTab === 'sales_page' && 'Step 2 of 6: Full Sales Page Editor'}
+              {activeTab === 'custom_columns' && 'Step 3 of 6: Custom Columns & Sections'}
+              {activeTab === 'reviews_faqs' && 'Step 4 of 6: Customer Reviews & FAQs'}
+              {activeTab === 'pricing' && 'Step 5 of 6: Pricing & Margins'}
+              {activeTab === 'specs' && 'Step 6 of 6: Specs & Care'}
             </div>
 
             <div className="flex items-center gap-2">

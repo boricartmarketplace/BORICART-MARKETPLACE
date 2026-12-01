@@ -26,6 +26,8 @@
         "status": { "type": "string", "enum": ["draft", "published"] },
         "isFeatured": { "type": "boolean" },
         "isBestSeller": { "type": "boolean" },
+        "salesPageConfig": { "type": "object" },
+        "customSections": { "type": "array" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },

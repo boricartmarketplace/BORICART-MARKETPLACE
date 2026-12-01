@@ -27,9 +27,16 @@ import {
   ArrowDown,
   Play,
   X,
+  ExternalLink,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { Product, ProductReview, ProductFaq, StoreSettings } from '../types';
+import {
+  Product,
+  ProductReview,
+  ProductFaq,
+  StoreSettings,
+  SalesPageCustomSection,
+} from '../types';
 import { formatNaira, createOrder, calculateDeliveryFee } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
@@ -40,7 +47,7 @@ import {
   generateShareUrl,
   detectAdTrafficSource,
 } from '../services/pixelService';
-import { getYouTubeEmbedUrl, isYouTubeShort } from '../utils/youtube';
+import { parseVideoUrl } from '../utils/videoEmbed';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -250,8 +257,164 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       ].filter((img): img is string => Boolean(img && img.trim()))
     )
   ).slice(0, 4);
-  const youtubeEmbedUrl = getYouTubeEmbedUrl(product.videoUrl);
-  const isShortVideo = isYouTubeShort(product.videoUrl);
+  const parsedVideo = parseVideoUrl(product.videoUrl);
+  const cfg = product.salesPageConfig || {};
+  const customSections = Array.isArray(product.customSections)
+    ? product.customSections
+    : [];
+
+  const howItWorksSteps =
+    cfg.howItWorksSteps && cfg.howItWorksSteps.length === 3
+      ? cfg.howItWorksSteps
+      : [
+          {
+            title: 'Fill The 60-Sec Form',
+            description:
+              'Choose your package below and enter your delivery details. You pay ₦0 upfront.',
+          },
+          {
+            title: 'Express Dispatch',
+            description:
+              'We call to confirm and immediately dispatch to our local rider in your city.',
+          },
+          {
+            title: 'Inspect & Pay',
+            description:
+              'Open your parcel at your doorstep, verify the item, then pay with cash or transfer.',
+          },
+        ];
+
+  const renderCustomSections = (
+    placement: SalesPageCustomSection['placement']
+  ) => {
+    const matched = customSections.filter((s) => s.placement === placement);
+    if (matched.length === 0) return null;
+
+    return matched.map((section) => {
+      const styleMap = {
+        light: {
+          wrapper: 'bg-white border border-gray-200 text-gray-900',
+          heading: 'text-[#111111]',
+          subheading: 'text-gray-600',
+          card: 'bg-gray-50/80 border border-gray-200 text-gray-800',
+          cardTitle: 'text-gray-900',
+          cardText: 'text-gray-700',
+        },
+        amber: {
+          wrapper:
+            'bg-gradient-to-b from-amber-50 to-orange-50/40 border-2 border-[#F5A623] text-gray-900',
+          heading: 'text-[#111111]',
+          subheading: 'text-gray-700',
+          card: 'bg-white border border-amber-200 text-gray-800',
+          cardTitle: 'text-gray-900',
+          cardText: 'text-gray-700',
+        },
+        dark: {
+          wrapper: 'bg-[#111111] border border-gray-800 text-white',
+          heading: 'text-white',
+          subheading: 'text-gray-300',
+          card: 'bg-[#1F1F1F] border border-gray-700 text-gray-200',
+          cardTitle: 'text-white',
+          cardText: 'text-gray-300',
+        },
+        emerald: {
+          wrapper:
+            'bg-gradient-to-r from-emerald-50 via-teal-50 to-green-50 border-2 border-emerald-300 text-emerald-950',
+          heading: 'text-emerald-950',
+          subheading: 'text-emerald-800',
+          card: 'bg-white/90 border border-emerald-200 text-emerald-950',
+          cardTitle: 'text-emerald-950',
+          cardText: 'text-emerald-900',
+        },
+      }[section.style || 'light'];
+
+      const gridColsClass =
+        section.layout === '3-col'
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : section.layout === '2-col'
+          ? 'grid-cols-1 sm:grid-cols-2'
+          : 'grid-cols-1';
+
+      return (
+        <section
+          key={section.id}
+          className={`rounded-3xl p-6 sm:p-8 shadow-sm space-y-5 ${styleMap.wrapper}`}
+        >
+          {(section.heading || section.subheading) && (
+            <div className="text-center space-y-1.5">
+              {section.heading && (
+                <h2
+                  className={`text-lg sm:text-2xl font-black leading-snug ${styleMap.heading}`}
+                >
+                  {section.heading}
+                </h2>
+              )}
+              {section.subheading && (
+                <p
+                  className={`text-xs sm:text-sm max-w-xl mx-auto leading-relaxed ${styleMap.subheading}`}
+                >
+                  {section.subheading}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className={`grid ${gridColsClass} gap-4`}>
+            {section.columns.map((col) => (
+              <div
+                key={col.id}
+                className={`rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 ${styleMap.card}`}
+              >
+                <div className="space-y-3">
+                  {col.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxImage(col.imageUrl!)}
+                      className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-gray-100 border border-gray-200/60 cursor-zoom-in block"
+                    >
+                      <img
+                        src={col.imageUrl}
+                        alt={col.title || section.heading}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  )}
+
+                  {col.title && (
+                    <h3
+                      className={`text-sm sm:text-base font-black leading-snug ${styleMap.cardTitle}`}
+                    >
+                      {col.title}
+                    </h3>
+                  )}
+
+                  {col.content && (
+                    <div
+                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${styleMap.cardText}`}
+                    >
+                      {col.content}
+                    </div>
+                  )}
+                </div>
+
+                {col.buttonText && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToOrderForm('smooth')}
+                    className="w-full bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm py-2.5 px-4 rounded-xl shadow-xs transition-colors cursor-pointer"
+                  >
+                    {col.buttonText}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    });
+  };
 
   const basePrice = product.promotionalPrice || product.regularPrice;
   const isDiscounted =
@@ -513,15 +676,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       {/* =========================================================================
           1. TOP URGENCY STRIP (Alloh Brands High Scarcity Announcement)
          ========================================================================= */}
-      <div className="bg-[#B91C1C] text-white text-center py-2 px-3 text-xs sm:text-sm font-black tracking-wide shadow-md">
-        <div className="max-w-4xl mx-auto flex items-center justify-center gap-2">
-          <Flame className="w-4 h-4 text-yellow-300 animate-bounce shrink-0" />
-          <span>
-            {product.urgencyNotice ||
-              'FLASH SALE: PAYMENT ON DELIVERY AVAILABLE NATIONWIDE • OPEN & INSPECT BEFORE PAYMENT!'}
-          </span>
+      {cfg.showUrgencyStrip !== false && (
+        <div className="bg-[#B91C1C] text-white text-center py-2 px-3 text-xs sm:text-sm font-black tracking-wide shadow-md">
+          <div className="max-w-4xl mx-auto flex items-center justify-center gap-2">
+            <Flame className="w-4 h-4 text-yellow-300 shrink-0" />
+            <span>
+              {product.urgencyNotice ||
+                'FLASH SALE: PAYMENT ON DELIVERY AVAILABLE NATIONWIDE • OPEN & INSPECT BEFORE PAYMENT!'}
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* =========================================================================
           2. DISTRACTION-FREE BRANDING HEADER (No Nav, No Menu, No Search, No Cart)
@@ -536,10 +701,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             />
             <div className="hidden sm:block border-l border-gray-200 pl-3">
               <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider block">
-                Official Direct Store
+                {cfg.headerStoreLabel || 'Official Direct Store'}
               </span>
               <span className="text-xs font-bold text-gray-800">
-                Nationwide Cash on Delivery
+                {cfg.headerSubLabel || 'Nationwide Cash on Delivery'}
               </span>
             </div>
           </div>
@@ -621,10 +786,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
             <button
               onClick={() => scrollToOrderForm('smooth')}
-              className="bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-4 py-2 sm:py-2.5 rounded-xl shadow-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer animate-pulse"
+              className="bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-4 py-2 sm:py-2.5 rounded-xl shadow-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
-              <span>Order Now</span>
+              <span>{cfg.headerButtonText || 'Order Now'}</span>
             </button>
           </div>
         </div>
@@ -636,9 +801,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       <main className="max-w-3xl mx-auto px-4 sm:px-6 pt-5 sm:pt-8 space-y-8 sm:space-y-12">
         {/* Main Hook & Attention-Grabbing Headline */}
         <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-1.5 bg-amber-100 text-[#B45309] font-black text-[11px] sm:text-xs px-3.5 py-1 rounded-full uppercase tracking-wider border border-amber-300">
+          <div className="inline-flex items-center gap-1.5 text-[#B45309] font-black text-[11px] sm:text-xs uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5 text-[#D98200]" />
-            <span>Problem-Solving Everyday Innovation</span>
+            <span>{cfg.heroEyebrow || 'Problem-Solving Everyday Innovation'}</span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black text-[#111111] leading-[1.2] tracking-tight">
@@ -651,53 +816,65 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <Star key={i} className="w-4 h-4 fill-current" />
               ))}
             </div>
-            <span className="font-black text-gray-900">4.9 / 5.0</span>
-            <span className="text-gray-500 font-medium">
-              (Over {product.reviewCount ? product.reviewCount * 30 : '350+'} Verified Nigerian Buyers)
+            <span className="font-black text-gray-900 tabular-nums">
+              {cfg.ratingText || '4.9 / 5.0'}
             </span>
-            <span className="text-emerald-700 font-bold bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200 flex items-center gap-1">
-              <Check className="w-3 h-3 text-emerald-600 stroke-[3]" />
-              In Stock & Ready to Dispatch
+            <span className="text-gray-500 font-medium">
+              {cfg.buyerCountText ||
+                `(Over ${product.reviewCount ? product.reviewCount * 30 : '350+'} Verified Nigerian Buyers)`}
+            </span>
+            <span className="text-emerald-700 font-bold flex items-center gap-1">
+              <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
+              {cfg.stockBadgeText || 'In Stock & Ready to Dispatch'}
             </span>
           </div>
         </div>
 
         {/* ================= AD CONVERSION QUICK JUMP BANNER + LIVE DTC PRICE ================= */}
-        <div className="bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50 border-2 border-[#F5A623] rounded-2xl p-4 sm:p-5 shadow-xs text-center space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-black text-[#D98200] uppercase tracking-wider">
-            <Flame className="w-4 h-4 text-[#D98200] fill-current" />
-            <span>TODAY'S DIRECT PROMOTIONAL SALE • 100% PAY ON DELIVERY</span>
-          </div>
+        {cfg.showQuickBanner !== false && (
+          <div className="bg-gradient-to-r from-amber-50 via-orange-50/80 to-yellow-50 border-2 border-[#F5A623] rounded-2xl p-4 sm:p-5 shadow-xs text-center space-y-2.5">
+            <div className="inline-flex items-center gap-1.5 text-xs font-black text-[#D98200] uppercase tracking-wider">
+              <Flame className="w-4 h-4 text-[#D98200] fill-current" />
+              <span>
+                {cfg.quickBannerTitle ||
+                  "TODAY'S DIRECT PROMOTIONAL SALE • 100% PAY ON DELIVERY"}
+              </span>
+            </div>
 
-          <div className="flex flex-wrap items-baseline justify-center gap-2.5 pt-0.5 tabular-nums">
-            <span className="text-2xl sm:text-3xl font-black text-[#111111]">
-              {formatNaira(basePrice)}
-            </span>
-            {isDiscounted && (
-              <>
-                <span className="text-sm sm:text-base font-bold text-gray-400 line-through">
-                  {formatNaira(product.regularPrice)}
-                </span>
-                <span className="text-xs font-extrabold text-[#B91C1C]">
-                  Save {discountPercent}%
-                </span>
-              </>
-            )}
-          </div>
+            <div className="flex flex-wrap items-baseline justify-center gap-2.5 pt-0.5 tabular-nums">
+              <span className="text-2xl sm:text-3xl font-black text-[#111111]">
+                {formatNaira(basePrice)}
+              </span>
+              {isDiscounted && (
+                <>
+                  <span className="text-sm sm:text-base font-bold text-gray-400 line-through">
+                    {formatNaira(product.regularPrice)}
+                  </span>
+                  <span className="text-xs font-extrabold text-[#B91C1C]">
+                    Save {discountPercent}%
+                  </span>
+                </>
+              )}
+            </div>
 
-          <p className="text-xs sm:text-sm text-gray-800 font-bold max-w-xl mx-auto leading-relaxed">
-            Ready to claim your discount package? Skip the long text and fill the 60-second delivery form below with ₦0 upfront payment.
-          </p>
-          <div className="pt-0.5">
-            <button
-              onClick={() => scrollToOrderForm('smooth')}
-              className="inline-flex items-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md transition-all cursor-pointer"
-            >
-              <span>Go Directly to Package Deals & Order Form</span>
-              <ArrowDown className="w-4 h-4 stroke-[3]" />
-            </button>
+            <p className="text-xs sm:text-sm text-gray-800 font-bold max-w-xl mx-auto leading-relaxed">
+              {cfg.quickBannerText ||
+                'Ready to claim your discount package? Skip the long text and fill the 60-second delivery form below with ₦0 upfront payment.'}
+            </p>
+            <div className="pt-0.5">
+              <button
+                onClick={() => scrollToOrderForm('smooth')}
+                className="inline-flex items-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white font-black text-xs sm:text-sm px-6 py-2.5 rounded-xl shadow-md transition-all cursor-pointer"
+              >
+                <span>
+                  {cfg.quickBannerButtonText ||
+                    'Go Directly to Package Deals & Order Form'}
+                </span>
+                <ArrowDown className="w-4 h-4 stroke-[3]" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Hero Visual Media Showcase */}
         <div className="bg-white rounded-3xl p-4 sm:p-6 border-2 border-gray-200 shadow-md space-y-4">
@@ -719,7 +896,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             )}
             <div className="absolute bottom-3 inset-x-3 bg-black/75 backdrop-blur-xs text-white text-center py-2 px-3 rounded-xl text-xs font-bold">
-              Pay on Delivery Available Nationwide • Zero Upfront Risk
+              {cfg.heroImageCaption ||
+                'Pay on Delivery Available Nationwide • Zero Upfront Risk'}
             </div>
           </div>
 
@@ -750,52 +928,94 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           )}
 
           {/* 3 Trust Seals */}
-          <div className="grid grid-cols-3 gap-2 pt-2 text-[11px] sm:text-xs text-gray-800 font-bold text-center">
-            <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-              <ShieldCheck className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
-              <span>Inspect Before Paying</span>
+          {cfg.showTrustSeals !== false && (
+            <div className="grid grid-cols-3 gap-2 pt-2 text-[11px] sm:text-xs text-gray-800 font-bold text-center">
+              <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+                <ShieldCheck className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
+                <span>{cfg.trustSeal1 || 'Inspect Before Paying'}</span>
+              </div>
+              <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+                <Truck className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
+                <span>{cfg.trustSeal2 || 'Speedy Dispatch'}</span>
+              </div>
+              <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
+                <RotateCcw className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
+                <span>{cfg.trustSeal3 || '7-Day Replacement'}</span>
+              </div>
             </div>
-            <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-              <Truck className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
-              <span>Speedy Dispatch</span>
-            </div>
-            <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-              <RotateCcw className="w-5 h-5 text-[#F5A623] mx-auto mb-1" />
-              <span>7-Day Replacement</span>
-            </div>
-          </div>
+          )}
         </div>
 
-        {/* ================= YOUTUBE PRODUCT DEMO VIDEO SECTION ================= */}
-        {youtubeEmbedUrl && (
+        {/* Custom Sections placed Below Hero */}
+        {renderCustomSections('below_hero')}
+
+        {/* ================= MULTI-PLATFORM PRODUCT DEMO VIDEO SECTION (YOUTUBE, FACEBOOK, TIKTOK) ================= */}
+        {parsedVideo && (
           <section className="bg-white rounded-3xl p-5 sm:p-7 border border-gray-200 shadow-sm space-y-4">
             <div className="text-center space-y-1">
               <div className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#B91C1C]">
                 <Play className="w-4 h-4 fill-current" />
-                <span>Product Video Demonstration</span>
+                <span>{cfg.videoEyebrow || 'Product Video Demonstration'}</span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black text-[#111111]">
-                Watch {product.name} In Action
+                {cfg.videoHeading || `Watch ${product.name} In Action`}
               </h2>
               <p className="text-xs sm:text-sm text-gray-600 max-w-lg mx-auto">
-                See the real quality and performance before placing your Pay-on-Delivery order.
+                {cfg.videoSubheading ||
+                  'See the real quality and performance before placing your Pay-on-Delivery order.'}
               </p>
             </div>
 
-            <div
-              className={`mx-auto rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200 ${
-                isShortVideo ? 'max-w-[340px] aspect-[9/16]' : 'w-full aspect-video'
-              }`}
-            >
-              <iframe
-                src={youtubeEmbedUrl}
-                title={`${product.name} Video Demo`}
-                loading="lazy"
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-              />
-            </div>
+            {parsedVideo.embedUrl ? (
+              <div
+                className={`mx-auto rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200 ${
+                  parsedVideo.isVertical
+                    ? 'max-w-[340px] aspect-[9/16] min-h-[520px]'
+                    : 'w-full aspect-video'
+                }`}
+              >
+                <iframe
+                  src={parsedVideo.embedUrl}
+                  title={`${product.name} ${parsedVideo.platformLabel} Video Demo`}
+                  loading="lazy"
+                  className="w-full h-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <div className="max-w-md mx-auto bg-[#111111] text-white rounded-2xl p-6 text-center space-y-3 border border-gray-800">
+                <div className="w-12 h-12 rounded-full bg-[#F5A623] text-black flex items-center justify-center mx-auto">
+                  <Play className="w-6 h-6 fill-current ml-0.5" />
+                </div>
+                <p className="text-sm font-bold">
+                  Watch {product.name} Demo on {parsedVideo.platformLabel}
+                </p>
+                <a
+                  href={parsedVideo.directUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 bg-white hover:bg-gray-100 text-black font-black text-xs px-5 py-2.5 rounded-xl transition-colors"
+                >
+                  <span>Open Video on {parsedVideo.platformLabel}</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+
+            {parsedVideo.platform !== 'youtube' && parsedVideo.embedUrl && (
+              <div className="text-center">
+                <a
+                  href={parsedVideo.directUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900"
+                >
+                  <span>Having trouble playing? Watch directly on {parsedVideo.platformLabel}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            )}
 
             <div className="text-center pt-1">
               <button
@@ -803,7 +1023,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 onClick={() => scrollToOrderForm('smooth')}
                 className="inline-flex items-center justify-center gap-2 bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-6 py-3 rounded-xl shadow-sm transition-colors cursor-pointer"
               >
-                <span>Order Now — Pay on Delivery</span>
+                <span>{cfg.videoButtonText || 'Order Now — Pay on Delivery'}</span>
                 <ArrowDown className="w-4 h-4 stroke-[3]" />
               </button>
             </div>
@@ -811,14 +1031,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
 
         {/* ================= 4-PHOTO VISUAL GALLERY SECTION ================= */}
-        {images.length >= 2 && (
+        {cfg.showGallery !== false && images.length >= 2 && (
           <section className="bg-white rounded-3xl p-5 sm:p-7 border border-gray-200 shadow-sm space-y-4">
             <div className="text-center space-y-1">
               <h2 className="text-lg sm:text-2xl font-black text-[#111111]">
-                Closer Look: Product Gallery
+                {cfg.galleryHeading || 'Closer Look: Product Gallery'}
               </h2>
               <p className="text-xs sm:text-sm text-gray-500">
-                Tap any photo to inspect every angle and detail up close.
+                {cfg.gallerySubheading ||
+                  'Tap any photo to inspect every angle and detail up close.'}
               </p>
             </div>
 
@@ -849,15 +1070,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </section>
         )}
 
+        {/* Custom Sections placed Below Video & Gallery */}
+        {renderCustomSections('below_video')}
+
         {/* Live Urgency Countdown Box */}
         {product.enableTimer !== false && (
           <div className="bg-[#111111] text-white rounded-3xl p-5 sm:p-7 border-2 border-yellow-500 shadow-xl text-center space-y-4">
             <div className="inline-flex items-center gap-2 text-yellow-400 text-xs sm:text-sm font-black uppercase tracking-wider">
-              <Clock className="w-4 h-4 animate-spin text-[#F5A623]" />
-              <span>{product.timerHeadline || '🔥 TODAY\'S PROMOTIONAL DISCOUNT EXPIRES IN:'}</span>
+              <Clock className="w-4 h-4 text-[#F5A623]" />
+              <span>{product.timerHeadline || "🔥 TODAY'S PROMOTIONAL DISCOUNT EXPIRES IN:"}</span>
             </div>
 
-            <div className="flex items-center justify-center gap-2 sm:gap-3 font-mono font-black text-xl sm:text-3xl">
+            <div className="flex items-center justify-center gap-2 sm:gap-3 font-mono font-black text-xl sm:text-3xl tabular-nums">
               <div className="bg-[#222222] border border-gray-700 px-3 sm:px-4 py-2 rounded-xl">
                 <span>{String(timeLeft.hours).padStart(2, '0')}</span>
                 <span className="block text-[9px] sm:text-[10px] font-sans font-bold text-gray-400 uppercase">Hours</span>
@@ -875,18 +1099,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
 
             <p className="text-xs text-gray-300">
-              ⚠️ <strong>Warning:</strong> Only <strong>{product.stockQuantity || 7} units</strong> remaining in warehouse at this promotional rate. Once sold out, price reverts to regular retail price.
+              {cfg.timerScarcityText || (
+                <>
+                  ⚠️ <strong>Warning:</strong> Only <strong>{product.stockQuantity || 7} units</strong> remaining in warehouse at this promotional rate. Once sold out, price reverts to regular retail price.
+                </>
+              )}
             </p>
           </div>
         )}
 
-        {/* Pricing Stack & Big Pulse CTA Button */}
+        {/* Pricing Stack & Big CTA Button */}
         <div className="bg-gradient-to-b from-amber-50 to-orange-50/40 rounded-3xl p-6 sm:p-8 border-2 border-[#F5A623] shadow-md text-center space-y-5">
           <span className="text-xs font-black uppercase text-[#D98200] tracking-widest block">
-            Special Direct-To-Consumer Deal
+            {cfg.dealEyebrow || 'Special Direct-To-Consumer Deal'}
           </span>
 
-          <div className="flex items-center justify-center gap-3 sm:gap-4 flex-wrap">
+          <div className="flex items-center justify-center gap-3 sm:gap-4 flex-wrap tabular-nums">
             {isDiscounted && (
               <span className="text-lg sm:text-2xl text-gray-400 line-through font-bold">
                 {formatNaira(product.regularPrice)}
@@ -896,7 +1124,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {formatNaira(basePrice)}
             </span>
             {isDiscounted && (
-              <span className="text-xs sm:text-sm font-black bg-emerald-600 text-white px-3 py-1 rounded-full uppercase">
+              <span className="text-xs sm:text-sm font-black bg-emerald-600 text-white px-3 py-1 rounded-md uppercase">
                 Save {formatNaira(product.regularPrice - basePrice)}
               </span>
             )}
@@ -911,14 +1139,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             onClick={scrollToOrderForm}
             className="w-full max-w-lg mx-auto bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-base sm:text-xl py-4 sm:py-5 px-6 rounded-2xl shadow-xl hover:shadow-2xl transition-all uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transform hover:scale-[1.02] active:scale-[0.98]"
           >
-            <span>👉 CLICK HERE TO ORDER NOW — PAY ON DELIVERY</span>
+            <span>
+              {cfg.dealButtonText || '👉 CLICK HERE TO ORDER NOW — PAY ON DELIVERY'}
+            </span>
           </button>
 
           <div className="flex items-center justify-center gap-2 text-xs text-gray-600 font-semibold">
             <Lock className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Guaranteed Safe Delivery • No Online Card Needed</span>
+            <span>
+              {cfg.dealSecurityNote ||
+                'Guaranteed Safe Delivery • No Online Card Needed'}
+            </span>
           </div>
         </div>
+
+        {/* Custom Sections placed Below Price Deal Box */}
+        {renderCustomSections('below_price')}
 
         {/* =========================================================================
             4. RELATABLE STORY & PAIN POINTS (Nigerian Direct Response Angle)
@@ -927,7 +1163,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           <section className="bg-white rounded-3xl p-6 sm:p-10 border border-gray-200 shadow-sm space-y-6">
             <div className="space-y-1 text-center sm:text-left">
               <span className="text-[11px] font-black uppercase text-[#D98200] tracking-widest block">
-                The Relatable Story Behind This Innovation
+                {cfg.storyEyebrow || 'The Relatable Story Behind This Innovation'}
               </span>
               <h2 className="text-xl sm:text-3xl font-black text-[#111111] leading-snug">
                 {product.storyHeadline || 'How This Simple Tool Is Saving Everyday Nigerians Time, Stress & Money'}
@@ -943,7 +1179,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 onClick={scrollToOrderForm}
                 className="text-xs sm:text-sm font-black text-[#D98200] hover:underline cursor-pointer"
               >
-                Claim This Solution Today →
+                {cfg.storyCtaText || 'Claim This Solution Today →'}
               </button>
             </div>
           </section>
@@ -956,7 +1192,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="bg-red-50/80 rounded-2xl p-5 border border-red-200 space-y-2">
                 <div className="flex items-center gap-2 text-red-700 font-bold text-xs uppercase">
                   <AlertCircle className="w-4 h-4" />
-                  <span>The Problem You Face</span>
+                  <span>{cfg.problemHeading || 'The Problem You Face'}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
                   {product.problem}
@@ -968,7 +1204,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="bg-emerald-50/80 rounded-2xl p-5 border border-emerald-200 space-y-2">
                 <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs uppercase">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>The Boricart Solution</span>
+                  <span>{cfg.solutionHeading || 'The Boricart Solution'}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
                   {product.solution}
@@ -982,7 +1218,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         {product.benefits && product.benefits.length > 0 && (
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-5">
             <h3 className="text-lg sm:text-2xl font-black text-gray-900 text-center">
-              Why You Need {product.name} In Your Home
+              {cfg.benefitsHeading || `Why You Need ${product.name} In Your Home`}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
@@ -1007,7 +1243,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         {product.description && (
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-4">
             <h3 className="text-lg sm:text-xl font-black text-gray-900">
-              Detailed Product Description & Features
+              {cfg.descriptionHeading || 'Detailed Product Description & Features'}
             </h3>
             <div className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
               {product.description}
@@ -1015,7 +1251,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
             {product.specifications && (
               <div className="mt-4 pt-4 border-t border-gray-100 space-y-2">
-                <h4 className="text-xs font-bold uppercase text-gray-400">Specifications & Box Contents</h4>
+                <h4 className="text-xs font-bold uppercase text-gray-400">
+                  {cfg.specificationsHeading || 'Specifications & Box Contents'}
+                </h4>
                 <div className="text-xs text-gray-600 whitespace-pre-line bg-gray-50 p-3.5 rounded-xl border border-gray-200">
                   {product.specifications}
                 </div>
@@ -1024,136 +1262,133 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         )}
 
+        {/* Custom Sections placed Below Story, Benefits & Specs */}
+        {renderCustomSections('below_story')}
+
         {/* How It Works in 3 Simple Steps */}
-        <div className="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 border border-gray-800 space-y-6 text-center">
-          <h3 className="text-lg sm:text-2xl font-black text-white">
-            How It Works in 3 Easy Steps
-          </h3>
+        {cfg.showHowItWorks !== false && (
+          <div className="bg-[#111111] text-white rounded-3xl p-6 sm:p-8 border border-gray-800 space-y-6 text-center">
+            <h3 className="text-lg sm:text-2xl font-black text-white">
+              {cfg.howItWorksHeading || 'How It Works in 3 Easy Steps'}
+            </h3>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
-            <div className="p-4 bg-[#222222] rounded-2xl border border-gray-700 space-y-2">
-              <span className="w-8 h-8 rounded-full bg-[#F5A623] text-black font-black text-sm flex items-center justify-center mx-auto">
-                1
-              </span>
-              <h4 className="font-bold text-sm text-white">Fill The 60-Sec Form</h4>
-              <p className="text-xs text-gray-300">
-                Choose your package below and enter your delivery details. You pay ₦0 upfront.
-              </p>
-            </div>
-
-            <div className="p-4 bg-[#222222] rounded-2xl border border-gray-700 space-y-2">
-              <span className="w-8 h-8 rounded-full bg-[#F5A623] text-black font-black text-sm flex items-center justify-center mx-auto">
-                2
-              </span>
-              <h4 className="font-bold text-sm text-white">Express Dispatch</h4>
-              <p className="text-xs text-gray-300">
-                We call to confirm and immediately dispatch to our local rider in your city.
-              </p>
-            </div>
-
-            <div className="p-4 bg-[#222222] rounded-2xl border border-gray-700 space-y-2">
-              <span className="w-8 h-8 rounded-full bg-[#F5A623] text-black font-black text-sm flex items-center justify-center mx-auto">
-                3
-              </span>
-              <h4 className="font-bold text-sm text-white">Inspect & Pay</h4>
-              <p className="text-xs text-gray-300">
-                Open your parcel at your doorstep, verify the item, then pay with cash or transfer.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+              {howItWorksSteps.map((step, sIdx) => (
+                <div
+                  key={sIdx}
+                  className="p-4 bg-[#222222] rounded-2xl border border-gray-700 space-y-2"
+                >
+                  <span className="w-8 h-8 rounded-full bg-[#F5A623] text-black font-black text-sm flex items-center justify-center mx-auto tabular-nums">
+                    {sIdx + 1}
+                  </span>
+                  <h4 className="font-bold text-sm text-white">{step.title}</h4>
+                  <p className="text-xs text-gray-300">{step.description}</p>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
+        )}
 
         {/* =========================================================================
             5. VERIFIED CUSTOMER REVIEWS
            ========================================================================= */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6">
-          <div className="text-center space-y-2">
-            <span className="text-[11px] font-black uppercase text-[#D98200] tracking-widest block">
-              Real Testimonials
-            </span>
-            <h3 className="text-xl sm:text-2xl font-black text-gray-900">
-              What Customers Across Nigeria Are Saying
-            </h3>
-          </div>
+        {cfg.showReviews !== false && (
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6">
+            <div className="text-center space-y-2">
+              <span className="text-[11px] font-black uppercase text-[#D98200] tracking-widest block">
+                {cfg.reviewsEyebrow || 'Real Testimonials'}
+              </span>
+              <h3 className="text-xl sm:text-2xl font-black text-gray-900">
+                {cfg.reviewsHeading || 'What Customers Across Nigeria Are Saying'}
+              </h3>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {activeReviews.map((rev) => (
-              <div
-                key={rev.id}
-                className="bg-gray-50/80 p-4 sm:p-5 rounded-2xl border border-gray-200 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1 text-amber-400">
-                    {[...Array(rev.rating || 5)].map((_, i) => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-current" />
-                    ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {activeReviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="bg-gray-50/80 p-4 sm:p-5 rounded-2xl border border-gray-200 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1 text-amber-400">
+                      {[...Array(rev.rating || 5)].map((_, i) => (
+                        <Star key={i} className="w-3.5 h-3.5 fill-current" />
+                      ))}
+                    </div>
+                    <span className="text-[10px] text-gray-400 font-medium">{rev.date}</span>
                   </div>
-                  <span className="text-[10px] text-gray-400 font-medium">{rev.date}</span>
-                </div>
 
-                <p className="text-xs sm:text-sm text-gray-700 italic leading-relaxed">
-                  "{rev.comment}"
-                </p>
+                  <p className="text-xs sm:text-sm text-gray-700 italic leading-relaxed">
+                    "{rev.comment}"
+                  </p>
 
-                <div className="flex items-center justify-between pt-1 border-t border-gray-200/60 text-xs">
-                  <span className="font-bold text-gray-900">{rev.author}</span>
-                  <span className="text-emerald-700 font-bold text-[11px] flex items-center gap-1">
-                    <UserCheck className="w-3 h-3 text-emerald-600" />
-                    {rev.location || 'Verified Buyer'}
-                  </span>
+                  <div className="flex items-center justify-between pt-1 border-t border-gray-200/60 text-xs">
+                    <span className="font-bold text-gray-900">{rev.author}</span>
+                    <span className="text-emerald-700 font-bold text-[11px] flex items-center gap-1">
+                      <UserCheck className="w-3 h-3 text-emerald-600" />
+                      {rev.location || 'Verified Buyer'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* =========================================================================
             6. OFFICIAL GUARANTEE SEAL
            ========================================================================= */}
-        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-green-50 rounded-3xl p-6 sm:p-8 border-2 border-emerald-300 shadow-sm text-center space-y-3">
-          <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
-            <ShieldCheck className="w-8 h-8" />
+        {cfg.showGuarantee !== false && (
+          <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-green-50 rounded-3xl p-6 sm:p-8 border-2 border-emerald-300 shadow-sm text-center space-y-3">
+            <div className="w-14 h-14 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
+              <ShieldCheck className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-black text-emerald-950">
+              {cfg.guaranteeHeading || 'Our 100% Iron-Clad Cash on Delivery Guarantee'}
+            </h3>
+            <p className="text-xs sm:text-sm text-emerald-900 max-w-xl mx-auto leading-relaxed">
+              {product.guaranteeText ||
+                "Do not pay a kobo until the delivery courier brings the parcel to your doorstep and you inspect it with your own eyes. Plus, enjoy our 7-Day Replacement Warranty if there's any factory defect!"}
+            </p>
           </div>
-          <h3 className="text-xl font-black text-emerald-950">
-            Our 100% Iron-Clad Cash on Delivery Guarantee
-          </h3>
-          <p className="text-xs sm:text-sm text-emerald-900 max-w-xl mx-auto leading-relaxed">
-            {product.guaranteeText ||
-              "Do not pay a kobo until the delivery courier brings the parcel to your doorstep and you inspect it with your own eyes. Plus, enjoy our 7-Day Replacement Warranty if there's any factory defect!"}
-          </p>
-        </div>
+        )}
 
         {/* FAQs Accordion */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-4">
-          <h3 className="text-lg sm:text-xl font-black text-gray-900 text-center">
-            Frequently Asked Questions
-          </h3>
+        {cfg.showFaqs !== false && (
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-4">
+            <h3 className="text-lg sm:text-xl font-black text-gray-900 text-center">
+              {cfg.faqsHeading || 'Frequently Asked Questions'}
+            </h3>
 
-          <div className="space-y-2 pt-2">
-            {activeFaqs.map((faq, idx) => {
-              const isOpen = activeFaq === idx;
-              return (
-                <div
-                  key={faq.id || idx}
-                  className="border border-gray-200 rounded-xl overflow-hidden transition-colors"
-                >
-                  <button
-                    onClick={() => setActiveFaq(isOpen ? null : idx)}
-                    className="w-full p-4 text-left flex items-center justify-between gap-3 bg-gray-50/50 hover:bg-gray-50 cursor-pointer"
+            <div className="space-y-2 pt-2">
+              {activeFaqs.map((faq, idx) => {
+                const isOpen = activeFaq === idx;
+                return (
+                  <div
+                    key={faq.id || idx}
+                    className="border border-gray-200 rounded-xl overflow-hidden transition-colors"
                   >
-                    <span className="text-xs sm:text-sm font-bold text-gray-900">{faq.question}</span>
-                    {isOpen ? <ChevronUp className="w-4 h-4 text-gray-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-gray-500 shrink-0" />}
-                  </button>
-                  {isOpen && (
-                    <div className="p-4 text-xs sm:text-sm text-gray-700 leading-relaxed bg-white border-t border-gray-200">
-                      {faq.answer}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                    <button
+                      onClick={() => setActiveFaq(isOpen ? null : idx)}
+                      className="w-full p-4 text-left flex items-center justify-between gap-3 bg-gray-50/50 hover:bg-gray-50 cursor-pointer"
+                    >
+                      <span className="text-xs sm:text-sm font-bold text-gray-900">{faq.question}</span>
+                      {isOpen ? <ChevronUp className="w-4 h-4 text-gray-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-gray-500 shrink-0" />}
+                    </button>
+                    {isOpen && (
+                      <div className="p-4 text-xs sm:text-sm text-gray-700 leading-relaxed bg-white border-t border-gray-200">
+                        {faq.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
+
+        {/* Custom Sections placed Directly Above Checkout Form */}
+        {renderCustomSections('above_checkout')}
 
         {/* =========================================================================
             7. IN-PAGE CASH ON DELIVERY CHECKOUT FORM (#checkout)
@@ -1163,31 +1398,40 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           className="bg-[#111111] text-white rounded-3xl p-6 sm:p-10 shadow-2xl border-4 border-[#F5A623] space-y-8 scroll-mt-12"
         >
           <div className="text-center space-y-2">
-            <span className="text-xs font-black uppercase text-[#F5A623] tracking-wider bg-[#222222] px-3.5 py-1 rounded-full border border-gray-700 inline-block">
-              Zero Upfront Payment • Pay on Arrival
+            <span className="text-xs font-black uppercase text-[#F5A623] tracking-wider inline-block">
+              {cfg.checkoutBadge || 'Zero Upfront Payment • Pay on Arrival'}
             </span>
             <h2 className="text-2xl sm:text-4xl font-black text-white">
-              Claim Your Order Now
+              {cfg.checkoutHeading || 'Claim Your Order Now'}
             </h2>
             <p className="text-xs sm:text-sm text-gray-300 max-w-lg mx-auto">
-              Please fill the 60-second delivery form below accurately. A customer service agent will contact you to dispatch your package.
+              {cfg.checkoutSubheading ||
+                'Please fill the 60-second delivery form below accurately. A customer service agent will contact you to dispatch your package.'}
             </p>
           </div>
 
           {/* Important Notice */}
-          <div className="p-4 bg-red-950/70 border-2 border-red-500 rounded-2xl text-xs text-red-200 space-y-1">
-            <div className="flex items-center gap-2 font-black text-red-300 uppercase tracking-wide">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-              <span>Important Delivery Instructions:</span>
+          {cfg.showImportantNotice !== false && (
+            <div className="p-4 bg-red-950/70 border-2 border-red-500 rounded-2xl text-xs text-red-200 space-y-1">
+              <div className="flex items-center gap-2 font-black text-red-300 uppercase tracking-wide">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{cfg.importantNoticeTitle || 'Important Delivery Instructions:'}</span>
+              </div>
+              {cfg.importantNoticeBody ? (
+                <p className="leading-relaxed whitespace-pre-line">
+                  {cfg.importantNoticeBody}
+                </p>
+              ) : (
+                <p className="leading-relaxed">
+                  1. Please ONLY place this order if you are ready to receive your parcel within <strong>1 to 4 business days</strong>.
+                  <br />
+                  2. Ensure you have the cash or bank transfer ready upon delivery.
+                  <br />
+                  3. If you will be traveling or unavailable, please do not order now.
+                </p>
+              )}
             </div>
-            <p className="leading-relaxed">
-              1. Please ONLY place this order if you are ready to receive your parcel within <strong>1 to 4 business days</strong>.
-              <br />
-              2. Ensure you have the cash or bank transfer ready upon delivery.
-              <br />
-              3. If you will be traveling or unavailable, please do not order now.
-            </p>
-          </div>
+          )}
 
           {orderError && (
             <div className="p-3 bg-red-900 border border-red-400 text-white text-xs rounded-xl flex items-center gap-2">
@@ -1200,7 +1444,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             {/* Step 1: Package Selection (Alloh Brands Style) */}
             <div className="space-y-3">
               <label className="block text-xs font-black uppercase text-[#F5A623] tracking-wider">
-                Step 1: Choose Your Preferred Package Deal *
+                {cfg.step1Heading || 'Step 1: Choose Your Preferred Package Deal *'}
               </label>
 
               <div className="space-y-2.5">
@@ -1280,7 +1524,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             {/* Step 2: Customer Delivery Information */}
             <div className="space-y-4 pt-2">
               <label className="block text-xs font-black uppercase text-[#F5A623] tracking-wider">
-                Step 2: Enter Your Delivery Details *
+                {cfg.step2Heading || 'Step 2: Enter Your Delivery Details *'}
               </label>
 
               <div>
@@ -1421,10 +1665,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               disabled={isSubmittingOrder || isOutOfStock}
               className="w-full bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-700 text-black font-black py-4 sm:py-5 px-6 rounded-2xl shadow-2xl transition-all text-base sm:text-xl uppercase tracking-wider cursor-pointer transform hover:scale-[1.01] active:scale-[0.99]"
             >
-              {isSubmittingOrder ? 'Submitting Order to Dispatch...' : '✅ CONFIRM MY ORDER — PAY ON DELIVERY'}
+              {isSubmittingOrder
+                ? 'Submitting Order to Dispatch...'
+                : cfg.checkoutButtonText || '✅ CONFIRM MY ORDER — PAY ON DELIVERY'}
             </button>
           </form>
         </section>
+
+        {/* Custom Sections placed Below Checkout Form */}
+        {renderCustomSections('below_checkout')}
 
         {/* =========================================================================
             8. MINIMALIST DIRECT-RESPONSE FOOTER (No Header/Footer Leaks)
@@ -1438,10 +1687,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             />
           </div>
 
-          <p className="max-w-md mx-auto text-[11px] leading-relaxed text-gray-400">
-            © 2026 Boricart. All Rights Reserved. Nationwide Delivery Across Nigeria.
-            <br />
-            Disclaimer: This site is not a part of Facebook or Meta Inc. Boricart is an independent direct-to-consumer store.
+          <p className="max-w-md mx-auto text-[11px] leading-relaxed text-gray-400 whitespace-pre-line">
+            {cfg.footerDisclaimer ||
+              '© 2026 Boricart. All Rights Reserved. Nationwide Delivery Across Nigeria.\nDisclaimer: This site is not a part of Facebook or Meta Inc. Boricart is an independent direct-to-consumer store.'}
           </p>
 
           <div className="pt-1">
@@ -1452,7 +1700,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               className="inline-flex items-center gap-1.5 text-emerald-600 hover:text-emerald-700 font-bold text-xs"
             >
               <MessageCircle className="w-3.5 h-3.5" />
-              <span>Need Help Before Ordering? Chat With Us on WhatsApp</span>
+              <span>
+                {cfg.footerWhatsappText ||
+                  'Need Help Before Ordering? Chat With Us on WhatsApp'}
+              </span>
             </a>
           </div>
         </footer>
@@ -1461,7 +1712,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       {/* =========================================================================
           9. SUBTLE RECENT BUYER POPUP (Social Proof Ticker)
          ========================================================================= */}
-      {recentBuyer && (
+      {cfg.showRecentBuyerPopup !== false && recentBuyer && (
         <div className="fixed bottom-20 sm:bottom-6 left-4 z-50 bg-[#111111]/95 text-white p-3.5 rounded-2xl shadow-2xl border border-gray-800 flex items-center gap-3 text-xs max-w-xs animate-in fade-in slide-in-from-bottom-2">
           <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-4 h-4" />
@@ -1495,10 +1746,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   {product.name}
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs sm:text-sm font-black text-[#B91C1C]">
+                  <span className="text-xs sm:text-sm font-black text-[#B91C1C] tabular-nums">
                     {formatNaira(totalAmountDue)}
                   </span>
-                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                  <span className="text-[10px] font-bold text-emerald-700">
                     Pay on Delivery
                   </span>
                 </div>
@@ -1508,9 +1759,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <button
               onClick={() => scrollToOrderForm('smooth')}
               disabled={isOutOfStock}
-              className="bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-400 text-black font-black py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-md text-center cursor-pointer shrink-0 animate-pulse flex items-center gap-1.5"
+              className="bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-400 text-black font-black py-2.5 sm:py-3 px-4 sm:px-6 rounded-xl text-xs sm:text-sm uppercase tracking-wider shadow-md text-center cursor-pointer shrink-0 flex items-center gap-1.5"
             >
-              <span>{isOutOfStock ? 'Sold Out' : 'Order Now • Pay on Arrival'}</span>
+              <span>
+                {isOutOfStock
+                  ? 'Sold Out'
+                  : cfg.stickyButtonText || 'Order Now • Pay on Arrival'}
+              </span>
               <ArrowDown className="w-3.5 h-3.5 stroke-[3]" />
             </button>
           </div>

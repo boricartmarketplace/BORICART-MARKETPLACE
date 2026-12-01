@@ -26,6 +26,117 @@ export interface ProductPackageOffer {
   isPopular?: boolean; // Highlight badge
 }
 
+export interface SalesPageCustomColumnItem {
+  id: string;
+  title: string;
+  content: string; // Supports paragraphs or bullet lines
+  imageUrl?: string;
+  buttonText?: string; // Optional CTA button that scrolls to #checkout
+}
+
+export interface SalesPageCustomSection {
+  id: string;
+  heading: string;
+  subheading?: string;
+  layout: '1-col' | '2-col' | '3-col';
+  style: 'light' | 'amber' | 'dark' | 'emerald';
+  placement:
+    | 'below_hero'
+    | 'below_video'
+    | 'below_price'
+    | 'below_story'
+    | 'above_checkout'
+    | 'below_checkout';
+  columns: SalesPageCustomColumnItem[];
+}
+
+export interface SalesPageHowItWorksStep {
+  title: string;
+  description: string;
+}
+
+export interface SalesPageConfig {
+  // Header & Top Bar
+  showUrgencyStrip?: boolean;
+  headerStoreLabel?: string;
+  headerSubLabel?: string;
+  headerButtonText?: string;
+
+  // Hero Headline & Social Proof Strip
+  heroEyebrow?: string;
+  ratingText?: string;
+  buyerCountText?: string;
+  stockBadgeText?: string;
+  heroImageCaption?: string;
+
+  // Quick Jump Promo Banner
+  showQuickBanner?: boolean;
+  quickBannerTitle?: string;
+  quickBannerText?: string;
+  quickBannerButtonText?: string;
+
+  // 3 Trust Seals
+  showTrustSeals?: boolean;
+  trustSeal1?: string;
+  trustSeal2?: string;
+  trustSeal3?: string;
+
+  // Video & 4-Photo Gallery Section Copy
+  videoEyebrow?: string;
+  videoHeading?: string;
+  videoSubheading?: string;
+  videoButtonText?: string;
+  showGallery?: boolean;
+  galleryHeading?: string;
+  gallerySubheading?: string;
+
+  // Countdown Timer & Deal Box
+  timerScarcityText?: string;
+  dealEyebrow?: string;
+  dealButtonText?: string;
+  dealSecurityNote?: string;
+
+  // Story, Problem/Solution, Benefits, Description
+  storyEyebrow?: string;
+  storyCtaText?: string;
+  problemHeading?: string;
+  solutionHeading?: string;
+  benefitsHeading?: string;
+  descriptionHeading?: string;
+  specificationsHeading?: string;
+
+  // How It Works (3 Editable Steps)
+  showHowItWorks?: boolean;
+  howItWorksHeading?: string;
+  howItWorksSteps?: SalesPageHowItWorksStep[];
+
+  // Reviews, Guarantee, FAQs
+  showReviews?: boolean;
+  reviewsEyebrow?: string;
+  reviewsHeading?: string;
+  showGuarantee?: boolean;
+  guaranteeHeading?: string;
+  showFaqs?: boolean;
+  faqsHeading?: string;
+
+  // Checkout Form Section
+  checkoutBadge?: string;
+  checkoutHeading?: string;
+  checkoutSubheading?: string;
+  showImportantNotice?: boolean;
+  importantNoticeTitle?: string;
+  importantNoticeBody?: string;
+  step1Heading?: string;
+  step2Heading?: string;
+  checkoutButtonText?: string;
+
+  // Footer, Sticky Bar & Social Proof Popup
+  footerDisclaimer?: string;
+  footerWhatsappText?: string;
+  stickyButtonText?: string;
+  showRecentBuyerPopup?: boolean;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -77,6 +188,8 @@ export interface Product {
   deliveryFeeOverride?: number; // Optional specific delivery fee in NGN for this product
   isFreeDelivery?: boolean; // When true, free delivery is automatically applied for this product
   packageOffers?: ProductPackageOffer[]; // Configurable Buy 1, Buy 2, Buy 3 bundle packages with gifts
+  salesPageConfig?: SalesPageConfig; // Full backend customization for every section & label on the sales page
+  customSections?: SalesPageCustomSection[]; // Admin-created custom columns & sections for the sales page
 
   createdAt: string;
   updatedAt: string;

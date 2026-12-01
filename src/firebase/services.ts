@@ -492,6 +492,8 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     reviewsList: productData.reviewsList,
     faqsList: productData.faqsList,
     packageOffers: productData.packageOffers,
+    salesPageConfig: productData.salesPageConfig,
+    customSections: productData.customSections,
     createdAt: productData.createdAt || now,
     updatedAt: now,
   };
