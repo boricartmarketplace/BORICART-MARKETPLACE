@@ -394,6 +394,110 @@ let activeConfig: PixelSettings = {
   testMode: false,
 };
 
+export interface ParsedPixelInput {
+  extractedId: string;
+  foundId: boolean;
+  wasExtractedFromCode: boolean;
+}
+
+/**
+ * Parses either a raw Pixel ID or a full multi-line HTML <script> embed snippet.
+ * Never returns an empty string for non-empty input unless the input is whitespace.
+ */
+export function parsePixelInput(
+  platform: 'facebook' | 'google' | 'tiktok' | 'pinterest',
+  rawInput: string
+): ParsedPixelInput {
+  const trimmed = (rawInput || '').trim();
+  if (!trimmed) {
+    return { extractedId: '', foundId: false, wasExtractedFromCode: false };
+  }
+
+  const looksLikeCode =
+    trimmed.includes('<script') ||
+    trimmed.includes('</script') ||
+    trimmed.includes('<noscript') ||
+    trimmed.includes('<!--') ||
+    trimmed.includes('fbq(') ||
+    trimmed.includes('gtag(') ||
+    trimmed.includes('googletagmanager') ||
+    trimmed.includes('ttq.') ||
+    trimmed.includes('pintrk(') ||
+    trimmed.includes('\n');
+
+  if (platform === 'facebook') {
+    const fbqMatch = trimmed.match(/fbq\(\s*['"]init['"]\s*,\s*['"]?(\d{6,22})['"]?/i);
+    if (fbqMatch) {
+      return { extractedId: fbqMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    const idParamMatch = trimmed.match(/[?&]id=(\d{6,22})/i);
+    if (idParamMatch) {
+      return { extractedId: idParamMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    const propMatch = trimmed.match(/pixel[_-]?id['"]?\s*[:=]\s*['"]?(\d{6,22})['"]?/i);
+    if (propMatch) {
+      return { extractedId: propMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    if (/^\d{6,22}$/.test(trimmed)) {
+      return { extractedId: trimmed, foundId: true, wasExtractedFromCode: false };
+    }
+    const anyDigits = trimmed.match(/\b(\d{10,22})\b/);
+    if (anyDigits) {
+      return { extractedId: anyDigits[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    return { extractedId: trimmed, foundId: false, wasExtractedFromCode: false };
+  }
+
+  if (platform === 'google') {
+    const gtagMatch = trimmed.match(/\b((?:GTM|G|AW|GT|DC|UA)-[A-Z0-9_-]{4,32})\b/i);
+    if (gtagMatch) {
+      const id = gtagMatch[1].toUpperCase();
+      return {
+        extractedId: id,
+        foundId: true,
+        wasExtractedFromCode: looksLikeCode || id !== trimmed.toUpperCase(),
+      };
+    }
+    return { extractedId: trimmed, foundId: false, wasExtractedFromCode: false };
+  }
+
+  if (platform === 'tiktok') {
+    const ttqMatch = trimmed.match(/ttq\.(?:load|instance)\(\s*['"]([A-Za-z0-9_-]{6,48})['"]/i);
+    if (ttqMatch) {
+      return { extractedId: ttqMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    const sdkMatch = trimmed.match(/[?&]sdkid=([A-Za-z0-9_-]{6,48})/i);
+    if (sdkMatch) {
+      return { extractedId: sdkMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    if (!looksLikeCode && /^[A-Za-z0-9_-]{6,48}$/.test(trimmed)) {
+      return { extractedId: trimmed, foundId: true, wasExtractedFromCode: false };
+    }
+    return { extractedId: trimmed, foundId: false, wasExtractedFromCode: false };
+  }
+
+  if (platform === 'pinterest') {
+    const pinMatch = trimmed.match(/pintrk\(\s*['"]load['"]\s*,\s*['"]?(\d{6,22})['"]?/i);
+    if (pinMatch) {
+      return { extractedId: pinMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    const tidMatch = trimmed.match(/[?&]tid=(\d{6,22})/i);
+    if (tidMatch) {
+      return { extractedId: tidMatch[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    if (/^\d{6,22}$/.test(trimmed)) {
+      return { extractedId: trimmed, foundId: true, wasExtractedFromCode: false };
+    }
+    const anyDigits = trimmed.match(/\b(\d{10,22})\b/);
+    if (anyDigits) {
+      return { extractedId: anyDigits[1], foundId: true, wasExtractedFromCode: looksLikeCode };
+    }
+    return { extractedId: trimmed, foundId: false, wasExtractedFromCode: false };
+  }
+
+  return { extractedId: trimmed, foundId: false, wasExtractedFromCode: false };
+}
+
 /**
  * Extracts a clean Pixel / Tag ID even if the user pastes a full HTML <script> embed snippet.
  */
@@ -401,41 +505,7 @@ export function extractPixelId(
   platform: 'facebook' | 'google' | 'tiktok' | 'pinterest',
   rawInput: string
 ): string {
-  const trimmed = (rawInput || '').trim();
-  if (!trimmed) return '';
-
-  if (platform === 'facebook') {
-    const fbqMatch = trimmed.match(/fbq\(\s*['"]init['"]\s*,\s*['"](\d{8,20})['"]/i);
-    if (fbqMatch) return fbqMatch[1];
-    const idParamMatch = trimmed.match(/[?&]id=(\d{8,20})/i);
-    if (idParamMatch) return idParamMatch[1];
-    if (/^\d{8,20}$/.test(trimmed)) return trimmed;
-    const anyDigits = trimmed.match(/\b(\d{10,20})\b/);
-    return anyDigits ? anyDigits[1] : trimmed;
-  }
-
-  if (platform === 'google') {
-    const gtagMatch = trimmed.match(/\b((?:G|AW|GT|DC|UA)-[A-Z0-9-]+)\b/i);
-    return gtagMatch ? gtagMatch[1].toUpperCase() : trimmed;
-  }
-
-  if (platform === 'tiktok') {
-    const ttqMatch = trimmed.match(/ttq\.load\(\s*['"]([A-Z0-9]{10,32})['"]/i);
-    if (ttqMatch) return ttqMatch[1];
-    const sdkMatch = trimmed.match(/sdkid=([A-Z0-9]{10,32})/i);
-    if (sdkMatch) return sdkMatch[1];
-    return trimmed;
-  }
-
-  if (platform === 'pinterest') {
-    const pinMatch = trimmed.match(/pintrk\(\s*['"]load['"]\s*,\s*['"](\d{8,20})['"]/i);
-    if (pinMatch) return pinMatch[1];
-    const tidMatch = trimmed.match(/tid=(\d{8,20})/i);
-    if (tidMatch) return tidMatch[1];
-    return trimmed;
-  }
-
-  return trimmed;
+  return parsePixelInput(platform, rawInput).extractedId;
 }
 
 /**
@@ -662,18 +732,33 @@ function ensureGoogleTagLoaded(gTagId: string, scope: PixelScope = 'global') {
     }
 
     if (!initializedGoogleIds.has(gTagId)) {
-      window.gtag('config', gTagId, {
-        send_page_view: false, // We trigger SPA page_views explicitly per page
-      });
+      const isGtm = gTagId.toUpperCase().startsWith('GTM-');
+      if (isGtm) {
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+        const existingGtm = document.querySelector(
+          `script[src*="googletagmanager.com/gtm.js?id=${encodeURIComponent(gTagId)}"]`
+        );
+        if (!existingGtm) {
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = `https://www.googletagmanager.com/gtm.js?id=${encodeURIComponent(gTagId)}`;
+          document.head.appendChild(script);
+        }
+      } else {
+        window.gtag('config', gTagId, {
+          send_page_view: false, // We trigger SPA page_views explicitly per page
+        });
 
-      const existingScript = document.querySelector(
-        `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}"]`
-      );
-      if (!existingScript) {
-        const script = document.createElement('script');
-        script.async = true;
-        script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}`;
-        document.head.appendChild(script);
+        const existingScript = document.querySelector(
+          `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}"]`
+        );
+        if (!existingScript) {
+          const script = document.createElement('script');
+          script.async = true;
+          script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}`;
+          document.head.appendChild(script);
+        }
       }
 
       initializedGoogleIds.add(gTagId);

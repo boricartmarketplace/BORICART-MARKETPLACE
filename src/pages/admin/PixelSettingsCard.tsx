@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Activity,
   CheckCircle2,
   Play,
   Save,
   Zap,
-  Sparkles,
   Globe,
   FileText,
   Package,
@@ -37,6 +36,7 @@ import {
   PixelScope,
   initPixels,
 } from '../../services/pixelService';
+import { PixelCodeInput } from './PixelCodeInput';
 
 interface PixelSettingsCardProps {
   pixels?: PixelSettings;
@@ -106,16 +106,6 @@ function getScopeLabel(scope?: PixelScope): string {
   }
 }
 
-function isScriptSnippet(rawValue: string): boolean {
-  return (
-    rawValue.includes('<script') ||
-    rawValue.includes('fbq(') ||
-    rawValue.includes('gtag(') ||
-    rawValue.includes('ttq.load(') ||
-    rawValue.includes('pintrk(')
-  );
-}
-
 export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
   pixels,
   onChange,
@@ -149,19 +139,23 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
   const [saveNotice, setSaveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(
     null
   );
-  const [extractedNotice, setExtractedNotice] = useState<Record<string, string>>({});
+
+  // Protect unsaved user edits from being overwritten by parent/background refreshes
+  const isDirtyRef = useRef(false);
+  const lastEmittedPixelsRef = useRef<PixelSettings | null>(null);
 
   useEffect(() => {
-    if (pixels) {
-      setLocalPixels(normalizePixelSettings(pixels));
+    if (!pixels) return;
+    if (pixels === lastEmittedPixelsRef.current || isDirtyRef.current) {
+      return;
     }
+    setLocalPixels(normalizePixelSettings(pixels));
   }, [pixels]);
 
   useEffect(() => {
     setProductPixelDrafts((prev) => {
       const next: Record<string, PagePixelOverride> = {};
       products.forEach((p) => {
-        // Keep unsaved local edits if the product was already in drafts, else hydrate from product
         if (prev[p.id]) {
           next[p.id] = prev[p.id];
         } else {
@@ -186,87 +180,38 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
     return () => unsubscribe();
   }, []);
 
-  const flashExtracted = (noticeKey: string, cleaned: string) => {
-    setExtractedNotice((prev) => ({
-      ...prev,
-      [noticeKey]: `Auto-extracted ID: ${cleaned}`,
-    }));
-    setTimeout(() => {
-      setExtractedNotice((prev) => {
-        const next = { ...prev };
-        delete next[noticeKey];
-        return next;
-      });
-    }, 4500);
-  };
-
-  const updateField = (field: keyof PixelSettings, val: any) => {
-    const updated = {
-      ...localPixels,
-      [field]: val,
-    };
+  const commitLocalPixels = (updated: PixelSettings) => {
+    isDirtyRef.current = true;
+    lastEmittedPixelsRef.current = updated;
     setLocalPixels(updated);
     onChange(updated);
   };
 
-  const handleGlobalPixelInput = (
-    platform: 'facebook' | 'google' | 'tiktok' | 'pinterest',
-    field: 'facebookPixelId' | 'googleTagId' | 'tiktokPixelId' | 'pinterestTagId',
-    rawValue: string
-  ) => {
-    const scriptPaste = isScriptSnippet(rawValue);
-    const cleaned = scriptPaste ? extractPixelId(platform, rawValue) : rawValue.trim();
-
-    if (scriptPaste && cleaned && cleaned !== rawValue.trim()) {
-      flashExtracted(`global_${platform}`, cleaned);
-    }
-
-    updateField(field, cleaned);
+  const updateField = (field: keyof PixelSettings, val: any) => {
+    commitLocalPixels({
+      ...localPixels,
+      [field]: val,
+    });
   };
 
-  const updateAllProductPagesField = (
-    field: keyof PagePixelOverride,
-    rawValue: any,
-    platform?: 'facebook' | 'google' | 'tiktok' | 'pinterest'
-  ) => {
-    let val = rawValue;
-    if (platform && typeof rawValue === 'string') {
-      const scriptPaste = isScriptSnippet(rawValue);
-      val = scriptPaste ? extractPixelId(platform, rawValue) : rawValue.trim();
-      if (scriptPaste && val && val !== rawValue.trim()) {
-        flashExtracted(`all_products_${platform}`, val);
-      }
-    }
-
-    const updated: PixelSettings = {
+  const updateAllProductPagesField = (field: keyof PagePixelOverride, val: any) => {
+    commitLocalPixels({
       ...localPixels,
       allProductPagesPixels: {
         enabled: true,
         ...(localPixels.allProductPagesPixels || {}),
         [field]: val,
       },
-    };
-    setLocalPixels(updated);
-    onChange(updated);
+    });
   };
 
   const updateStorePageField = (
     pageKey: StorePagePixelKey,
     field: keyof PagePixelOverride,
-    rawValue: any,
-    platform?: 'facebook' | 'google' | 'tiktok' | 'pinterest'
+    val: any
   ) => {
-    let val = rawValue;
-    if (platform && typeof rawValue === 'string') {
-      const scriptPaste = isScriptSnippet(rawValue);
-      val = scriptPaste ? extractPixelId(platform, rawValue) : rawValue.trim();
-      if (scriptPaste && val && val !== rawValue.trim()) {
-        flashExtracted(`page_${pageKey}_${platform}`, val);
-      }
-    }
-
     const existing = localPixels.pagePixels?.[pageKey] || { enabled: true };
-    const updated: PixelSettings = {
+    commitLocalPixels({
       ...localPixels,
       pagePixels: {
         ...(localPixels.pagePixels || {}),
@@ -275,26 +220,14 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
           [field]: val,
         },
       },
-    };
-    setLocalPixels(updated);
-    onChange(updated);
+    });
   };
 
   const updateProductDraftField = (
     productId: string,
     field: keyof PagePixelOverride,
-    rawValue: any,
-    platform?: 'facebook' | 'google' | 'tiktok' | 'pinterest'
+    val: any
   ) => {
-    let val = rawValue;
-    if (platform && typeof rawValue === 'string') {
-      const scriptPaste = isScriptSnippet(rawValue);
-      val = scriptPaste ? extractPixelId(platform, rawValue) : rawValue.trim();
-      if (scriptPaste && val && val !== rawValue.trim()) {
-        flashExtracted(`product_${productId}_${platform}`, val);
-      }
-    }
-
     setProductPixelDrafts((prev) => ({
       ...prev,
       [productId]: {
@@ -335,9 +268,12 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
     setSaveNotice(null);
     try {
       const sanitized = buildSanitizedSettings();
-      setLocalPixels(normalizePixelSettings(sanitized));
+      const normalized = normalizePixelSettings(sanitized);
+      lastEmittedPixelsRef.current = sanitized;
+      setLocalPixels(normalized);
       onChange(sanitized);
       await onSave(sanitized);
+      isDirtyRef.current = false;
       initPixels(sanitized);
       setRecentEvents(getRecentPixelEvents());
       setSaveNotice({
@@ -656,23 +592,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-800 mb-1.5">
-                    Global Meta Pixel ID (or paste Meta script)
+                    Global Meta Pixel ID (or paste full Meta script code)
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 148920192837465"
+                  <PixelCodeInput
+                    platform="facebook"
+                    rows={2}
+                    placeholder="e.g. 148920192837465 or paste full Meta <script> code"
                     value={localPixels.facebookPixelId || ''}
-                    onChange={(e) =>
-                      handleGlobalPixelInput('facebook', 'facebookPixelId', e.target.value)
-                    }
-                    className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#1877F2] font-mono text-gray-900"
+                    onChange={(val) => updateField('facebookPixelId', val)}
+                    focusBorderClass="focus:border-[#1877F2]"
                   />
-                  {extractedNotice.global_facebook && (
-                    <p className="text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
-                      <span>{extractedNotice.global_facebook}</span>
-                    </p>
-                  )}
                   <span className="text-[11px] text-gray-500 mt-1.5 block">
                     Meta Events Manager &gt; Data Sources &gt; Pixel / Dataset ID.
                   </span>
@@ -726,25 +655,18 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-800 mb-1.5">
-                    Global Google Tag ID (or paste gtag script)
+                    Global Google Tag ID (or paste full gtag / GTM script)
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. G-XXXXXXXXXX or AW-XXXXXXXXX"
+                  <PixelCodeInput
+                    platform="google"
+                    rows={2}
+                    placeholder="e.g. G-XXXXXXXXXX, AW-XXXXXXXXX, GTM-XXXXXXX, or paste full script"
                     value={localPixels.googleTagId || ''}
-                    onChange={(e) =>
-                      handleGlobalPixelInput('google', 'googleTagId', e.target.value)
-                    }
-                    className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-[#EA4335] font-mono text-gray-900"
+                    onChange={(val) => updateField('googleTagId', val)}
+                    focusBorderClass="focus:border-[#EA4335]"
                   />
-                  {extractedNotice.global_google && (
-                    <p className="text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
-                      <span>{extractedNotice.global_google}</span>
-                    </p>
-                  )}
                   <span className="text-[11px] text-gray-500 mt-1.5 block">
-                    Google Analytics Measurement ID (G-) or Google Ads ID (AW-).
+                    Google Analytics (G-), Google Ads (AW-), or Tag Manager (GTM-).
                   </span>
                 </div>
               </div>
@@ -796,23 +718,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-gray-800 mb-1.5">
-                    Global TikTok Pixel ID (or paste TikTok script)
+                    Global TikTok Pixel ID (or paste full TikTok script code)
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. C1234567890ABCDEF"
+                  <PixelCodeInput
+                    platform="tiktok"
+                    rows={2}
+                    placeholder="e.g. C1234567890ABCDEF or paste full TikTok <script> code"
                     value={localPixels.tiktokPixelId || ''}
-                    onChange={(e) =>
-                      handleGlobalPixelInput('tiktok', 'tiktokPixelId', e.target.value)
-                    }
-                    className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3.5 py-2.5 focus:outline-none focus:border-black font-mono text-gray-900"
+                    onChange={(val) => updateField('tiktokPixelId', val)}
+                    focusBorderClass="focus:border-black"
                   />
-                  {extractedNotice.global_tiktok && (
-                    <p className="text-[11px] font-bold text-emerald-700 mt-1 flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />
-                      <span>{extractedNotice.global_tiktok}</span>
-                    </p>
-                  )}
                   <span className="text-[11px] text-gray-500 mt-1.5 block">
                     TikTok Ads Manager &gt; Assets &gt; Events &gt; Web Events.
                   </span>
@@ -851,15 +766,17 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                   <span className="text-[10px] text-gray-500">Global Pinterest Tag ID</span>
                 </div>
               </div>
-              <input
-                type="text"
-                placeholder="Pinterest Tag ID e.g. 2612345678901"
-                value={localPixels.pinterestTagId || ''}
-                onChange={(e) =>
-                  handleGlobalPixelInput('pinterest', 'pinterestTagId', e.target.value)
-                }
-                className="flex-1 text-xs bg-white border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:border-[#E60023] font-mono"
-              />
+              <div className="flex-1">
+                <PixelCodeInput
+                  platform="pinterest"
+                  rows={1}
+                  placeholder="Pinterest Tag ID e.g. 2612345678901 or paste script"
+                  value={localPixels.pinterestTagId || ''}
+                  onChange={(val) => updateField('pinterestTagId', val)}
+                  focusBorderClass="focus:border-[#E60023]"
+                  className="rounded-lg"
+                />
+              </div>
               <label className="relative inline-flex items-center cursor-pointer shrink-0">
                 <input
                   type="checkbox"
@@ -938,74 +855,55 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                 <label className="block text-[11px] font-bold text-gray-700 mb-1">
                   Meta Pixel ID
                 </label>
-                <input
-                  type="text"
+                <PixelCodeInput
+                  platform="facebook"
+                  rows={1}
                   placeholder="Pixel ID or script"
                   value={localPixels.allProductPagesPixels?.facebookPixelId || ''}
-                  onChange={(e) =>
-                    updateAllProductPagesField('facebookPixelId', e.target.value, 'facebook')
-                  }
-                  className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-[#1877F2]"
+                  onChange={(val) => updateAllProductPagesField('facebookPixelId', val)}
+                  focusBorderClass="focus:border-[#1877F2]"
                 />
-                {extractedNotice.all_products_facebook && (
-                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                    {extractedNotice.all_products_facebook}
-                  </p>
-                )}
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-700 mb-1">
                   Google Tag ID
                 </label>
-                <input
-                  type="text"
-                  placeholder="G-... or AW-..."
+                <PixelCodeInput
+                  platform="google"
+                  rows={1}
+                  placeholder="G- / AW- / GTM- or script"
                   value={localPixels.allProductPagesPixels?.googleTagId || ''}
-                  onChange={(e) =>
-                    updateAllProductPagesField('googleTagId', e.target.value, 'google')
-                  }
-                  className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-[#EA4335]"
+                  onChange={(val) => updateAllProductPagesField('googleTagId', val)}
+                  focusBorderClass="focus:border-[#EA4335]"
                 />
-                {extractedNotice.all_products_google && (
-                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                    {extractedNotice.all_products_google}
-                  </p>
-                )}
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-700 mb-1">
                   TikTok Pixel ID
                 </label>
-                <input
-                  type="text"
-                  placeholder="C1234567890..."
+                <PixelCodeInput
+                  platform="tiktok"
+                  rows={1}
+                  placeholder="TikTok ID or script"
                   value={localPixels.allProductPagesPixels?.tiktokPixelId || ''}
-                  onChange={(e) =>
-                    updateAllProductPagesField('tiktokPixelId', e.target.value, 'tiktok')
-                  }
-                  className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-black"
+                  onChange={(val) => updateAllProductPagesField('tiktokPixelId', val)}
+                  focusBorderClass="focus:border-black"
                 />
-                {extractedNotice.all_products_tiktok && (
-                  <p className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                    {extractedNotice.all_products_tiktok}
-                  </p>
-                )}
               </div>
 
               <div>
                 <label className="block text-[11px] font-bold text-gray-700 mb-1">
                   Pinterest Tag ID
                 </label>
-                <input
-                  type="text"
+                <PixelCodeInput
+                  platform="pinterest"
+                  rows={1}
                   placeholder="2612345678901"
                   value={localPixels.allProductPagesPixels?.pinterestTagId || ''}
-                  onChange={(e) =>
-                    updateAllProductPagesField('pinterestTagId', e.target.value, 'pinterest')
-                  }
-                  className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 font-mono focus:outline-none focus:border-[#E60023]"
+                  onChange={(val) => updateAllProductPagesField('pinterestTagId', val)}
+                  focusBorderClass="focus:border-[#E60023]"
                 />
               </div>
 
@@ -1132,19 +1030,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Meta Pixel ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="facebook"
+                              rows={1}
                               placeholder="Meta ID or script"
                               value={override.facebookPixelId || ''}
-                              onChange={(e) =>
-                                updateStorePageField(
-                                  pageDef.key,
-                                  'facebookPixelId',
-                                  e.target.value,
-                                  'facebook'
-                                )
+                              onChange={(val) =>
+                                updateStorePageField(pageDef.key, 'facebookPixelId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#1877F2]"
+                              focusBorderClass="focus:border-[#1877F2]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1152,19 +1047,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Google Tag ID
                             </label>
-                            <input
-                              type="text"
-                              placeholder="G-... or AW-..."
+                            <PixelCodeInput
+                              platform="google"
+                              rows={1}
+                              placeholder="G- / AW- / GTM-"
                               value={override.googleTagId || ''}
-                              onChange={(e) =>
-                                updateStorePageField(
-                                  pageDef.key,
-                                  'googleTagId',
-                                  e.target.value,
-                                  'google'
-                                )
+                              onChange={(val) =>
+                                updateStorePageField(pageDef.key, 'googleTagId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#EA4335]"
+                              focusBorderClass="focus:border-[#EA4335]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1172,19 +1064,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               TikTok Pixel ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="tiktok"
+                              rows={1}
                               placeholder="TikTok ID or script"
                               value={override.tiktokPixelId || ''}
-                              onChange={(e) =>
-                                updateStorePageField(
-                                  pageDef.key,
-                                  'tiktokPixelId',
-                                  e.target.value,
-                                  'tiktok'
-                                )
+                              onChange={(val) =>
+                                updateStorePageField(pageDef.key, 'tiktokPixelId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-black"
+                              focusBorderClass="focus:border-black"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1192,19 +1081,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Pinterest Tag ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="pinterest"
+                              rows={1}
                               placeholder="Pinterest Tag ID"
                               value={override.pinterestTagId || ''}
-                              onChange={(e) =>
-                                updateStorePageField(
-                                  pageDef.key,
-                                  'pinterestTagId',
-                                  e.target.value,
-                                  'pinterest'
-                                )
+                              onChange={(val) =>
+                                updateStorePageField(pageDef.key, 'pinterestTagId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#E60023]"
+                              focusBorderClass="focus:border-[#E60023]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1399,19 +1285,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Meta Pixel ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="facebook"
+                              rows={1}
                               placeholder="Meta ID or script"
                               value={draft.facebookPixelId || ''}
-                              onChange={(e) =>
-                                updateProductDraftField(
-                                  product.id,
-                                  'facebookPixelId',
-                                  e.target.value,
-                                  'facebook'
-                                )
+                              onChange={(val) =>
+                                updateProductDraftField(product.id, 'facebookPixelId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#1877F2]"
+                              focusBorderClass="focus:border-[#1877F2]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1419,19 +1302,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Google Tag ID
                             </label>
-                            <input
-                              type="text"
-                              placeholder="G-... or AW-..."
+                            <PixelCodeInput
+                              platform="google"
+                              rows={1}
+                              placeholder="G- / AW- / GTM-"
                               value={draft.googleTagId || ''}
-                              onChange={(e) =>
-                                updateProductDraftField(
-                                  product.id,
-                                  'googleTagId',
-                                  e.target.value,
-                                  'google'
-                                )
+                              onChange={(val) =>
+                                updateProductDraftField(product.id, 'googleTagId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#EA4335]"
+                              focusBorderClass="focus:border-[#EA4335]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1439,19 +1319,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               TikTok Pixel ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="tiktok"
+                              rows={1}
                               placeholder="TikTok ID or script"
                               value={draft.tiktokPixelId || ''}
-                              onChange={(e) =>
-                                updateProductDraftField(
-                                  product.id,
-                                  'tiktokPixelId',
-                                  e.target.value,
-                                  'tiktok'
-                                )
+                              onChange={(val) =>
+                                updateProductDraftField(product.id, 'tiktokPixelId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-black"
+                              focusBorderClass="focus:border-black"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 
@@ -1459,19 +1336,16 @@ export const PixelSettingsCard: React.FC<PixelSettingsCardProps> = ({
                             <label className="block text-[10px] font-bold text-gray-600 mb-1">
                               Pinterest Tag ID
                             </label>
-                            <input
-                              type="text"
+                            <PixelCodeInput
+                              platform="pinterest"
+                              rows={1}
                               placeholder="Pinterest Tag ID"
                               value={draft.pinterestTagId || ''}
-                              onChange={(e) =>
-                                updateProductDraftField(
-                                  product.id,
-                                  'pinterestTagId',
-                                  e.target.value,
-                                  'pinterest'
-                                )
+                              onChange={(val) =>
+                                updateProductDraftField(product.id, 'pinterestTagId', val)
                               }
-                              className="w-full text-xs bg-white border border-gray-300 rounded-lg px-2.5 py-2 font-mono focus:outline-none focus:border-[#E60023]"
+                              focusBorderClass="focus:border-[#E60023]"
+                              className="rounded-lg px-2.5"
                             />
                           </div>
 

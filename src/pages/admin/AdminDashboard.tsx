@@ -264,6 +264,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       testMode: false,
     }
   );
+  const pixelsDirtyRef = React.useRef(false);
+
+  const handlePixelsDraftChange = (updatedPixels: PixelSettings) => {
+    pixelsDirtyRef.current = true;
+    setPixels(updatedPixels);
+  };
 
   const [settingsSuccess, setSettingsSuccess] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
@@ -315,7 +321,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (settings.heroAutoScrollInterval) {
       setHeroAutoScrollInterval(settings.heroAutoScrollInterval);
     }
-    if (settings.pixels) {
+    if (settings.pixels && !pixelsDirtyRef.current) {
       setPixels(settings.pixels);
     }
     setCustomDomain(settings.customDomain || 'https://www.boricart.com.ng');
@@ -628,9 +634,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     try {
       setPixels(updatedPixels);
       await updateStoreSettings({
-        ...settings,
         pixels: updatedPixels,
       });
+      pixelsDirtyRef.current = false;
       initPixels(updatedPixels);
       await onRefreshData();
       showActionNotice(
@@ -640,6 +646,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } catch (err: any) {
       console.error('Error saving pixels:', err);
       showActionNotice('error', 'Failed to save pixel configuration. Please try again.');
+      throw err;
     }
   };
 
@@ -2556,7 +2563,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {/* CARD 5: MARKETING & TRACKING PIXELS (FACEBOOK, GOOGLE, TIKTOK, PINTEREST) */}
               <PixelSettingsCard
                 pixels={pixels}
-                onChange={setPixels}
+                onChange={handlePixelsDraftChange}
                 onSave={handleSavePixels}
                 products={products}
                 onSaveProduct={handleSaveProduct}
@@ -2588,7 +2595,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {activeTab === 'pixels' && (
           <PixelSettingsCard
             pixels={pixels}
-            onChange={setPixels}
+            onChange={handlePixelsDraftChange}
             onSave={handleSavePixels}
             products={products}
             onSaveProduct={handleSaveProduct}

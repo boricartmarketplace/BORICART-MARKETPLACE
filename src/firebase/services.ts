@@ -989,22 +989,33 @@ export async function getStoreSettings(): Promise<StoreSettings> {
 
 export async function updateStoreSettings(settings: Partial<StoreSettings>): Promise<StoreSettings> {
   const current = getLocalCache<StoreSettings>(STORAGE_KEY_SETTINGS) || DEFAULT_SETTINGS;
+  const now = new Date().toISOString();
   const updated: StoreSettings = {
     ...current,
     ...settings,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
   };
 
   // 1. Update local cache immediately
   setLocalCache(STORAGE_KEY_SETTINGS, updated);
 
-  // 2. Persist to Firestore
+  // 2. Persist ONLY the patched fields to Firestore using mergeFields so unrelated large fields never block pixel saves
+  const docRef = doc(db, SETTINGS_COLLECTION, 'general');
+  const cleanPatch = stripUndefined({
+    ...settings,
+    updatedAt: now,
+  });
+  const mergeFields = Object.keys(cleanPatch);
+
   try {
-    const docRef = doc(db, SETTINGS_COLLECTION, 'general');
-    const cleanPayload = stripUndefined(updated);
-    await setDoc(docRef, cleanPayload);
+    if (mergeFields.length > 0) {
+      await setDoc(docRef, cleanPatch, { mergeFields });
+    } else {
+      await setDoc(docRef, stripUndefined(updated), { merge: true });
+    }
   } catch (error) {
-    console.warn('Firestore store settings write warning:', error);
+    console.error('Firestore store settings write error:', error);
+    throw error;
   }
 
   return updated;

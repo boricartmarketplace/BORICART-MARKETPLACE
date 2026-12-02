@@ -37,9 +37,10 @@ import { slugify, uploadProductImage, uploadProductVideo } from '../../firebase/
 import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 import { BORICART_COLLECTIONS } from '../../data/initialCatalog';
 import { parseVideoUrl } from '../../utils/videoEmbed';
-import { extractPixelId, sanitizePagePixelOverride } from '../../services/pixelService';
+import { sanitizePagePixelOverride } from '../../services/pixelService';
 import { SalesPageEditorPanel } from './SalesPageEditorPanel';
 import { CustomSectionsBuilder } from './CustomSectionsBuilder';
+import { PixelCodeInput } from './PixelCodeInput';
 
 interface ProductFormModalProps {
   product?: Product | null;
@@ -2622,39 +2623,33 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     <label className="block text-xs font-bold text-gray-700 mb-1">
                       Meta (Facebook / Instagram) Pixel ID
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 148920192837465 or paste script"
+                    <PixelCodeInput
+                      platform="facebook"
+                      rows={2}
+                      placeholder="e.g. 148920192837465 or paste full Meta script"
                       value={productPixels.facebookPixelId || ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val =
-                          raw.includes('<script') || raw.includes('fbq(')
-                            ? extractPixelId('facebook', raw)
-                            : raw.trim();
-                        setProductPixels((prev) => ({ ...prev, facebookPixelId: val }));
-                      }}
-                      className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#1877F2]"
+                      onChange={(val) =>
+                        setProductPixels((prev) => ({ ...prev, facebookPixelId: val }))
+                      }
+                      focusBorderClass="focus:border-[#1877F2]"
+                      className="bg-gray-50 focus:bg-white"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Google Tag ID (GA4 / Ads)
+                      Google Tag ID (GA4 / Ads / GTM)
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. G-XXXXXXXXXX or AW-XXXXXXXXX"
+                    <PixelCodeInput
+                      platform="google"
+                      rows={2}
+                      placeholder="e.g. G-XXXXXXXXXX, AW-XXXXXXXXX, or paste full script"
                       value={productPixels.googleTagId || ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val =
-                          raw.includes('<script') || raw.includes('gtag(')
-                            ? extractPixelId('google', raw)
-                            : raw.trim();
-                        setProductPixels((prev) => ({ ...prev, googleTagId: val }));
-                      }}
-                      className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#EA4335]"
+                      onChange={(val) =>
+                        setProductPixels((prev) => ({ ...prev, googleTagId: val }))
+                      }
+                      focusBorderClass="focus:border-[#EA4335]"
+                      className="bg-gray-50 focus:bg-white"
                     />
                   </div>
 
@@ -2662,19 +2657,16 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     <label className="block text-xs font-bold text-gray-700 mb-1">
                       TikTok Pixel ID
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. C1234567890ABCDEF or paste script"
+                    <PixelCodeInput
+                      platform="tiktok"
+                      rows={2}
+                      placeholder="e.g. C1234567890ABCDEF or paste full TikTok script"
                       value={productPixels.tiktokPixelId || ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val =
-                          raw.includes('<script') || raw.includes('ttq.load(')
-                            ? extractPixelId('tiktok', raw)
-                            : raw.trim();
-                        setProductPixels((prev) => ({ ...prev, tiktokPixelId: val }));
-                      }}
-                      className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-black"
+                      onChange={(val) =>
+                        setProductPixels((prev) => ({ ...prev, tiktokPixelId: val }))
+                      }
+                      focusBorderClass="focus:border-black"
+                      className="bg-gray-50 focus:bg-white"
                     />
                   </div>
 
@@ -2682,19 +2674,16 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     <label className="block text-xs font-bold text-gray-700 mb-1">
                       Pinterest Tag ID (Optional)
                     </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 2612345678901"
+                    <PixelCodeInput
+                      platform="pinterest"
+                      rows={2}
+                      placeholder="e.g. 2612345678901 or paste full Pinterest script"
                       value={productPixels.pinterestTagId || ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        const val =
-                          raw.includes('<script') || raw.includes('pintrk(')
-                            ? extractPixelId('pinterest', raw)
-                            : raw.trim();
-                        setProductPixels((prev) => ({ ...prev, pinterestTagId: val }));
-                      }}
-                      className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#E60023]"
+                      onChange={(val) =>
+                        setProductPixels((prev) => ({ ...prev, pinterestTagId: val }))
+                      }
+                      focusBorderClass="focus:border-[#E60023]"
+                      className="bg-gray-50 focus:bg-white"
                     />
                   </div>
 
