@@ -383,11 +383,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await onRefreshData();
       showActionNotice(
         'success',
-        `🚀 "${saved.name}" successfully saved and pushed to Homepage, Category pages & Shop catalog live!`
+        `"${saved.name}" successfully saved and synced live!`
       );
     } catch (err: any) {
       console.error('Error saving product:', err);
       showActionNotice('error', err?.message || 'Failed to save product.');
+      throw err;
     }
   };
 
@@ -2557,6 +2558,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 pixels={pixels}
                 onChange={setPixels}
                 onSave={handleSavePixels}
+                products={products}
+                onSaveProduct={handleSaveProduct}
               />
 
               {/* Submit Buttons */}
@@ -2587,6 +2590,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             pixels={pixels}
             onChange={setPixels}
             onSave={handleSavePixels}
+            products={products}
+            onSaveProduct={handleSaveProduct}
             standalone
           />
         )}

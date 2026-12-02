@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -12,7 +13,143 @@ dotenv.config();
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '10mb' }));
+// Persistent local media uploads directory for product photos and videos
+const UPLOADS_DIR = path.resolve('uploads');
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+app.use(express.json({ limit: '25mb' }));
+
+// Serve uploaded photos & videos with strict nosniff header and Range streaming support
+app.use(
+  '/uploads',
+  (_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline');
+    next();
+  },
+  express.static(UPLOADS_DIR, { maxAge: '7d', dotfiles: 'deny' })
+);
+
+const ALLOWED_MEDIA_TYPES: Record<
+  string,
+  { ext: string; kind: 'image' | 'video'; maxBytes: number }
+> = {
+  'image/jpeg': { ext: '.jpg', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/jpg': { ext: '.jpg', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/png': { ext: '.png', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/webp': { ext: '.webp', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/gif': { ext: '.gif', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'video/mp4': { ext: '.mp4', kind: 'video', maxBytes: 50 * 1024 * 1024 },
+  'video/webm': { ext: '.webm', kind: 'video', maxBytes: 50 * 1024 * 1024 },
+  'video/quicktime': { ext: '.mov', kind: 'video', maxBytes: 50 * 1024 * 1024 },
+  'video/x-m4v': { ext: '.m4v', kind: 'video', maxBytes: 50 * 1024 * 1024 },
+};
+
+function matchesMediaSignature(buf: Buffer, mime: string): boolean {
+  if (!buf || buf.length < 12) return false;
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === 'image/png') {
+    return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (mime === 'image/gif') {
+    const hdr = buf.subarray(0, 6).toString('ascii');
+    return hdr === 'GIF87a' || hdr === 'GIF89a';
+  }
+  if (mime === 'image/webp') {
+    return (
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mime === 'video/mp4' || mime === 'video/quicktime' || mime === 'video/x-m4v') {
+    // ISO Base Media File Format: 'ftyp', 'moov', 'mdat', 'wide', or 'free' box at offset 4
+    const boxType = buf.subarray(4, 8).toString('ascii');
+    return ['ftyp', 'moov', 'mdat', 'wide', 'free'].includes(boxType);
+  }
+  if (mime === 'video/webm') {
+    return buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+  }
+  return false;
+}
+
+// Persistent Media Upload Endpoint (Images up to 10MB, Videos up to 50MB)
+app.post(
+  '/api/upload-media',
+  express.raw({
+    type: [
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+      'video/mp4',
+      'video/webm',
+      'video/quicktime',
+      'video/x-m4v',
+    ],
+    limit: '52mb',
+  }),
+  (req, res) => {
+    try {
+      const rawContentType = String(req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const spec = ALLOWED_MEDIA_TYPES[rawContentType];
+      if (!spec) {
+        res.status(415).json({
+          error:
+            'Unsupported file format. Allowed: JPG, PNG, WebP, GIF images and MP4, WebM, MOV videos.',
+        });
+        return;
+      }
+
+      const buffer = req.body;
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        res.status(400).json({ error: 'Empty upload payload.' });
+        return;
+      }
+
+      if (buffer.length > spec.maxBytes) {
+        const maxMb = Math.round(spec.maxBytes / (1024 * 1024));
+        res.status(413).json({
+          error: `File is too large. Maximum size for ${spec.kind}s is ${maxMb}MB.`,
+        });
+        return;
+      }
+
+      if (!matchesMediaSignature(buffer, rawContentType)) {
+        res.status(400).json({
+          error: 'File content does not match the declared media type.',
+        });
+        return;
+      }
+
+      const prefix = spec.kind === 'video' ? 'vid' : 'img';
+      const safeName = `${prefix}-${Date.now()}-${crypto.randomUUID().slice(0, 12)}${spec.ext}`;
+      const targetPath = path.resolve(UPLOADS_DIR, safeName);
+
+      // Verify path remains strictly inside UPLOADS_DIR
+      if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid upload destination.' });
+        return;
+      }
+
+      fs.writeFileSync(targetPath, buffer);
+      res.status(201).json({
+        url: `/uploads/${safeName}`,
+        kind: spec.kind,
+        mimeType: rawContentType,
+        size: buffer.length,
+      });
+    } catch (err: any) {
+      console.error('Media upload error:', err);
+      res.status(500).json({ error: 'Failed to store uploaded media file.' });
+    }
+  }
+);
 
 // In-memory catalog cache for dynamic OpenGraph and SEO social media crawling
 const productsCatalogMap = new Map<string, any>();
@@ -407,7 +544,7 @@ async function startServer() {
 
     // Fallback for any client SPA routes in development
     app.use('*', async (req, res, next) => {
-      if (req.originalUrl.startsWith('/api')) {
+      if (req.originalUrl.startsWith('/api') || req.originalUrl.startsWith('/uploads')) {
         return next();
       }
       try {

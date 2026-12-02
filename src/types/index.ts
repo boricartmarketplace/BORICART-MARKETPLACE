@@ -191,6 +191,7 @@ export interface Product {
   packageOffers?: ProductPackageOffer[]; // Configurable Buy 1, Buy 2, Buy 3 bundle packages with gifts
   salesPageConfig?: SalesPageConfig; // Full backend customization for every section & label on the sales page
   customSections?: SalesPageCustomSection[]; // Admin-created custom columns & sections for the sales page
+  productPixels?: PagePixelOverride; // Dedicated Meta, Google, TikTok & Pinterest pixels for this specific product page
 
   createdAt: string;
   updatedAt: string;
@@ -344,6 +345,28 @@ export interface SitePagesContent {
   privacyContent?: string;
 }
 
+export type StorePagePixelKey =
+  | 'home'
+  | 'shop'
+  | 'category'
+  | 'cart'
+  | 'checkout'
+  | 'order-confirmation'
+  | 'about'
+  | 'contact'
+  | 'delivery-policy'
+  | 'terms'
+  | 'privacy';
+
+export interface PagePixelOverride {
+  facebookPixelId?: string;
+  googleTagId?: string;
+  tiktokPixelId?: string;
+  pinterestTagId?: string;
+  enabled?: boolean;
+  customEventName?: string; // Optional custom event fired on this page (e.g. "ViewedHomePage")
+}
+
 export interface PixelSettings {
   facebookPixelId?: string;
   facebookPixelEnabled?: boolean;
@@ -354,6 +377,10 @@ export interface PixelSettings {
   pinterestTagId?: string;
   pinterestTagEnabled?: boolean;
   testMode?: boolean;
+  // Dedicated pixel layer that fires on ALL product sales pages
+  allProductPagesPixels?: PagePixelOverride;
+  // Dedicated per-page pixels for monitoring each individual storefront page
+  pagePixels?: Partial<Record<StorePagePixelKey, PagePixelOverride>>;
 }
 
 export interface HeroAdSlide {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Save,
   Plus,
@@ -22,6 +22,7 @@ import {
   Check,
   Clock,
   Tag,
+  Zap,
 } from 'lucide-react';
 import {
   Product,
@@ -30,9 +31,11 @@ import {
   ProductFaq,
   SalesPageConfig,
   SalesPageCustomSection,
+  PagePixelOverride,
 } from '../../types';
-import { formatNaira, uploadProductImage } from '../../firebase/services';
+import { formatNaira, uploadProductImage, uploadProductVideo } from '../../firebase/services';
 import { parseVideoUrl } from '../../utils/videoEmbed';
+import { extractPixelId, sanitizePagePixelOverride } from '../../services/pixelService';
 import { SalesPageEditorPanel } from './SalesPageEditorPanel';
 import { CustomSectionsBuilder } from './CustomSectionsBuilder';
 
@@ -49,7 +52,8 @@ type EditorSectionTab =
   | 'media_video'
   | 'copy_texts'
   | 'custom_columns'
-  | 'reviews_faqs';
+  | 'reviews_faqs'
+  | 'page_pixels';
 
 function createDefaultPackages(unitPrice: number): ProductPackageOffer[] {
   const p = unitPrice > 0 ? unitPrice : 35000;
@@ -121,6 +125,9 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   const [mainImage, setMainImage] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [uploadingSlot, setUploadingSlot] = useState<number | null>(null);
+  const [isUploadingVideo, setIsUploadingVideo] = useState(false);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const lastHydratedProductIdRef = useRef<string | null>(null);
 
   // Core Sales Copy
   const [urgencyNotice, setUrgencyNotice] = useState('');
@@ -140,11 +147,19 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   const [specifications, setSpecifications] = useState('');
   const [usageInstructions, setUsageInstructions] = useState('');
 
-  // Full Sales Page Overrides, Custom Columns, Reviews & FAQs
+  // Full Sales Page Overrides, Custom Columns, Reviews, FAQs & Dedicated Page Pixels
   const [salesPageConfig, setSalesPageConfig] = useState<SalesPageConfig>({});
   const [customSections, setCustomSections] = useState<SalesPageCustomSection[]>([]);
   const [reviewsList, setReviewsList] = useState<ProductReview[]>([]);
   const [faqsList, setFaqsList] = useState<ProductFaq[]>([]);
+  const [productPixels, setProductPixels] = useState<PagePixelOverride>({
+    facebookPixelId: '',
+    googleTagId: '',
+    tiktokPixelId: '',
+    pinterestTagId: '',
+    customEventName: '',
+    enabled: true,
+  });
 
   // Save state
   const [isSaving, setIsSaving] = useState(false);
@@ -161,9 +176,11 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
 
   const activeProduct = products.find((p) => p.id === selectedProductId) || products[0] || null;
 
-  // Hydrate editor whenever selected product changes
+  // Hydrate editor ONLY when switching to a different product so background refreshes never wipe unsaved photo/video edits
   useEffect(() => {
     if (!activeProduct) return;
+    if (lastHydratedProductIdRef.current === activeProduct.id) return;
+    lastHydratedProductIdRef.current = activeProduct.id;
 
     setName(activeProduct.name || '');
     setRegularPrice(activeProduct.regularPrice ?? '');
@@ -227,8 +244,17 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
     setCustomSections(Array.isArray(activeProduct.customSections) ? activeProduct.customSections : []);
     setReviewsList(Array.isArray(activeProduct.reviewsList) ? activeProduct.reviewsList : []);
     setFaqsList(Array.isArray(activeProduct.faqsList) ? activeProduct.faqsList : []);
+    setProductPixels({
+      facebookPixelId: activeProduct.productPixels?.facebookPixelId || '',
+      googleTagId: activeProduct.productPixels?.googleTagId || '',
+      tiktokPixelId: activeProduct.productPixels?.tiktokPixelId || '',
+      pinterestTagId: activeProduct.productPixels?.pinterestTagId || '',
+      customEventName: activeProduct.productPixels?.customEventName || '',
+      enabled: activeProduct.productPixels?.enabled !== false,
+    });
+    setMediaError(null);
     setSaveMessage(null);
-  }, [activeProduct?.id, activeProduct?.updatedAt]);
+  }, [activeProduct?.id]);
 
   if (!activeProduct) {
     return (
@@ -320,16 +346,37 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingSlot(idx);
+    setMediaError(null);
     try {
       const url = await uploadProductImage(file);
       const next = [...photoSlots] as [string, string, string, string];
       next[idx] = url;
       setPhotoSlots(next);
       if (idx === 0 || !mainImage) setMainImage(url);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Upload failed:', err);
+      setMediaError(err?.message || 'Could not upload photo. Please try a JPG/PNG/WebP image under 10MB.');
     } finally {
       setUploadingSlot(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleVideoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingVideo(true);
+    setMediaError(null);
+    try {
+      const uploadedVideoUrl = await uploadProductVideo(file);
+      setVideoUrl(uploadedVideoUrl);
+    } catch (err: any) {
+      console.error('Video upload failed:', err);
+      setMediaError(
+        err?.message || 'Could not upload video. Please upload an MP4/WebM/MOV file under 50MB or paste a YouTube/Facebook/TikTok link.'
+      );
+    } finally {
+      setIsUploadingVideo(false);
       e.target.value = '';
     }
   };
@@ -337,6 +384,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   const handleSlotUrlApply = (idx: number) => {
     const raw = slotUrlInputs[idx]?.trim();
     if (!raw) return;
+    setMediaError(null);
     const next = [...photoSlots] as [string, string, string, string];
     next[idx] = raw;
     setPhotoSlots(next);
@@ -400,8 +448,20 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
 
     setIsSaving(true);
     setSaveMessage(null);
+    setMediaError(null);
     try {
-      const filledImages = photoSlots.filter((u) => u && u.trim());
+      // Automatically merge any pasted photo URLs the user typed without clicking "Set"
+      const mergedSlots = photoSlots.map((slot, idx) => {
+        const pendingUrl = slotUrlInputs[idx]?.trim();
+        return pendingUrl || slot;
+      }) as [string, string, string, string];
+
+      if (slotUrlInputs.some((u) => Boolean(u && u.trim()))) {
+        setPhotoSlots(mergedSlots);
+        setSlotUrlInputs(['', '', '', '']);
+      }
+
+      const filledImages = mergedSlots.filter((u) => u && u.trim());
       const effectiveMain =
         (mainImage && filledImages.includes(mainImage) ? mainImage : filledImages[0]) ||
         activeProduct.mainImage;
@@ -448,6 +508,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
         customSections: customSections.length > 0 ? customSections : undefined,
         reviewsList: reviewsList.filter((r) => r.author.trim() || r.comment.trim()),
         faqsList: faqsList.filter((f) => f.question.trim() || f.answer.trim()),
+        productPixels: sanitizePagePixelOverride(productPixels),
       });
 
       setSaveMessage({
@@ -556,6 +617,11 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
               id: 'reviews_faqs' as EditorSectionTab,
               label: `5. Reviews (${reviewsList.length}) & FAQs (${faqsList.length})`,
               icon: Star,
+            },
+            {
+              id: 'page_pixels' as EditorSectionTab,
+              label: '6. Page Pixels',
+              icon: Zap,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -986,18 +1052,36 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
       )}
 
       {/* ====================================================================
-          SECTION 2: 4 PRODUCT PHOTOS + YOUTUBE / FACEBOOK / TIKTOK VIDEO
+          SECTION 2: 4 PRODUCT PHOTOS + VIDEO UPLOAD / YOUTUBE / FB / TIKTOK
          ==================================================================== */}
       {subTab === 'media_video' && (
         <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-6">
-          <div>
-            <h4 className="text-sm font-black text-gray-900">
-              Product Pictures (4 Dedicated Slots)
-            </h4>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Upload or paste links for up to 4 product images. Click the star icon to choose the Main Hero Photo.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-black text-gray-900">
+                Product Pictures (4 Dedicated Slots)
+              </h4>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Upload photos from your device or paste image links. Click the star icon to choose the Main Hero Photo, then click Save below.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveAll}
+              disabled={isSaving || uploadingSlot !== null || isUploadingVideo}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#F5A623] hover:bg-[#D98200] disabled:bg-gray-300 text-black font-black rounded-xl text-xs shadow-xs transition-colors cursor-pointer shrink-0"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{isSaving ? 'Saving...' : 'Save Photos & Video'}</span>
+            </button>
           </div>
+
+          {mediaError && (
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{mediaError}</span>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {['Picture 1 (Main)', 'Picture 2 (Detail)', 'Picture 3 (In Action)', 'Picture 4 (Box/Extra)'].map(
@@ -1080,6 +1164,13 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                           next[idx] = e.target.value;
                           setSlotUrlInputs(next);
                         }}
+                        onBlur={() => handleSlotUrlApply(idx)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSlotUrlApply(idx);
+                          }
+                        }}
                         className="min-w-0 flex-1 text-[11px] bg-white border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#F5A623]"
                       />
                       <button
@@ -1096,33 +1187,46 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
             )}
           </div>
 
-          {/* Multi-Platform Video */}
+          {/* Multi-Platform Video + Direct Video Upload */}
           <div className="pt-5 border-t border-gray-200 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-sm font-black text-gray-900">
-                  Sales Page Demo Video (YouTube, Facebook or TikTok)
+                  Sales Page Demo Video (Upload File OR Paste YouTube / Facebook / TikTok / Instagram Link)
                 </h4>
                 <p className="text-xs text-gray-500">
-                  Paste any YouTube video/Shorts, Facebook video/Reel/fb.watch, or TikTok video URL.
+                  Upload a video directly from your phone/computer (MP4, WebM, MOV up to 50MB) OR paste any YouTube, Facebook, TikTok, or Instagram link.
                 </p>
               </div>
-              {videoUrl && (
-                <button
-                  type="button"
-                  onClick={() => setVideoUrl('')}
-                  className="text-xs font-bold text-red-600 hover:underline cursor-pointer"
-                >
-                  Remove Video
-                </button>
-              )}
+              <div className="flex items-center gap-2 shrink-0">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-bold transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-[#F5A623]" />
+                  <span>{isUploadingVideo ? 'Uploading Video...' : 'Upload Video File'}</span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                    disabled={isUploadingVideo}
+                    onChange={handleVideoFileUpload}
+                    className="hidden"
+                  />
+                </label>
+                {videoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setVideoUrl('')}
+                    className="text-xs font-bold text-red-600 hover:underline px-2 py-1 cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="relative">
               <LinkIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
               <input
-                type="url"
-                placeholder="https://youtube.com/watch?v=... | https://fb.watch/... | https://www.tiktok.com/@user/video/..."
+                type="text"
+                placeholder="Paste YouTube, Facebook, TikTok, Instagram link — or click 'Upload Video File' above..."
                 value={videoUrl}
                 onChange={(e) => setVideoUrl(e.target.value)}
                 className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-300 rounded-xl pl-10 pr-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
@@ -1135,7 +1239,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 return (
                   <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>Please paste a valid YouTube, Facebook, or TikTok video URL.</span>
+                    <span>Please upload a video file or paste a valid YouTube, Facebook, TikTok, or video URL.</span>
                   </div>
                 );
               }
@@ -1144,7 +1248,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-emerald-700 flex items-center gap-1.5">
                       <Check className="w-4 h-4 stroke-[3]" />
-                      <span>{parsed.platformLabel} video detected</span>
+                      <span>{parsed.platformLabel} ready — click &ldquo;Save Photos &amp; Video&rdquo; to publish</span>
                     </span>
                     <span className="text-gray-500 font-semibold">{parsed.formatLabel}</span>
                   </div>
@@ -1153,7 +1257,17 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                       {parsed.needsFullUrlHint}
                     </p>
                   )}
-                  {parsed.embedUrl && (
+                  {parsed.isDirectVideo ? (
+                    <div className="mx-auto max-w-lg rounded-xl overflow-hidden bg-black border border-gray-200">
+                      <video
+                        src={parsed.directUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full max-h-[340px] object-contain bg-black"
+                      />
+                    </div>
+                  ) : parsed.embedUrl ? (
                     <div
                       className={`mx-auto rounded-xl overflow-hidden bg-black ${
                         parsed.isVertical ? 'max-w-[290px] aspect-[9/16]' : 'max-w-lg aspect-video'
@@ -1166,6 +1280,19 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                         allowFullScreen
                       />
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-gray-900 text-white rounded-xl flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate">{parsed.directUrl}</span>
+                      <a
+                        href={parsed.directUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 bg-[#F5A623] text-black font-bold px-2.5 py-1 rounded-lg shrink-0"
+                      >
+                        <span>Open</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     </div>
                   )}
                 </div>
@@ -1589,6 +1716,138 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          SECTION 6: DEDICATED PRODUCT PAGE PIXELS (META, GOOGLE, TIKTOK, PINTEREST)
+         ==================================================================== */}
+      {subTab === 'page_pixels' && (
+        <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-[#D98200] flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm sm:text-base font-black text-gray-900">
+                  Dedicated Pixels for &quot;{name || activeProduct.name}&quot;
+                </h4>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Paste Pixel IDs or full embed scripts that fire ONLY on this product&apos;s page (<span className="font-mono">/product/{activeProduct.slug}</span>) and its Cash on Delivery orders. Your Global &amp; All-Product-Pages pixels continue firing alongside these.
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={productPixels.enabled !== false}
+                onChange={(e) =>
+                  setProductPixels((prev) => ({ ...prev, enabled: e.target.checked }))
+                }
+                className="w-4 h-4 rounded text-[#F5A623]"
+              />
+              <span>Enable Dedicated Pixels</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Meta (Facebook / Instagram) Pixel ID
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 148920192837465 or paste Meta script"
+                value={productPixels.facebookPixelId || ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const val =
+                    raw.includes('<script') || raw.includes('fbq(')
+                      ? extractPixelId('facebook', raw)
+                      : raw.trim();
+                  setProductPixels((prev) => ({ ...prev, facebookPixelId: val }));
+                }}
+                className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#1877F2]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Google Tag ID (GA4 / Google Ads)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. G-XXXXXXXXXX or AW-XXXXXXXXX"
+                value={productPixels.googleTagId || ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const val =
+                    raw.includes('<script') || raw.includes('gtag(')
+                      ? extractPixelId('google', raw)
+                      : raw.trim();
+                  setProductPixels((prev) => ({ ...prev, googleTagId: val }));
+                }}
+                className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#EA4335]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                TikTok Pixel ID
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. C1234567890ABCDEF or paste TikTok script"
+                value={productPixels.tiktokPixelId || ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const val =
+                    raw.includes('<script') || raw.includes('ttq.load(')
+                      ? extractPixelId('tiktok', raw)
+                      : raw.trim();
+                  setProductPixels((prev) => ({ ...prev, tiktokPixelId: val }));
+                }}
+                className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-black"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Pinterest Tag ID (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 2612345678901"
+                value={productPixels.pinterestTagId || ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  const val =
+                    raw.includes('<script') || raw.includes('pintrk(')
+                      ? extractPixelId('pinterest', raw)
+                      : raw.trim();
+                  setProductPixels((prev) => ({ ...prev, pinterestTagId: val }));
+                }}
+                className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 font-mono focus:bg-white focus:outline-none focus:border-[#E60023]"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-gray-800 mb-1">
+                Custom Event Name on Page View (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. SpinScrubberView (letters, numbers, spaces, _ or - only)"
+                value={productPixels.customEventName || ''}
+                onChange={(e) =>
+                  setProductPixels((prev) => ({ ...prev, customEventName: e.target.value }))
+                }
+                className="w-full text-xs bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+              />
+            </div>
           </div>
         </div>
       )}

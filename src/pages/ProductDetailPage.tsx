@@ -650,8 +650,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       const savedOrder = await createOrder(orderPayload);
 
-      // Trigger Pixel Purchase Event across Facebook, Google, TikTok, and Pinterest
-      trackPurchase(savedOrder);
+      // Trigger Pixel Purchase Event across Global, All-Product-Pages & This Product's Dedicated Pixels
+      trackPurchase(savedOrder, product);
 
       try {
         confetti({
@@ -967,7 +967,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </p>
             </div>
 
-            {parsedVideo.embedUrl ? (
+            {parsedVideo.isDirectVideo ? (
+              <div className="mx-auto w-full rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200">
+                <video
+                  src={parsedVideo.directUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster={product.mainImage || undefined}
+                  className="w-full max-h-[540px] object-contain bg-black"
+                >
+                  Your browser does not support embedded video playback.
+                </video>
+              </div>
+            ) : parsedVideo.embedUrl ? (
               <div
                 className={`mx-auto rounded-2xl overflow-hidden bg-black shadow-lg border border-gray-200 ${
                   parsedVideo.isVertical
@@ -1004,19 +1017,21 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             )}
 
-            {parsedVideo.platform !== 'youtube' && parsedVideo.embedUrl && (
-              <div className="text-center">
-                <a
-                  href={parsedVideo.directUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900"
-                >
-                  <span>Having trouble playing? Watch directly on {parsedVideo.platformLabel}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-            )}
+            {!parsedVideo.isDirectVideo &&
+              parsedVideo.platform !== 'youtube' &&
+              parsedVideo.embedUrl && (
+                <div className="text-center">
+                  <a
+                    href={parsedVideo.directUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900"
+                  >
+                    <span>Having trouble playing? Watch directly on {parsedVideo.platformLabel}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
 
             <div className="text-center pt-1">
               <button

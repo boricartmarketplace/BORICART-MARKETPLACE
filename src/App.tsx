@@ -169,7 +169,7 @@ function MainApp() {
   }, [settings.pixels]);
 
   // Load store data from Firestore
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const [fetchedProducts, fetchedCategories, fetchedSettings, fetchedOrders] = await Promise.all([
         getProducts(!isAdmin),
@@ -191,11 +191,11 @@ function MainApp() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [isAdmin]);
 
   useEffect(() => {
     loadData();
-  }, [isAdmin]);
+  }, [loadData]);
 
   // Listen to live events across store (orders, new products, deleted products, cross-tab admin updates)
   useEffect(() => {
@@ -207,7 +207,7 @@ function MainApp() {
       loadData();
     };
 
-    const handleProductChanged = (event: Event) => {
+    const handleProductSaved = (event: Event) => {
       const customEvent = event as CustomEvent<Product>;
       if (customEvent?.detail?.id) {
         const updatedProd = customEvent.detail;
@@ -221,6 +221,14 @@ function MainApp() {
           return [updatedProd, ...prev];
         });
       }
+    };
+
+    const handleProductDeleted = (event: Event) => {
+      const customEvent = event as CustomEvent<{ id?: string; slug?: string }>;
+      if (customEvent?.detail?.id || customEvent?.detail?.slug) {
+        const { id, slug } = customEvent.detail;
+        setProducts((prev) => prev.filter((p) => p.id !== id && (!slug || p.slug !== slug)));
+      }
       loadData();
     };
 
@@ -231,17 +239,17 @@ function MainApp() {
     };
 
     window.addEventListener('boricart:order_created', handleOrderCreated);
-    window.addEventListener('boricart:product_saved', handleProductChanged);
-    window.addEventListener('boricart:product_deleted', handleProductChanged);
+    window.addEventListener('boricart:product_saved', handleProductSaved);
+    window.addEventListener('boricart:product_deleted', handleProductDeleted);
     window.addEventListener('storage', handleStorageSync);
 
     return () => {
       window.removeEventListener('boricart:order_created', handleOrderCreated);
-      window.removeEventListener('boricart:product_saved', handleProductChanged);
-      window.removeEventListener('boricart:product_deleted', handleProductChanged);
+      window.removeEventListener('boricart:product_saved', handleProductSaved);
+      window.removeEventListener('boricart:product_deleted', handleProductDeleted);
       window.removeEventListener('storage', handleStorageSync);
     };
-  }, []);
+  }, [loadData]);
 
   // Real-time Firestore listener on the active Direct-to-Consumer product page so price/offer edits update live
   useEffect(() => {
@@ -340,6 +348,75 @@ function MainApp() {
       referrer: trafficSource.referrer,
     }).catch(() => {});
   }, [currentRoute, routeParams.slug, routeParams.id, routeParams.categoryId]);
+
+  // Scoped Pixel PageView tracker: fires Global + Page-Specific + All-Product-Pages + Individual Product pixels
+  // on BOTH direct ad landings and in-app navigation (never fires on admin routes).
+  const lastPixelPageKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentRoute === 'admin-dashboard' || currentRoute === 'admin-login') return;
+
+    let normalizedPath = '/';
+    let pageLabel = 'Homepage';
+    let matchedProd: Product | null = null;
+
+    if (currentRoute === 'product') {
+      const target = String(routeParams.slug || routeParams.id || '').trim().toLowerCase();
+      matchedProd =
+        products.find(
+          (p) =>
+            p.slug.toLowerCase() === target ||
+            p.id.toLowerCase() === target ||
+            (p.sku && p.sku.toLowerCase() === target)
+        ) || null;
+      normalizedPath = matchedProd
+        ? `/product/${matchedProd.slug}`
+        : target
+        ? `/product/${target}`
+        : '/product';
+      pageLabel = matchedProd?.name || (target ? `Product: ${target}` : 'Product Page');
+    } else if (currentRoute === 'category') {
+      const catSlug = String(routeParams.slug || routeParams.categoryId || '').trim();
+      const matchedCat = categories.find((c) => c.slug === catSlug || c.id === catSlug);
+      normalizedPath = catSlug ? `/category/${catSlug}` : '/category';
+      pageLabel = matchedCat ? `Category: ${matchedCat.name}` : `Category: ${catSlug || 'All'}`;
+    } else if (currentRoute !== 'home') {
+      normalizedPath = `/${currentRoute}`;
+      pageLabel = currentRoute
+        .split('-')
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+    }
+
+    const dedupKey = `${currentRoute}|${normalizedPath}|${matchedProd?.id || ''}|${
+      settings.pixels?.facebookPixelId || ''
+    }|${settings.pixels?.googleTagId || ''}|${settings.pixels?.tiktokPixelId || ''}|${
+      matchedProd?.productPixels?.facebookPixelId || ''
+    }|${matchedProd?.productPixels?.tiktokPixelId || ''}|${
+      matchedProd?.productPixels?.googleTagId || ''
+    }`;
+
+    if (lastPixelPageKeyRef.current === dedupKey) return;
+    lastPixelPageKeyRef.current = dedupKey;
+
+    if (settings.pixels) {
+      initPixels(settings.pixels);
+    }
+
+    trackPageView(pageLabel, normalizedPath, {
+      pageKey: currentRoute,
+      pageName: pageLabel,
+      path: normalizedPath,
+      product: matchedProd,
+    });
+  }, [
+    currentRoute,
+    routeParams.slug,
+    routeParams.id,
+    routeParams.categoryId,
+    products,
+    categories,
+    settings.pixels,
+  ]);
 
   // Parse initial route and capture UTM ad attribution from URL on boot
   useEffect(() => {
@@ -469,9 +546,6 @@ function MainApp() {
       } catch {
         window.history.pushState(null, '', path);
       }
-
-      // Pixel PageView
-      trackPageView(page.charAt(0).toUpperCase() + page.slice(1), path);
     },
     []
   );

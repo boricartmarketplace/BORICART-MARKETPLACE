@@ -28,6 +28,7 @@
         "isBestSeller": { "type": "boolean" },
         "salesPageConfig": { "type": "object" },
         "customSections": { "type": "array" },
+        "productPixels": { "type": "object" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -86,6 +87,7 @@
         "supportPhone": { "type": "string", "maxLength": 30 },
         "deliveryFee": { "type": "number" },
         "freeDeliveryThreshold": { "type": "number" },
+        "pixels": { "type": "object" },
         "updatedAt": { "type": "string" }
       }
     },

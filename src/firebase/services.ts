@@ -177,6 +177,25 @@ function setLocalCache<T>(key: string, data: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch (e) {
+    // If localStorage is full (e.g. legacy base64 images), prune large base64 data URLs from cache and retry
+    try {
+      if (key === STORAGE_KEY_PRODUCTS && Array.isArray(data)) {
+        const compact = (data as any[]).map((item) => ({
+          ...item,
+          images: Array.isArray(item.images)
+            ? item.images.map((img: string) =>
+                typeof img === 'string' && img.startsWith('data:image/') && img.length > 80000
+                  ? ''
+                  : img
+              ).filter(Boolean)
+            : item.images,
+        }));
+        localStorage.setItem(key, JSON.stringify(compact));
+        return;
+      }
+    } catch {
+      // ignore secondary quota errors
+    }
     console.warn(`Could not cache to ${key}:`, e);
   }
 }
@@ -494,11 +513,80 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     packageOffers: productData.packageOffers,
     salesPageConfig: productData.salesPageConfig,
     customSections: productData.customSections,
+    productPixels: productData.productPixels,
     createdAt: productData.createdAt || now,
     updatedAt: now,
   };
 
-  // 1. Optimistic Local Cache Update (dedupe by both id and slug so old copies never shadow updates)
+  // 1. Ensure payload fits safely inside Firestore's 1MB document limit.
+  // If the product still carries legacy oversized base64 data URLs, migrate them to hosted URLs automatically!
+  const migratedImages: string[] = [];
+  const rawImages = productToSave.images || [];
+  const dataUrlMap = new Map<string, string>();
+
+  const migrateLegacyDataUrl = async (imgUrl: string): Promise<string> => {
+    if (!imgUrl || !imgUrl.startsWith('data:image/') || imgUrl.length < 90000) {
+      return imgUrl;
+    }
+    if (dataUrlMap.has(imgUrl)) return dataUrlMap.get(imgUrl)!;
+    try {
+      const res = await fetch(imgUrl);
+      const blob = await res.blob();
+      const hosted = await uploadBlobToMediaStorage(blob, 'image', 'image/jpeg');
+      dataUrlMap.set(imgUrl, hosted);
+      return hosted;
+    } catch {
+      return imgUrl;
+    }
+  };
+
+  if (productToSave.mainImage?.startsWith('data:image/') && productToSave.mainImage.length >= 90000) {
+    productToSave.mainImage = await migrateLegacyDataUrl(productToSave.mainImage);
+  }
+  for (const img of rawImages) {
+    migratedImages.push(await migrateLegacyDataUrl(img));
+  }
+  productToSave.images = Array.from(new Set([productToSave.mainImage, ...migratedImages].filter(Boolean)));
+
+  if (Array.isArray(productToSave.customSections)) {
+    for (const sec of productToSave.customSections) {
+      if (Array.isArray(sec.columns)) {
+        for (const col of sec.columns) {
+          if (col.imageUrl?.startsWith('data:image/') && col.imageUrl.length >= 90000) {
+            col.imageUrl = await migrateLegacyDataUrl(col.imageUrl);
+          }
+        }
+      }
+    }
+  }
+
+  const cleanPayload = stripUndefined(productToSave);
+
+  // Check serialized size before sending to Firestore (hard limit is 1,048,576 bytes)
+  const payloadBytes = new Blob([JSON.stringify(cleanPayload)]).size;
+  if (payloadBytes > 980_000) {
+    throw new Error(
+      `This product's data (${Math.round(payloadBytes / 1024)}KB) exceeds the cloud database 1MB document limit. Please replace large pasted photos with freshly uploaded photos and try again.`
+    );
+  }
+
+  // 2. Persist to Firestore FIRST so we guarantee cloud persistence before updating UI/cache
+  try {
+    await setDoc(doc(db, PRODUCTS_COLLECTION, id), cleanPayload);
+  } catch (error: any) {
+    console.error('Firestore product save failed:', error);
+    const msg = String(error?.message || '');
+    if (msg.includes('exceeds the maximum allowed size') || msg.includes('1048576')) {
+      throw new Error(
+        'One or more photos are too large to save directly. Please re-upload the photos using the Upload Photo button and save again.'
+      );
+    }
+    throw new Error(
+      `Could not save changes to the cloud database (${error?.code || 'network error'}). Please check your connection and try again.`
+    );
+  }
+
+  // 3. Update Local Cache (dedupe by both id and slug so old copies never shadow updates)
   const cachedProducts = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
   const filteredCache = cachedProducts.filter((p) => p.id !== id && p.slug !== slug);
   const existingIdx = cachedProducts.findIndex((p) => p.id === id || p.slug === slug);
@@ -509,18 +597,10 @@ export async function saveProduct(productData: Partial<Product> & { name: string
   }
   setLocalCache(STORAGE_KEY_PRODUCTS, filteredCache);
 
-  // 2. Persist to Firestore (full overwrite so removed promotionalPrice or updated packageOffers replace old values)
-  try {
-    const cleanPayload = stripUndefined(productToSave);
-    await setDoc(doc(db, PRODUCTS_COLLECTION, id), cleanPayload);
-  } catch (error) {
-    console.warn('Firestore write warning (persisted locally):', error);
-  }
-
-  // 3. Immediately recalculate and sync category product counts
+  // 4. Immediately recalculate and sync category product counts
   await syncCategoryProductCounts();
 
-  // 4. Dispatch event for instant UI sync across all open pages & components
+  // 5. Dispatch event for instant UI sync across all open pages & components
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('boricart:product_saved', { detail: productToSave }));
@@ -930,36 +1010,106 @@ export async function updateStoreSettings(settings: Partial<StoreSettings>): Pro
   return updated;
 }
 
-// =================== IMAGE UPLOADER SERVICE ===================
+// =================== IMAGE & VIDEO UPLOADER SERVICES ===================
 
-export async function uploadProductImage(file: File): Promise<string> {
-  return new Promise((resolve) => {
-    // If not a valid image file, resolve with placeholder immediately
-    if (!file || !file.type.startsWith('image/')) {
-      resolve('https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80');
-      return;
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
+async function uploadBlobToMediaStorage(
+  blob: Blob,
+  kind: 'image' | 'video',
+  mimeType: string
+): Promise<string> {
+  const extMap: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/jpg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'video/x-m4v': 'm4v',
+  };
+  const ext = extMap[mimeType] || (kind === 'video' ? 'mp4' : 'jpg');
+  const fileName = `${kind === 'video' ? 'vid' : 'img'}-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}.${ext}`;
+
+  // 1. Try Firebase Storage first (permanent global CDN URL that survives server restarts)
+  try {
+    const folder = kind === 'video' ? 'products/videos' : 'products/images';
+    const storageRef = ref(storage, `${folder}/${fileName}`);
+    const timeoutMs = kind === 'video' ? 25000 : 8000;
+    await withTimeout(
+      uploadBytes(storageRef, blob, { contentType: mimeType }),
+      timeoutMs,
+      'Firebase Storage upload'
+    );
+    const downloadUrl = await withTimeout(
+      getDownloadURL(storageRef),
+      6000,
+      'Firebase Storage URL'
+    );
+    if (downloadUrl) return downloadUrl;
+  } catch (storageErr) {
+    console.warn(`Firebase Storage ${kind} upload unavailable, falling back to server upload:`, storageErr);
+  }
+
+  // 2. Fallback to our persistent Express server media endpoint (/api/upload-media -> /uploads/...)
+  const serverRes = await fetch('/api/upload-media', {
+    method: 'POST',
+    headers: { 'Content-Type': mimeType },
+    body: blob,
+  });
+
+  if (serverRes.ok) {
+    const data = await serverRes.json();
+    if (data?.url) {
+      return data.url as string;
     }
+  } else {
+    let errText = `Server upload failed (${serverRes.status})`;
+    try {
+      const errJson = await serverRes.json();
+      if (errJson?.error) errText = errJson.error;
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(errText);
+  }
 
+  throw new Error(`Could not upload ${kind}. Please try again.`);
+}
+
+function optimizeImageToCanvas(
+  file: File,
+  maxDim: number,
+  quality: number
+): Promise<{ blob: Blob; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => {
-      resolve('https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80');
-    };
-
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
     reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
+      const rawDataUrl = e.target?.result as string;
       const img = new Image();
-
-      img.onerror = () => {
-        resolve(dataUrl);
-      };
-
+      img.onerror = () => reject(new Error('The selected file is not a valid image.'));
       img.onload = () => {
         try {
-          // Limit to max 720px for rapid rendering and optimal document size (~25-40KB)
-          const maxDim = 720;
           let width = img.width;
           let height = img.height;
-
           if (width > maxDim || height > maxDim) {
             if (width > height) {
               height = Math.round((height * maxDim) / width);
@@ -974,27 +1124,84 @@ export async function uploadProductImage(file: File): Promise<string> {
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext('2d');
-          if (ctx) {
-            // White background for transparent images
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, width, height);
-            ctx.drawImage(img, 0, 0, width, height);
+          if (!ctx) {
+            reject(new Error('Canvas context unavailable'));
+            return;
           }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
 
-          // Generate lightweight WebP/JPEG data URL (resolves in ~30ms with zero network lag)
-          const optimizedDataUrl = canvas.toDataURL('image/jpeg', 0.78);
-          resolve(optimizedDataUrl);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          canvas.toBlob(
+            (blob) => {
+              if (blob) {
+                resolve({ blob, dataUrl });
+              } else {
+                reject(new Error('Failed to compress image blob.'));
+              }
+            },
+            'image/jpeg',
+            quality
+          );
         } catch (err) {
-          console.warn('Canvas optimization fallback to original dataUrl:', err);
-          resolve(dataUrl);
+          reject(err);
         }
       };
-
-      img.src = dataUrl;
+      img.src = rawDataUrl;
     };
-
     reader.readAsDataURL(file);
   });
+}
+
+export async function uploadProductImage(file: File): Promise<string> {
+  if (!file || !file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (JPG, PNG, WebP, or GIF).');
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('Image is too large. Please select an image under 10MB.');
+  }
+
+  // Compress nicely to max 960px JPEG (sharp quality, tiny footprint ~45-95KB)
+  const { blob } = await optimizeImageToCanvas(file, 960, 0.82);
+
+  try {
+    // Returns short permanent URL (Firebase Storage HTTPS URL or /uploads/img-...jpg)
+    return await uploadBlobToMediaStorage(blob, 'image', 'image/jpeg');
+  } catch (uploadErr) {
+    console.warn('Cloud & server image upload failed, using ultra-compact fallback:', uploadErr);
+    // Last-resort compact fallback (max 420px, quality 0.58, ~20-45KB) so Firestore 1MB limit is never exceeded
+    const compact = await optimizeImageToCanvas(file, 420, 0.58);
+    return compact.dataUrl;
+  }
+}
+
+export async function uploadProductVideo(file: File): Promise<string> {
+  if (!file) {
+    throw new Error('Please choose a video file to upload.');
+  }
+
+  const lowerName = file.name.toLowerCase();
+  let mimeType = (file.type || '').toLowerCase();
+
+  if (!mimeType || mimeType === 'application/octet-stream') {
+    if (lowerName.endsWith('.mp4')) mimeType = 'video/mp4';
+    else if (lowerName.endsWith('.webm')) mimeType = 'video/webm';
+    else if (lowerName.endsWith('.mov')) mimeType = 'video/quicktime';
+    else if (lowerName.endsWith('.m4v')) mimeType = 'video/x-m4v';
+  }
+
+  const supportedVideoTypes = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'];
+  if (!supportedVideoTypes.includes(mimeType)) {
+    throw new Error('Unsupported video format. Please upload an MP4, WebM, or MOV video file.');
+  }
+
+  const maxBytes = 50 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('Video file is too large (max 50MB). Compress it or paste a YouTube/Facebook/TikTok link instead.');
+  }
+
+  return uploadBlobToMediaStorage(file, 'video', mimeType);
 }
 
 // =================== SEED DATABASE ===================

@@ -1,15 +1,29 @@
 /**
- * Multi-platform video embed parser for Sales Landing Pages.
- * Strictly supports trusted hosts from YouTube, Facebook, and TikTok only.
+ * Multi-platform video parser & embed resolver for Sales Landing Pages.
+ * Supports directly uploaded/hosted videos (MP4, WebM, MOV), YouTube, Facebook, TikTok, Instagram,
+ * and safe external HTTPS video links while strictly blocking unsafe URL schemes.
  */
 
-export type VideoPlatform = 'youtube' | 'facebook' | 'tiktok';
+export type VideoPlatform =
+  | 'direct'
+  | 'youtube'
+  | 'facebook'
+  | 'tiktok'
+  | 'instagram'
+  | 'external';
 
 export interface ParsedVideoEmbed {
   platform: VideoPlatform;
-  platformLabel: 'YouTube' | 'Facebook' | 'TikTok';
+  platformLabel:
+    | 'Uploaded Video'
+    | 'YouTube'
+    | 'Facebook'
+    | 'TikTok'
+    | 'Instagram'
+    | 'Video Link';
   embedUrl: string | null;
   directUrl: string;
+  isDirectVideo?: boolean;
   isVertical: boolean;
   formatLabel: string;
   videoId?: string;
@@ -18,11 +32,26 @@ export interface ParsedVideoEmbed {
 
 const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
 const TIKTOK_ID_REGEX = /^\d{15,25}$/;
+const DIRECT_VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|ogv)(?:[?#]|$)/i;
+
+function isSafeRelativeUploadPath(rawUrl: string): boolean {
+  return (
+    rawUrl.startsWith('/uploads/') &&
+    !rawUrl.includes('..') &&
+    !rawUrl.includes('\\') &&
+    /^\/uploads\/[a-zA-Z0-9._-]+$/.test(rawUrl.split('?')[0])
+  );
+}
 
 function normalizeUrlInput(rawUrl?: string | null): URL | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
+
+  // Explicitly block dangerous schemes
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) {
+    return null;
+  }
 
   const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
@@ -62,12 +91,55 @@ export function extractYouTubeVideoId(rawUrl?: string | null): string | null {
     }
 
     if (
-      (pathParts[0] === 'embed' || pathParts[0] === 'shorts' || pathParts[0] === 'live') &&
+      (pathParts[0] === 'embed' ||
+        pathParts[0] === 'shorts' ||
+        pathParts[0] === 'live' ||
+        pathParts[0] === 'v') &&
       pathParts[1] &&
       YOUTUBE_ID_REGEX.test(pathParts[1])
     ) {
       return pathParts[1];
     }
+  }
+
+  return null;
+}
+
+function parseDirectVideo(rawUrl: string): ParsedVideoEmbed | null {
+  const trimmed = rawUrl.trim();
+  if (isSafeRelativeUploadPath(trimmed)) {
+    return {
+      platform: 'direct',
+      platformLabel: 'Uploaded Video',
+      embedUrl: null,
+      directUrl: trimmed,
+      isDirectVideo: true,
+      isVertical: false,
+      formatLabel: 'Uploaded Video (MP4 / WebM)',
+    };
+  }
+
+  const parsed = normalizeUrlInput(trimmed);
+  if (!parsed) return null;
+
+  const isFirebaseVideo =
+    parsed.hostname.includes('firebasestorage.googleapis.com') &&
+    (DIRECT_VIDEO_EXT_REGEX.test(decodeURIComponent(parsed.pathname)) ||
+      decodeURIComponent(parsed.pathname).includes('/videos/'));
+
+  const hasVideoExt = DIRECT_VIDEO_EXT_REGEX.test(parsed.pathname);
+
+  if (isFirebaseVideo || hasVideoExt) {
+    const canonicalUrl = parsed.href.replace(/^http:\/\//i, 'https://');
+    return {
+      platform: 'direct',
+      platformLabel: 'Uploaded Video',
+      embedUrl: null,
+      directUrl: canonicalUrl,
+      isDirectVideo: true,
+      isVertical: false,
+      formatLabel: 'Direct Video Player',
+    };
   }
 
   return null;
@@ -81,24 +153,16 @@ function parseFacebookVideo(parsed: URL): ParsedVideoEmbed | null {
     host === 'm.facebook.com' ||
     host === 'web.facebook.com' ||
     host === 'fb.watch' ||
-    host === 'www.fb.watch';
+    host === 'www.fb.watch' ||
+    host === 'fb.com' ||
+    host === 'www.fb.com';
 
   if (!isFacebookHost) return null;
 
   const path = parsed.pathname;
-  const hasVideoSignal =
-    host.includes('fb.watch') ||
-    /\/videos?\//i.test(path) ||
-    /\/reel\//i.test(path) ||
-    /\/watch\/?/i.test(path) ||
-    /\/share\/[vr]\//i.test(path) ||
-    Boolean(parsed.searchParams.get('v'));
-
-  if (!hasVideoSignal) return null;
-
-  // Normalize to https canonical URL for Facebook video plugin
   const canonicalUrl = parsed.href.replace(/^http:\/\//i, 'https://');
   const isReel = /\/reel\/|\/share\/r\//i.test(path);
+  const isShortShare = /\/share\/[vrp]?\//i.test(path) || host.includes('fb.watch');
 
   const embedUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
     canonicalUrl
@@ -110,7 +174,11 @@ function parseFacebookVideo(parsed: URL): ParsedVideoEmbed | null {
     embedUrl,
     directUrl: canonicalUrl,
     isVertical: isReel,
-    formatLabel: isReel ? 'Facebook Reel (9:16)' : 'Facebook Video (16:9)',
+    formatLabel: isReel
+      ? 'Facebook Reel (9:16)'
+      : isShortShare
+      ? 'Facebook Shared Video'
+      : 'Facebook Video (16:9)',
   };
 }
 
@@ -128,10 +196,9 @@ function parseTikTokVideo(parsed: URL): ParsedVideoEmbed | null {
   const canonicalUrl = parsed.href.replace(/^http:\/\//i, 'https://');
   const pathParts = parsed.pathname.split('/').filter(Boolean);
 
-  // Match /@user/video/7345678901234567890 or /v/7345678901234567890.html or /embed/v2/7345678901234567890
   let videoId: string | undefined;
 
-  const videoIdx = pathParts.findIndex((p) => p === 'video' || p === 'v');
+  const videoIdx = pathParts.findIndex((p) => p === 'video' || p === 'v' || p === 'photo');
   if (videoIdx >= 0 && pathParts[videoIdx + 1]) {
     const candidate = pathParts[videoIdx + 1].replace(/\.html$/i, '');
     if (TIKTOK_ID_REGEX.test(candidate)) {
@@ -147,8 +214,9 @@ function parseTikTokVideo(parsed: URL): ParsedVideoEmbed | null {
   }
 
   if (!videoId) {
-    // Fallback: look for a 15-25 digit segment in path
-    const digitSegment = pathParts.find((part) => TIKTOK_ID_REGEX.test(part.replace(/\.html$/i, '')));
+    const digitSegment = pathParts.find((part) =>
+      TIKTOK_ID_REGEX.test(part.replace(/\.html$/i, ''))
+    );
     if (digitSegment) {
       videoId = digitSegment.replace(/\.html$/i, '');
     }
@@ -166,7 +234,6 @@ function parseTikTokVideo(parsed: URL): ParsedVideoEmbed | null {
     };
   }
 
-  // Shortened mobile TikTok link (vm.tiktok.com / vt.tiktok.com / tiktok.com/t/...)
   return {
     platform: 'tiktok',
     platformLabel: 'TikTok',
@@ -175,21 +242,56 @@ function parseTikTokVideo(parsed: URL): ParsedVideoEmbed | null {
     isVertical: true,
     formatLabel: 'TikTok Short Link',
     needsFullUrlHint:
-      'Short TikTok link detected. It will show a Watch on TikTok card — for direct inline playback on the page, open the link in your browser and paste the full tiktok.com/@username/video/... URL.',
+      'Short TikTok link saved. It will display a Watch on TikTok button — for direct inline playback on the page, paste the full tiktok.com/@username/video/... link.',
+  };
+}
+
+function parseInstagramVideo(parsed: URL): ParsedVideoEmbed | null {
+  const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  if (host !== 'instagram.com' && host !== 'instagr.am') return null;
+
+  const canonicalUrl = parsed.href.replace(/^http:\/\//i, 'https://');
+  const match = parsed.pathname.match(/^\/(reel|reels|p|tv)\/([A-Za-z0-9_-]+)/i);
+  if (match && match[2]) {
+    const kind = match[1].toLowerCase() === 'reels' ? 'reel' : match[1].toLowerCase();
+    const shortcode = match[2];
+    return {
+      platform: 'instagram',
+      platformLabel: 'Instagram',
+      embedUrl: `https://www.instagram.com/${kind}/${shortcode}/embed/`,
+      directUrl: canonicalUrl,
+      isVertical: kind === 'reel',
+      formatLabel: kind === 'reel' ? 'Instagram Reel (9:16)' : 'Instagram Video',
+      videoId: shortcode,
+    };
+  }
+
+  return {
+    platform: 'instagram',
+    platformLabel: 'Instagram',
+    embedUrl: null,
+    directUrl: canonicalUrl,
+    isVertical: true,
+    formatLabel: 'Instagram Link',
   };
 }
 
 /**
- * Parses a YouTube, Facebook, or TikTok video URL into a safe embed descriptor.
- * Returns null if the URL is empty or not from YouTube, Facebook, or TikTok.
+ * Parses an uploaded video path, YouTube, Facebook, TikTok, Instagram, or external HTTPS video link.
+ * Returns null only if empty or an invalid/unsafe URL.
  */
 export function parseVideoUrl(rawUrl?: string | null): ParsedVideoEmbed | null {
   if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
 
-  // 1. Check YouTube first (also handles bare 11-char IDs)
-  const ytId = extractYouTubeVideoId(rawUrl);
+  // 1. Direct uploaded or hosted video file (MP4, WebM, MOV, /uploads/..., Firebase Storage)
+  const direct = parseDirectVideo(trimmed);
+  if (direct) return direct;
+
+  // 2. YouTube (including bare 11-char IDs and Shorts)
+  const ytId = extractYouTubeVideoId(trimmed);
   if (ytId) {
-    const isShort = /youtube\.com\/shorts\//i.test(rawUrl);
+    const isShort = /youtube\.com\/shorts\//i.test(trimmed);
     return {
       platform: 'youtube',
       platformLabel: 'YouTube',
@@ -201,16 +303,33 @@ export function parseVideoUrl(rawUrl?: string | null): ParsedVideoEmbed | null {
     };
   }
 
-  const parsed = normalizeUrlInput(rawUrl);
+  const parsed = normalizeUrlInput(trimmed);
   if (!parsed) return null;
 
-  // 2. Check Facebook
+  // 3. Facebook (videos, reels, fb.watch, share links)
   const fb = parseFacebookVideo(parsed);
   if (fb) return fb;
 
-  // 3. Check TikTok
+  // 4. TikTok (full and short links)
   const tt = parseTikTokVideo(parsed);
   if (tt) return tt;
+
+  // 5. Instagram Reels / Posts
+  const ig = parseInstagramVideo(parsed);
+  if (ig) return ig;
+
+  // 6. Any other valid HTTPS/HTTP video link (e.g. Vimeo, Google Drive, Streamable)
+  if (parsed.hostname.includes('.')) {
+    const canonicalUrl = parsed.href.replace(/^http:\/\//i, 'https://');
+    return {
+      platform: 'external',
+      platformLabel: 'Video Link',
+      embedUrl: null,
+      directUrl: canonicalUrl,
+      isVertical: false,
+      formatLabel: 'External Video Link',
+    };
+  }
 
   return null;
 }

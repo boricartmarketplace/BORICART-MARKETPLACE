@@ -3,7 +3,7 @@
  * Supports: Meta (Facebook) Pixel, Google Tag (GA4/Ads), TikTok Pixel, and Pinterest Tag
  */
 
-import { PixelSettings, Product, Order } from '../types';
+import { PixelSettings, PagePixelOverride, StorePagePixelKey, Product, Order } from '../types';
 
 declare global {
   interface Window {
@@ -16,12 +16,59 @@ declare global {
   }
 }
 
+export type PixelScope = 'global' | 'all_products' | 'page' | 'product';
+
 export interface FiredPixelEvent {
   id: string;
   timestamp: string;
   platform: 'facebook' | 'google' | 'tiktok' | 'pinterest';
   eventName: string;
+  pixelId?: string;
+  scope?: PixelScope;
+  pageName?: string;
+  pagePath?: string;
   data?: Record<string, any>;
+}
+
+export interface StorePagePixelDefinition {
+  key: StorePagePixelKey;
+  label: string;
+  path: string;
+  description: string;
+}
+
+export const STORE_PAGE_PIXEL_DEFINITIONS: StorePagePixelDefinition[] = [
+  { key: 'home', label: 'Homepage', path: '/', description: 'Main storefront landing page & hero banners' },
+  { key: 'shop', label: 'Shop All Products', path: '/shop', description: 'Full catalog browsing & search page' },
+  { key: 'category', label: 'Category Pages', path: '/category/*', description: 'All category collection pages' },
+  { key: 'cart', label: 'Shopping Cart', path: '/cart', description: 'Cart review page before checkout' },
+  { key: 'checkout', label: 'Checkout Page', path: '/checkout', description: 'Storefront Cash on Delivery checkout form' },
+  { key: 'order-confirmation', label: 'Order Thank You Page', path: '/order-confirmation', description: 'Post-purchase order confirmation page' },
+  { key: 'about', label: 'About Boricart', path: '/about', description: 'Brand story & trust page' },
+  { key: 'contact', label: 'Contact & Support', path: '/contact', description: 'Customer support & WhatsApp inquiry page' },
+  { key: 'delivery-policy', label: 'Delivery & Returns Policy', path: '/delivery-policy', description: 'Nationwide delivery rates & inspection policy' },
+  { key: 'terms', label: 'Terms & Conditions', path: '/terms', description: 'Store terms of service' },
+  { key: 'privacy', label: 'Privacy Policy', path: '/privacy', description: 'Customer data & privacy policy' },
+];
+
+export interface PixelPageContext {
+  pageKey?: string;
+  pageName?: string;
+  path?: string;
+  product?: Product | null;
+}
+
+export interface ScopedPixelTarget {
+  id: string;
+  scope: PixelScope;
+}
+
+export interface ResolvedPagePixels {
+  facebook: ScopedPixelTarget[];
+  google: ScopedPixelTarget[];
+  tiktok: ScopedPixelTarget[];
+  pinterest: ScopedPixelTarget[];
+  customEvents: Array<{ name: string; scope: PixelScope }>;
 }
 
 export interface AdAttribution {
@@ -282,16 +329,25 @@ export function getRecentPixelEvents(): FiredPixelEvent[] {
   return [...firedEventsLog].reverse().slice(0, 30);
 }
 
-function recordEvent(platform: FiredPixelEvent['platform'], eventName: string, data?: Record<string, any>) {
+function recordEvent(
+  platform: FiredPixelEvent['platform'],
+  eventName: string,
+  data?: Record<string, any>,
+  meta?: { pixelId?: string; scope?: PixelScope; pageName?: string; pagePath?: string }
+) {
   const event: FiredPixelEvent = {
-    id: `${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     timestamp: new Date().toLocaleTimeString('en-GB'),
     platform,
     eventName,
+    pixelId: meta?.pixelId,
+    scope: meta?.scope,
+    pageName: meta?.pageName || currentPageContext.pageName,
+    pagePath: meta?.pagePath || currentPageContext.path,
     data,
   };
   firedEventsLog.push(event);
-  if (firedEventsLog.length > 50) firedEventsLog.shift();
+  if (firedEventsLog.length > 80) firedEventsLog.shift();
   eventListeners.forEach((fn) => {
     try {
       fn(event);
@@ -301,8 +357,27 @@ function recordEvent(platform: FiredPixelEvent['platform'], eventName: string, d
   });
 
   if (activeConfig.testMode) {
-    console.log(`%c[Boricart Pixel: ${platform.toUpperCase()}] %c${eventName}`, 'color: #F5A623; font-weight: bold;', 'color: #333;', data || '');
+    console.log(
+      `%c[Boricart Pixel: ${platform.toUpperCase()}${meta?.pixelId ? ` #${meta.pixelId}` : ''}] %c${eventName}`,
+      'color: #F5A623; font-weight: bold;',
+      'color: #333;',
+      data || ''
+    );
   }
+}
+
+let currentPageContext: PixelPageContext = {
+  pageKey: 'home',
+  pageName: 'Homepage',
+  path: '/',
+  product: null,
+};
+
+export function setCurrentPixelContext(context: PixelPageContext) {
+  currentPageContext = {
+    ...currentPageContext,
+    ...context,
+  };
 }
 
 let isInitialized = false;
@@ -508,7 +583,410 @@ export function resolveTrafficSourceInfo(): {
 }
 
 /**
- * Initializes and injects all active pixels into document head
+ * Sanitizes a PagePixelOverride object (extracting IDs from pasted scripts and trimming custom event names).
+ */
+export function sanitizePagePixelOverride(raw?: PagePixelOverride | null): PagePixelOverride | undefined {
+  if (!raw) return undefined;
+  const facebookPixelId = extractPixelId('facebook', raw.facebookPixelId || '');
+  const googleTagId = extractPixelId('google', raw.googleTagId || '');
+  const tiktokPixelId = extractPixelId('tiktok', raw.tiktokPixelId || '');
+  const pinterestTagId = extractPixelId('pinterest', raw.pinterestTagId || '');
+  const customEventName = (raw.customEventName || '')
+    .replace(/[^A-Za-z0-9 _-]/g, '')
+    .trim()
+    .slice(0, 64);
+  const enabled = raw.enabled !== false;
+
+  if (!facebookPixelId && !googleTagId && !tiktokPixelId && !pinterestTagId && !customEventName) {
+    return undefined;
+  }
+
+  return {
+    facebookPixelId: facebookPixelId || undefined,
+    googleTagId: googleTagId || undefined,
+    tiktokPixelId: tiktokPixelId || undefined,
+    pinterestTagId: pinterestTagId || undefined,
+    customEventName: customEventName || undefined,
+    enabled,
+  };
+}
+
+/**
+ * Low-level pixel SDK injectors (idempotent per pixel ID).
+ */
+function ensureMetaPixelLoaded(fbId: string, scope: PixelScope = 'global') {
+  if (!fbId || typeof window === 'undefined') return;
+  try {
+    if (!window.fbq) {
+      (function (f: any, b: any, e: any, v: any, n?: any, t?: any, s?: any) {
+        if (f.fbq) return;
+        n = f.fbq = function () {
+          n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+        };
+        if (!f._fbq) f._fbq = n;
+        n.push = n;
+        n.loaded = true;
+        n.version = '2.0';
+        n.queue = [];
+        t = b.createElement(e);
+        t.async = true;
+        t.src = v;
+        s = b.getElementsByTagName(e)[0];
+        if (s && s.parentNode) {
+          s.parentNode.insertBefore(t, s);
+        } else {
+          b.head.appendChild(t);
+        }
+      })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    }
+
+    if (!initializedMetaIds.has(fbId)) {
+      window.fbq('init', fbId);
+      initializedMetaIds.add(fbId);
+      recordEvent('facebook', 'init', { pixelId: fbId }, { pixelId: fbId, scope });
+    }
+  } catch (err) {
+    console.warn('Meta Pixel initialization warning:', err);
+  }
+}
+
+function ensureGoogleTagLoaded(gTagId: string, scope: PixelScope = 'global') {
+  if (!gTagId || typeof window === 'undefined') return;
+  try {
+    if (!window.gtag) {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () {
+        window.dataLayer?.push(arguments);
+      };
+      window.gtag('js', new Date());
+    }
+
+    if (!initializedGoogleIds.has(gTagId)) {
+      window.gtag('config', gTagId, {
+        send_page_view: false, // We trigger SPA page_views explicitly per page
+      });
+
+      const existingScript = document.querySelector(
+        `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}"]`
+      );
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}`;
+        document.head.appendChild(script);
+      }
+
+      initializedGoogleIds.add(gTagId);
+      recordEvent('google', 'init', { tagId: gTagId }, { pixelId: gTagId, scope });
+    }
+  } catch (err) {
+    console.warn('Google Tag initialization warning:', err);
+  }
+}
+
+function ensureTikTokPixelLoaded(ttId: string, scope: PixelScope = 'global') {
+  if (!ttId || typeof window === 'undefined') return;
+  try {
+    if (!window.ttq) {
+      (function (w: any, d: any, t: any) {
+        w.TiktokAnalyticsObject = t;
+        const ttq = (w[t] = w[t] || []);
+        ttq.methods = [
+          'page',
+          'track',
+          'identify',
+          'instances',
+          'debug',
+          'on',
+          'off',
+          'once',
+          'ready',
+          'alias',
+          'group',
+          'enableCookie',
+          'disableCookie',
+        ];
+        ttq.setAndDefer = function (t: any, e: any) {
+          t[e] = function () {
+            t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+          };
+        };
+        for (let i = 0; i < ttq.methods.length; i++) {
+          ttq.setAndDefer(ttq, ttq.methods[i]);
+        }
+        ttq.load = function (e: any, n?: any) {
+          const r = 'https://analytics.tiktok.com/i18n/pixel/events.js';
+          ttq._i = ttq._i || {};
+          ttq._i[e] = [];
+          ttq._i[e]._u = r;
+          ttq._t = ttq._t || {};
+          ttq._t[e] = +new Date();
+          ttq._o = ttq._o || {};
+          ttq._o[e] = n || {};
+          const s = d.createElement('script');
+          s.type = 'text/javascript';
+          s.async = true;
+          s.src = r + '?sdkid=' + encodeURIComponent(e) + '&lib=' + t;
+          const a = d.getElementsByTagName('script')[0];
+          if (a && a.parentNode) {
+            a.parentNode.insertBefore(s, a);
+          } else {
+            d.head.appendChild(s);
+          }
+        };
+      })(window, document, 'ttq');
+    }
+
+    if (!initializedTikTokIds.has(ttId) && window.ttq && typeof window.ttq.load === 'function') {
+      window.ttq.load(ttId);
+      initializedTikTokIds.add(ttId);
+      recordEvent('tiktok', 'init', { pixelId: ttId }, { pixelId: ttId, scope });
+    }
+  } catch (err) {
+    console.warn('TikTok Pixel initialization warning:', err);
+  }
+}
+
+function ensurePinterestTagLoaded(pinId: string, scope: PixelScope = 'global') {
+  if (!pinId || typeof window === 'undefined') return;
+  try {
+    if (!window.pintrk) {
+      (function (e: any) {
+        if (!window.pintrk) {
+          window.pintrk = function () {
+            window.pintrk.queue.push(Array.prototype.slice.call(arguments));
+          };
+          const n: any = window.pintrk;
+          n.queue = [];
+          n.version = '3.0';
+          const t = document.createElement('script');
+          t.async = true;
+          t.src = e;
+          const r = document.getElementsByTagName('script')[0];
+          if (r && r.parentNode) {
+            r.parentNode.insertBefore(t, r);
+          } else {
+            document.head.appendChild(t);
+          }
+        }
+      })('https://s.pinimg.com/ct/core.js');
+    }
+
+    if (!initializedPinterestIds.has(pinId) && window.pintrk) {
+      window.pintrk('load', pinId);
+      initializedPinterestIds.add(pinId);
+      recordEvent('pinterest', 'init', { tagId: pinId }, { pixelId: pinId, scope });
+    }
+  } catch (err) {
+    console.warn('Pinterest Tag initialization warning:', err);
+  }
+}
+
+/**
+ * Resolves the exact deduplicated set of pixels that should fire for the given page & optional product:
+ * 1. Global (All Pages) pixels
+ * 2. Specific Store Page pixels (e.g. Homepage, Shop, Cart, Checkout, Order Confirmation, etc.)
+ * 3. All Product Pages pixels (when viewing any product sales page)
+ * 4. Individual Product Page pixels (when viewing a specific product)
+ */
+export function resolveActivePixelsForContext(
+  context?: PixelPageContext,
+  overrideConfig?: PixelSettings
+): ResolvedPagePixels {
+  const cfg = overrideConfig || activeConfig;
+  const ctx = context || currentPageContext;
+
+  const facebookMap = new Map<string, PixelScope>();
+  const googleMap = new Map<string, PixelScope>();
+  const tiktokMap = new Map<string, PixelScope>();
+  const pinterestMap = new Map<string, PixelScope>();
+  const customEvents: Array<{ name: string; scope: PixelScope }> = [];
+
+  const addLayer = (layer: PagePixelOverride | undefined, scope: PixelScope) => {
+    if (!layer || layer.enabled === false) return;
+    const fb = extractPixelId('facebook', layer.facebookPixelId || '');
+    const g = extractPixelId('google', layer.googleTagId || '');
+    const tt = extractPixelId('tiktok', layer.tiktokPixelId || '');
+    const pin = extractPixelId('pinterest', layer.pinterestTagId || '');
+    if (fb && !facebookMap.has(fb)) facebookMap.set(fb, scope);
+    if (g && !googleMap.has(g)) googleMap.set(g, scope);
+    if (tt && !tiktokMap.has(tt)) tiktokMap.set(tt, scope);
+    if (pin && !pinterestMap.has(pin)) pinterestMap.set(pin, scope);
+    if (layer.customEventName?.trim()) {
+      customEvents.push({ name: layer.customEventName.trim(), scope });
+    }
+  };
+
+  // Layer 1: Global (All Pages)
+  if (cfg.facebookPixelEnabled !== false) {
+    const fbGlobal = extractPixelId('facebook', cfg.facebookPixelId || '');
+    if (fbGlobal) facebookMap.set(fbGlobal, 'global');
+  }
+  if (cfg.googleTagEnabled !== false) {
+    const gGlobal = extractPixelId('google', cfg.googleTagId || '');
+    if (gGlobal) googleMap.set(gGlobal, 'global');
+  }
+  if (cfg.tiktokPixelEnabled !== false) {
+    const ttGlobal = extractPixelId('tiktok', cfg.tiktokPixelId || '');
+    if (ttGlobal) tiktokMap.set(ttGlobal, 'global');
+  }
+  if (cfg.pinterestTagEnabled !== false) {
+    const pinGlobal = extractPixelId('pinterest', cfg.pinterestTagId || '');
+    if (pinGlobal) pinterestMap.set(pinGlobal, 'global');
+  }
+
+  // Layer 2: Specific Store Page override
+  const pageKey = ctx.pageKey as StorePagePixelKey | undefined;
+  if (pageKey && cfg.pagePixels && cfg.pagePixels[pageKey]) {
+    addLayer(cfg.pagePixels[pageKey], 'page');
+  }
+
+  // Layer 3: All Product Pages master pixel (fires on every /product/:slug page)
+  if (ctx.pageKey === 'product' || Boolean(ctx.product)) {
+    addLayer(cfg.allProductPagesPixels, 'all_products');
+  }
+
+  // Layer 4: Individual Product Page pixel (fires ONLY on this product's sales page / checkout)
+  if (ctx.product?.productPixels) {
+    addLayer(ctx.product.productPixels, 'product');
+  }
+
+  return {
+    facebook: Array.from(facebookMap.entries()).map(([id, scope]) => ({ id, scope })),
+    google: Array.from(googleMap.entries()).map(([id, scope]) => ({ id, scope })),
+    tiktok: Array.from(tiktokMap.entries()).map(([id, scope]) => ({ id, scope })),
+    pinterest: Array.from(pinterestMap.entries()).map(([id, scope]) => ({ id, scope })),
+    customEvents,
+  };
+}
+
+function ensureResolvedPixelsInitialized(resolved: ResolvedPagePixels) {
+  resolved.facebook.forEach((p) => ensureMetaPixelLoaded(p.id, p.scope));
+  resolved.google.forEach((p) => ensureGoogleTagLoaded(p.id, p.scope));
+  resolved.tiktok.forEach((p) => ensureTikTokPixelLoaded(p.id, p.scope));
+  resolved.pinterest.forEach((p) => ensurePinterestTagLoaded(p.id, p.scope));
+}
+
+function fireScopedMetaEvent(
+  targets: ScopedPixelTarget[],
+  eventName: string,
+  payload?: Record<string, any>,
+  isCustom = false,
+  meta?: { pageName?: string; pagePath?: string }
+) {
+  targets.forEach(({ id, scope }) => {
+    if (typeof window !== 'undefined' && window.fbq) {
+      try {
+        const cmd = isCustom ? 'trackSingleCustom' : 'trackSingle';
+        if (payload && Object.keys(payload).length > 0) {
+          window.fbq(cmd, id, eventName, payload);
+        } else {
+          window.fbq(cmd, id, eventName);
+        }
+      } catch (err) {
+        console.warn('Meta trackSingle warning:', err);
+      }
+    }
+    recordEvent('facebook', eventName, payload, {
+      pixelId: id,
+      scope,
+      pageName: meta?.pageName,
+      pagePath: meta?.pagePath,
+    });
+  });
+}
+
+function fireScopedGoogleEvent(
+  targets: ScopedPixelTarget[],
+  eventName: string,
+  payload?: Record<string, any>,
+  meta?: { pageName?: string; pagePath?: string }
+) {
+  targets.forEach(({ id, scope }) => {
+    if (typeof window !== 'undefined' && window.gtag) {
+      try {
+        window.gtag('event', eventName, {
+          ...(payload || {}),
+          send_to: id,
+        });
+      } catch (err) {
+        console.warn('Google gtag event warning:', err);
+      }
+    }
+    recordEvent('google', eventName, payload, {
+      pixelId: id,
+      scope,
+      pageName: meta?.pageName,
+      pagePath: meta?.pagePath,
+    });
+  });
+}
+
+function fireScopedTikTokEvent(
+  targets: ScopedPixelTarget[],
+  eventName: string | 'page',
+  payload?: Record<string, any>,
+  meta?: { pageName?: string; pagePath?: string }
+) {
+  targets.forEach(({ id, scope }) => {
+    if (typeof window !== 'undefined' && window.ttq) {
+      try {
+        const instance =
+          typeof window.ttq.instance === 'function' ? window.ttq.instance(id) : window.ttq;
+        if (eventName === 'page') {
+          if (instance && typeof instance.page === 'function') {
+            instance.page();
+          } else if (typeof window.ttq.page === 'function') {
+            window.ttq.page();
+          }
+        } else if (instance && typeof instance.track === 'function') {
+          payload ? instance.track(eventName, payload) : instance.track(eventName);
+        } else if (typeof window.ttq.track === 'function') {
+          payload ? window.ttq.track(eventName, payload) : window.ttq.track(eventName);
+        }
+      } catch (err) {
+        console.warn('TikTok pixel track warning:', err);
+      }
+    }
+    recordEvent('tiktok', eventName, payload, {
+      pixelId: id,
+      scope,
+      pageName: meta?.pageName,
+      pagePath: meta?.pagePath,
+    });
+  });
+}
+
+function fireScopedPinterestEvent(
+  targets: ScopedPixelTarget[],
+  eventName: string | 'page',
+  payload?: Record<string, any>,
+  meta?: { pageName?: string; pagePath?: string }
+) {
+  if (targets.length === 0) return;
+  if (typeof window !== 'undefined' && window.pintrk) {
+    try {
+      if (eventName === 'page') {
+        window.pintrk('page');
+      } else {
+        window.pintrk('track', eventName, payload || {});
+      }
+    } catch (err) {
+      console.warn('Pinterest track warning:', err);
+    }
+  }
+  targets.forEach(({ id, scope }) => {
+    recordEvent('pinterest', eventName, payload, {
+      pixelId: id,
+      scope,
+      pageName: meta?.pageName,
+      pagePath: meta?.pagePath,
+    });
+  });
+}
+
+/**
+ * Initializes global pixels into document head and stores full PixelSettings (including per-page & all-product pixels).
  */
 export function initPixels(config?: PixelSettings) {
   if (config) {
@@ -520,482 +998,286 @@ export function initPixels(config?: PixelSettings) {
 
   if (typeof window === 'undefined') return;
 
-  // 1. FACEBOOK / META PIXEL
   const fbId = extractPixelId('facebook', activeConfig.facebookPixelId || '');
-  if (fbId && activeConfig.facebookPixelEnabled) {
-    try {
-      if (!window.fbq) {
-        (function (f: any, b: any, e: any, v: any, n?: any, t?: any, s?: any) {
-          if (f.fbq) return;
-          n = f.fbq = function () {
-            n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
-          };
-          if (!f._fbq) f._fbq = n;
-          n.push = n;
-          n.loaded = true;
-          n.version = '2.0';
-          n.queue = [];
-          t = b.createElement(e);
-          t.async = true;
-          t.src = v;
-          s = b.getElementsByTagName(e)[0];
-          s.parentNode.insertBefore(t, s);
-        })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
-      }
-
-      if (!initializedMetaIds.has(fbId)) {
-        window.fbq('init', fbId);
-        initializedMetaIds.add(fbId);
-        recordEvent('facebook', 'init', { pixelId: fbId });
-      }
-    } catch (err) {
-      console.warn('Meta Pixel initialization warning:', err);
-    }
+  if (fbId && activeConfig.facebookPixelEnabled !== false) {
+    ensureMetaPixelLoaded(fbId, 'global');
   }
 
-  // 2. GOOGLE TAG (GA4 / Google Ads)
   const gTagId = extractPixelId('google', activeConfig.googleTagId || '');
-  if (gTagId && activeConfig.googleTagEnabled) {
-    try {
-      if (!window.gtag) {
-        window.dataLayer = window.dataLayer || [];
-        window.gtag = function () {
-          window.dataLayer?.push(arguments);
-        };
-        window.gtag('js', new Date());
-      }
-
-      if (!initializedGoogleIds.has(gTagId)) {
-        window.gtag('config', gTagId, {
-          send_page_view: false, // We trigger SPA page_views manually
-        });
-
-        const existingScript = document.querySelector(
-          `script[src*="googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}"]`
-        );
-        if (!existingScript) {
-          const script = document.createElement('script');
-          script.async = true;
-          script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gTagId)}`;
-          document.head.appendChild(script);
-        }
-
-        initializedGoogleIds.add(gTagId);
-        recordEvent('google', 'init', { tagId: gTagId });
-      }
-    } catch (err) {
-      console.warn('Google Tag initialization warning:', err);
-    }
+  if (gTagId && activeConfig.googleTagEnabled !== false) {
+    ensureGoogleTagLoaded(gTagId, 'global');
   }
 
-  // 3. TIKTOK PIXEL
   const ttId = extractPixelId('tiktok', activeConfig.tiktokPixelId || '');
-  if (ttId && activeConfig.tiktokPixelEnabled) {
-    try {
-      if (!window.ttq) {
-        (function (w: any, d: any, t: any) {
-          w.TiktokAnalyticsObject = t;
-          const ttq = (w[t] = w[t] || []);
-          ttq.methods = [
-            'page',
-            'track',
-            'identify',
-            'instances',
-            'debug',
-            'on',
-            'off',
-            'once',
-            'ready',
-            'alias',
-            'group',
-            'enableCookie',
-            'disableCookie',
-          ];
-          ttq.setAndDefer = function (t: any, e: any) {
-            t[e] = function () {
-              t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
-            };
-          };
-          for (let i = 0; i < ttq.methods.length; i++) {
-            ttq.setAndDefer(ttq, ttq.methods[i]);
-          }
-          ttq.load = function (e: any, n?: any) {
-            const r = 'https://analytics.tiktok.com/i18n/pixel/events.js';
-            ttq._i = ttq._i || {};
-            ttq._i[e] = [];
-            ttq._i[e]._u = r;
-            ttq._t = ttq._t || {};
-            ttq._t[e] = +new Date();
-            ttq._o = ttq._o || {};
-            ttq._o[e] = n || {};
-            const s = d.createElement('script');
-            s.type = 'text/javascript';
-            s.async = true;
-            s.src = r + '?sdkid=' + e + '&lib=' + t;
-            const a = d.getElementsByTagName('script')[0];
-            a.parentNode.insertBefore(s, a);
-          };
-        })(window, document, 'ttq');
-      }
-
-      if (!initializedTikTokIds.has(ttId) && window.ttq && typeof window.ttq.load === 'function') {
-        window.ttq.load(ttId);
-        initializedTikTokIds.add(ttId);
-        recordEvent('tiktok', 'init', { pixelId: ttId });
-      }
-    } catch (err) {
-      console.warn('TikTok Pixel initialization warning:', err);
-    }
+  if (ttId && activeConfig.tiktokPixelEnabled !== false) {
+    ensureTikTokPixelLoaded(ttId, 'global');
   }
 
-  // 4. PINTEREST TAG
   const pinId = extractPixelId('pinterest', activeConfig.pinterestTagId || '');
-  if (pinId && activeConfig.pinterestTagEnabled) {
-    try {
-      if (!window.pintrk) {
-        (function (e: any) {
-          if (!window.pintrk) {
-            window.pintrk = function () {
-              window.pintrk.queue.push(Array.prototype.slice.call(arguments));
-            };
-            const n: any = window.pintrk;
-            n.queue = [];
-            n.version = '3.0';
-            const t = document.createElement('script');
-            t.async = true;
-            t.src = e;
-            const r = document.getElementsByTagName('script')[0];
-            if (r && r.parentNode) {
-              r.parentNode.insertBefore(t, r);
-            } else {
-              document.head.appendChild(t);
-            }
-          }
-        })('https://s.pinimg.com/ct/core.js');
-      }
-
-      if (!initializedPinterestIds.has(pinId) && window.pintrk) {
-        window.pintrk('load', pinId);
-        initializedPinterestIds.add(pinId);
-        recordEvent('pinterest', 'init', { tagId: pinId });
-      }
-    } catch (err) {
-      console.warn('Pinterest Tag initialization warning:', err);
-    }
+  if (pinId && activeConfig.pinterestTagEnabled !== false) {
+    ensurePinterestTagLoaded(pinId, 'global');
   }
 
   isInitialized = true;
 }
 
 /**
- * Track PageView across all configured pixels
+ * Track PageView across Global, Page-Specific, All-Product-Pages, and Individual Product pixels.
  */
-export function trackPageView(pageName: string, path = window.location.pathname) {
-  // Meta
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) {
-      window.fbq('track', 'PageView');
-    }
-    recordEvent('facebook', 'PageView', { pageName, path });
-  }
+export function trackPageView(
+  pageName: string,
+  path = typeof window !== 'undefined' ? window.location.pathname : '/',
+  context?: PixelPageContext
+) {
+  const mergedContext: PixelPageContext = {
+    pageKey: context?.pageKey,
+    pageName,
+    path,
+    product: context?.product ?? null,
+  };
+  setCurrentPixelContext(mergedContext);
 
-  // Google
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) {
-      window.gtag('event', 'page_view', {
-        page_title: `Boricart - ${pageName}`,
-        page_path: path,
-      });
-    }
-    recordEvent('google', 'page_view', { page_title: pageName, page_path: path });
-  }
+  const resolved = resolveActivePixelsForContext(mergedContext);
+  ensureResolvedPixelsInitialized(resolved);
 
-  // TikTok
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq && typeof window.ttq.page === 'function') {
-      window.ttq.page();
-    }
-    recordEvent('tiktok', 'page', { pageName, path });
-  }
+  const meta = { pageName, pagePath: path };
 
-  // Pinterest
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) {
-      window.pintrk('page');
-    }
-    recordEvent('pinterest', 'page', { pageName, path });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'PageView', undefined, false, meta);
+  fireScopedGoogleEvent(
+    resolved.google,
+    'page_view',
+    {
+      page_title: `Boricart - ${pageName}`,
+      page_path: path,
+    },
+    meta
+  );
+  fireScopedTikTokEvent(resolved.tiktok, 'page', { pageName, path }, meta);
+  fireScopedPinterestEvent(resolved.pinterest, 'page', { pageName, path }, meta);
+
+  // Fire optional custom page monitoring events (e.g., "ViewedMoldRemoverPage")
+  resolved.customEvents.forEach(({ name, scope }) => {
+    const matchingFb = resolved.facebook.filter((t) => t.scope === scope || t.scope === 'global');
+    const matchingGoogle = resolved.google.filter((t) => t.scope === scope || t.scope === 'global');
+    const matchingTikTok = resolved.tiktok.filter((t) => t.scope === scope || t.scope === 'global');
+
+    fireScopedMetaEvent(matchingFb, name, { page_name: pageName, page_path: path }, true, meta);
+    fireScopedGoogleEvent(matchingGoogle, name, { page_name: pageName, page_path: path }, meta);
+    fireScopedTikTokEvent(matchingTikTok, name, { page_name: pageName, page_path: path }, meta);
+  });
 }
 
 /**
- * Track ViewContent when customer opens a product page
+ * Track ViewContent when customer opens a product sales page (targets Global + All-Product-Pages + Product-Specific pixels).
  */
 export function trackViewContent(product: Product) {
   const price = product.promotionalPrice || product.regularPrice;
+  const ctx: PixelPageContext = {
+    pageKey: 'product',
+    pageName: product.name,
+    path: `/product/${product.slug}`,
+    product,
+  };
+  setCurrentPixelContext(ctx);
 
-  // Meta ViewContent
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) {
-      window.fbq('track', 'ViewContent', {
-        content_name: product.name,
-        content_category: product.categoryName,
-        content_ids: [product.id, product.sku],
-        content_type: 'product',
-        value: price,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('facebook', 'ViewContent', { product: product.name, value: price, currency: 'NGN' });
-  }
+  const resolved = resolveActivePixelsForContext(ctx);
+  ensureResolvedPixelsInitialized(resolved);
+  const meta = { pageName: product.name, pagePath: `/product/${product.slug}` };
 
-  // Google view_item
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) {
-      window.gtag('event', 'view_item', {
-        currency: 'NGN',
-        value: price,
-        items: [
-          {
-            item_id: product.id,
-            item_name: product.name,
-            item_category: product.categoryName,
-            price: price,
-          },
-        ],
-      });
-    }
-    recordEvent('google', 'view_item', { product: product.name, value: price });
-  }
+  fireScopedMetaEvent(
+    resolved.facebook,
+    'ViewContent',
+    {
+      content_name: product.name,
+      content_category: product.categoryName,
+      content_ids: [product.id, product.sku],
+      content_type: 'product',
+      value: price,
+      currency: 'NGN',
+    },
+    false,
+    meta
+  );
 
-  // TikTok ViewContent
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) {
-      window.ttq.track('ViewContent', {
-        content_id: product.id,
-        content_type: 'product',
-        content_name: product.name,
-        value: price,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('tiktok', 'ViewContent', { product: product.name, value: price });
-  }
+  fireScopedGoogleEvent(
+    resolved.google,
+    'view_item',
+    {
+      currency: 'NGN',
+      value: price,
+      items: [
+        {
+          item_id: product.id,
+          item_name: product.name,
+          item_category: product.categoryName,
+          price,
+        },
+      ],
+    },
+    meta
+  );
 
-  // Pinterest PageVisit
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) {
-      window.pintrk('track', 'pagevisit', {
-        product_id: product.id,
-        product_name: product.name,
-        product_category: product.categoryName,
-        value: price,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('pinterest', 'pagevisit', { product: product.name, value: price });
-  }
+  fireScopedTikTokEvent(
+    resolved.tiktok,
+    'ViewContent',
+    {
+      content_id: product.id,
+      content_type: 'product',
+      content_name: product.name,
+      value: price,
+      currency: 'NGN',
+    },
+    meta
+  );
+
+  fireScopedPinterestEvent(
+    resolved.pinterest,
+    'pagevisit',
+    {
+      product_id: product.id,
+      product_name: product.name,
+      product_category: product.categoryName,
+      value: price,
+      currency: 'NGN',
+    },
+    meta
+  );
 }
 
 /**
- * Track AddToCart event
+ * Track AddToCart event (includes active product's dedicated pixels).
  */
 export function trackAddToCart(product: Product, quantity = 1) {
   const price = product.promotionalPrice || product.regularPrice;
   const value = price * quantity;
+  const resolved = resolveActivePixelsForContext({
+    ...currentPageContext,
+    product,
+  });
+  ensureResolvedPixelsInitialized(resolved);
 
-  // Meta AddToCart
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) {
-      window.fbq('track', 'AddToCart', {
-        content_name: product.name,
-        content_category: product.categoryName,
-        content_ids: [product.id, product.sku],
-        content_type: 'product',
-        value: value,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('facebook', 'AddToCart', { product: product.name, quantity, value, currency: 'NGN' });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'AddToCart', {
+    content_name: product.name,
+    content_category: product.categoryName,
+    content_ids: [product.id, product.sku],
+    content_type: 'product',
+    value,
+    currency: 'NGN',
+  });
 
-  // Google add_to_cart
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) {
-      window.gtag('event', 'add_to_cart', {
-        currency: 'NGN',
-        value: value,
-        items: [
-          {
-            item_id: product.id,
-            item_name: product.name,
-            item_category: product.categoryName,
-            price: price,
-            quantity: quantity,
-          },
-        ],
-      });
-    }
-    recordEvent('google', 'add_to_cart', { product: product.name, quantity, value });
-  }
+  fireScopedGoogleEvent(resolved.google, 'add_to_cart', {
+    currency: 'NGN',
+    value,
+    items: [
+      {
+        item_id: product.id,
+        item_name: product.name,
+        item_category: product.categoryName,
+        price,
+        quantity,
+      },
+    ],
+  });
 
-  // TikTok AddToCart
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) {
-      window.ttq.track('AddToCart', {
-        content_id: product.id,
-        content_type: 'product',
-        content_name: product.name,
-        quantity: quantity,
-        value: value,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('tiktok', 'AddToCart', { product: product.name, quantity, value });
-  }
+  fireScopedTikTokEvent(resolved.tiktok, 'AddToCart', {
+    content_id: product.id,
+    content_type: 'product',
+    content_name: product.name,
+    quantity,
+    value,
+    currency: 'NGN',
+  });
 
-  // Pinterest AddToCart
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) {
-      window.pintrk('track', 'addtocart', {
-        product_id: product.id,
-        product_name: product.name,
-        product_quantity: quantity,
-        value: value,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('pinterest', 'addtocart', { product: product.name, quantity, value });
-  }
+  fireScopedPinterestEvent(resolved.pinterest, 'addtocart', {
+    product_id: product.id,
+    product_name: product.name,
+    product_quantity: quantity,
+    value,
+    currency: 'NGN',
+  });
 }
 
 /**
  * Track InitiateCheckout event
  */
-export function trackInitiateCheckout(itemsCount: number, totalAmount: number) {
-  // Meta InitiateCheckout
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) {
-      window.fbq('track', 'InitiateCheckout', {
-        num_items: itemsCount,
-        value: totalAmount,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('facebook', 'InitiateCheckout', { itemsCount, totalAmount, currency: 'NGN' });
-  }
+export function trackInitiateCheckout(itemsCount: number, totalAmount: number, product?: Product | null) {
+  const resolved = resolveActivePixelsForContext({
+    ...currentPageContext,
+    pageKey: product ? 'product' : currentPageContext.pageKey || 'checkout',
+    product: product || currentPageContext.product,
+  });
+  ensureResolvedPixelsInitialized(resolved);
 
-  // Google begin_checkout
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) {
-      window.gtag('event', 'begin_checkout', {
-        currency: 'NGN',
-        value: totalAmount,
-      });
-    }
-    recordEvent('google', 'begin_checkout', { itemsCount, value: totalAmount });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'InitiateCheckout', {
+    num_items: itemsCount,
+    value: totalAmount,
+    currency: 'NGN',
+  });
 
-  // TikTok InitiateCheckout
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) {
-      window.ttq.track('InitiateCheckout', {
-        num_items: itemsCount,
-        value: totalAmount,
-        currency: 'NGN',
-      });
-    }
-    recordEvent('tiktok', 'InitiateCheckout', { itemsCount, value: totalAmount });
-  }
+  fireScopedGoogleEvent(resolved.google, 'begin_checkout', {
+    currency: 'NGN',
+    value: totalAmount,
+  });
 
-  // Pinterest InitiateCheckout
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) {
-      window.pintrk('track', 'checkout', {
-        value: totalAmount,
-        currency: 'NGN',
-        order_quantity: itemsCount,
-      });
-    }
-    recordEvent('pinterest', 'checkout_initiate', { itemsCount, value: totalAmount });
-  }
+  fireScopedTikTokEvent(resolved.tiktok, 'InitiateCheckout', {
+    num_items: itemsCount,
+    value: totalAmount,
+    currency: 'NGN',
+  });
+
+  fireScopedPinterestEvent(resolved.pinterest, 'checkout', {
+    value: totalAmount,
+    currency: 'NGN',
+    order_quantity: itemsCount,
+  });
 }
 
 /**
- * Track Purchase event on order completion
+ * Track Purchase event on order completion (fires to Global, Order/Checkout Page, All-Product-Pages, AND Product-Specific pixels).
  */
-export function trackPurchase(order: Order) {
-  // Meta Purchase
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) {
-      window.fbq('track', 'Purchase', {
-        value: order.totalAmount,
-        currency: 'NGN',
-        content_type: 'product',
-        content_ids: order.items.map((i) => i.productId),
-        num_items: order.items.length,
-        order_id: order.orderNumber,
-      });
-    }
-    recordEvent('facebook', 'Purchase', {
-      orderNumber: order.orderNumber,
-      value: order.totalAmount,
-      paymentMethod: order.paymentMethod,
-    });
-  }
+export function trackPurchase(order: Order, product?: Product | null) {
+  const resolved = resolveActivePixelsForContext({
+    ...currentPageContext,
+    pageKey: product ? 'product' : 'order-confirmation',
+    product: product || currentPageContext.product,
+  });
+  ensureResolvedPixelsInitialized(resolved);
 
-  // Google purchase
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) {
-      window.gtag('event', 'purchase', {
-        transaction_id: order.orderNumber,
-        value: order.totalAmount,
-        currency: 'NGN',
-        shipping: order.deliveryFee,
-        items: order.items.map((i) => ({
-          item_id: i.productId,
-          item_name: i.productName,
-          price: i.price,
-          quantity: i.quantity,
-        })),
-      });
-    }
-    recordEvent('google', 'purchase', {
-      transaction_id: order.orderNumber,
-      value: order.totalAmount,
-    });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'Purchase', {
+    value: order.totalAmount,
+    currency: 'NGN',
+    content_type: 'product',
+    content_ids: order.items.map((i) => i.productId),
+    num_items: order.items.length,
+    order_id: order.orderNumber,
+  });
 
-  // TikTok CompletePayment
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) {
-      window.ttq.track('CompletePayment', {
-        content_type: 'product',
-        value: order.totalAmount,
-        currency: 'NGN',
-        order_id: order.orderNumber,
-      });
-    }
-    recordEvent('tiktok', 'CompletePayment', {
-      order_id: order.orderNumber,
-      value: order.totalAmount,
-    });
-  }
+  fireScopedGoogleEvent(resolved.google, 'purchase', {
+    transaction_id: order.orderNumber,
+    value: order.totalAmount,
+    currency: 'NGN',
+    shipping: order.deliveryFee,
+    items: order.items.map((i) => ({
+      item_id: i.productId,
+      item_name: i.productName,
+      price: i.price,
+      quantity: i.quantity,
+    })),
+  });
 
-  // Pinterest checkout
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) {
-      window.pintrk('track', 'checkout', {
-        value: order.totalAmount,
-        order_quantity: order.items.length,
-        currency: 'NGN',
-        order_id: order.orderNumber,
-      });
-    }
-    recordEvent('pinterest', 'checkout', {
-      order_id: order.orderNumber,
-      value: order.totalAmount,
-    });
-  }
+  fireScopedTikTokEvent(resolved.tiktok, 'CompletePayment', {
+    content_type: 'product',
+    value: order.totalAmount,
+    currency: 'NGN',
+    order_id: order.orderNumber,
+  });
+
+  fireScopedPinterestEvent(resolved.pinterest, 'checkout', {
+    value: order.totalAmount,
+    order_quantity: order.items.length,
+    currency: 'NGN',
+    order_id: order.orderNumber,
+  });
 }
 
 /**
@@ -1003,49 +1285,24 @@ export function trackPurchase(order: Order) {
  */
 export function trackSearch(query: string) {
   if (!query || query.length < 2) return;
+  const resolved = resolveActivePixelsForContext(currentPageContext);
+  ensureResolvedPixelsInitialized(resolved);
 
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) window.fbq('track', 'Search', { search_string: query });
-    recordEvent('facebook', 'Search', { query });
-  }
-
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) window.gtag('event', 'search', { search_term: query });
-    recordEvent('google', 'search', { search_term: query });
-  }
-
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) window.ttq.track('Search', { query });
-    recordEvent('tiktok', 'Search', { query });
-  }
-
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) window.pintrk('track', 'search', { search_query: query });
-    recordEvent('pinterest', 'search', { search_query: query });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'Search', { search_string: query });
+  fireScopedGoogleEvent(resolved.google, 'search', { search_term: query });
+  fireScopedTikTokEvent(resolved.tiktok, 'Search', { query });
+  fireScopedPinterestEvent(resolved.pinterest, 'search', { search_query: query });
 }
 
 /**
  * Track Customer Contact (WhatsApp click or Email)
  */
 export function trackContact(method: 'WhatsApp' | 'Email' | 'Phone') {
-  if (activeConfig.facebookPixelEnabled) {
-    if (window.fbq) window.fbq('track', 'Contact');
-    recordEvent('facebook', 'Contact', { method });
-  }
+  const resolved = resolveActivePixelsForContext(currentPageContext);
+  ensureResolvedPixelsInitialized(resolved);
 
-  if (activeConfig.googleTagEnabled) {
-    if (window.gtag) window.gtag('event', 'contact', { method });
-    recordEvent('google', 'contact', { method });
-  }
-
-  if (activeConfig.tiktokPixelEnabled) {
-    if (window.ttq) window.ttq.track('Contact');
-    recordEvent('tiktok', 'Contact', { method });
-  }
-
-  if (activeConfig.pinterestTagEnabled) {
-    if (window.pintrk) window.pintrk('track', 'lead', { lead_type: method });
-    recordEvent('pinterest', 'lead', { method });
-  }
+  fireScopedMetaEvent(resolved.facebook, 'Contact', { method });
+  fireScopedGoogleEvent(resolved.google, 'contact', { method });
+  fireScopedTikTokEvent(resolved.tiktok, 'Contact', { method });
+  fireScopedPinterestEvent(resolved.pinterest, 'lead', { lead_type: method });
 }
