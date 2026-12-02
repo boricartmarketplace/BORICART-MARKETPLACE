@@ -31,11 +31,12 @@ export interface FirestoreErrorInfo {
 }
 
 export const app = initializeApp(firebaseConfig);
-// CRITICAL: Initialize Firestore with ignoreUndefinedProperties: true and specific databaseId
+// CRITICAL: Initialize Firestore with ignoreUndefinedProperties: true, long-polling fallback for mobile ad WebViews, and specific databaseId
 export const db = initializeFirestore(
   app,
   {
     ignoreUndefinedProperties: true,
+    experimentalAutoDetectLongPolling: true,
   },
   firebaseConfig.firestoreDatabaseId
 );

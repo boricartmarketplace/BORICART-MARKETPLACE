@@ -452,6 +452,208 @@ app.post('/api/sync-product-meta', (req, res) => {
   }
 });
 
+// =================== PERSISTENT SERVER-SIDE ORDER STORE ===================
+// Dual-write backup alongside Firestore so customer orders from Facebook/Instagram/TikTok
+// in-app browsers or restricted mobile networks are NEVER lost.
+const ORDERS_STORE_PATH = path.resolve('orders_store.json');
+const ordersStoreMap = new Map<string, Record<string, any>>();
+
+function loadOrdersStoreFromDisk() {
+  try {
+    if (fs.existsSync(ORDERS_STORE_PATH)) {
+      const raw = fs.readFileSync(ORDERS_STORE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const order of parsed) {
+          if (order && typeof order.id === 'string' && order.id.trim()) {
+            ordersStoreMap.set(order.id, order);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read orders_store.json:', err);
+  }
+}
+
+function saveOrdersStoreToDisk() {
+  const list = Array.from(ordersStoreMap.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  const tmpPath = `${ORDERS_STORE_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(list, null, 2), 'utf-8');
+  fs.renameSync(tmpPath, ORDERS_STORE_PATH);
+}
+
+loadOrdersStoreFromDisk();
+
+const VALID_ORDER_STATUSES = new Set([
+  'pending',
+  'confirmed',
+  'processing',
+  'shipped',
+  'out_for_delivery',
+  'delivered',
+  'cancelled',
+  'failed_delivery',
+]);
+const VALID_PAYMENT_STATUSES = new Set(['unpaid', 'paid']);
+
+function isValidOrderId(id: string): boolean {
+  return typeof id === 'string' && id.trim().length > 0 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
+}
+
+// Fetch all server-stored orders (sorted newest first)
+app.get('/api/orders', (_req, res) => {
+  try {
+    const orders = Array.from(ordersStoreMap.values()).sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+    res.json({ orders });
+  } catch (err) {
+    console.error('Error listing server orders:', err);
+    res.status(500).json({ error: 'Failed to load orders.' });
+  }
+});
+
+// Create / upsert an order in server backup storage
+app.post('/api/orders', (req, res) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Invalid order payload.' });
+      return;
+    }
+
+    const id = typeof body.id === 'string' && isValidOrderId(body.id)
+      ? body.id.trim()
+      : `order-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+    const customerName = typeof body.customerName === 'string' ? body.customerName.trim().slice(0, 200) : '';
+    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 50) : '';
+    const items = Array.isArray(body.items) ? body.items : [];
+    const totalAmount = Number(body.totalAmount);
+
+    if (!customerName || !phone || items.length === 0 || !Number.isFinite(totalAmount) || totalAmount < 0) {
+      res.status(400).json({ error: 'Order requires customerName, phone, items, and valid totalAmount.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const orderRecord: Record<string, any> = {
+      id,
+      orderNumber:
+        typeof body.orderNumber === 'string' && body.orderNumber.trim()
+          ? body.orderNumber.trim().slice(0, 60)
+          : `BOR-${Date.now().toString().slice(-6)}`,
+      customerName,
+      phone,
+      whatsappNumber: typeof body.whatsappNumber === 'string' ? body.whatsappNumber.trim().slice(0, 50) : undefined,
+      email: typeof body.email === 'string' ? body.email.trim().slice(0, 200) : '',
+      state: typeof body.state === 'string' ? body.state.trim().slice(0, 100) : '',
+      city: typeof body.city === 'string' ? body.city.trim().slice(0, 120) : '',
+      deliveryAddress: typeof body.deliveryAddress === 'string' ? body.deliveryAddress.trim().slice(0, 500) : '',
+      items: items.slice(0, 50),
+      subtotal: Number.isFinite(Number(body.subtotal)) ? Number(body.subtotal) : totalAmount,
+      deliveryFee: Number.isFinite(Number(body.deliveryFee)) ? Number(body.deliveryFee) : 0,
+      totalAmount,
+      paymentMethod: typeof body.paymentMethod === 'string' ? body.paymentMethod : 'cash_on_delivery',
+      paymentStatus: VALID_PAYMENT_STATUSES.has(body.paymentStatus) ? body.paymentStatus : 'unpaid',
+      status: VALID_ORDER_STATUSES.has(body.status) ? body.status : 'pending',
+      channel: body.channel === 'offline' ? 'offline' : 'online',
+      salesChannel: typeof body.salesChannel === 'string' ? body.salesChannel : 'online_store',
+      cashierName: typeof body.cashierName === 'string' ? body.cashierName.slice(0, 120) : undefined,
+      costAmount: Number.isFinite(Number(body.costAmount)) ? Number(body.costAmount) : undefined,
+      adSpendAmount: Number.isFinite(Number(body.adSpendAmount)) ? Number(body.adSpendAmount) : undefined,
+      netProfit: Number.isFinite(Number(body.netProfit)) ? Number(body.netProfit) : undefined,
+      notes: typeof body.notes === 'string' ? body.notes.slice(0, 1000) : '',
+      utmSource: typeof body.utmSource === 'string' ? body.utmSource.slice(0, 200) : undefined,
+      utmMedium: typeof body.utmMedium === 'string' ? body.utmMedium.slice(0, 200) : undefined,
+      utmCampaign: typeof body.utmCampaign === 'string' ? body.utmCampaign.slice(0, 200) : undefined,
+      utmContent: typeof body.utmContent === 'string' ? body.utmContent.slice(0, 200) : undefined,
+      utmTerm: typeof body.utmTerm === 'string' ? body.utmTerm.slice(0, 200) : undefined,
+      fbclid: typeof body.fbclid === 'string' ? body.fbclid.slice(0, 250) : undefined,
+      ttclid: typeof body.ttclid === 'string' ? body.ttclid.slice(0, 250) : undefined,
+      gclid: typeof body.gclid === 'string' ? body.gclid.slice(0, 250) : undefined,
+      createdAt: typeof body.createdAt === 'string' && body.createdAt ? body.createdAt : now,
+      updatedAt: now,
+    };
+
+    // Strip undefined fields cleanly
+    Object.keys(orderRecord).forEach((k) => {
+      if (orderRecord[k] === undefined) delete orderRecord[k];
+    });
+
+    ordersStoreMap.set(id, orderRecord);
+    saveOrdersStoreToDisk();
+
+    res.status(201).json({ success: true, order: orderRecord });
+  } catch (err) {
+    console.error('Error saving server order:', err);
+    res.status(500).json({ error: 'Failed to save order.' });
+  }
+});
+
+// Update order status / paymentStatus
+app.patch('/api/orders/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    if (!isValidOrderId(id)) {
+      res.status(400).json({ error: 'Invalid order ID.' });
+      return;
+    }
+
+    const existing = ordersStoreMap.get(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Order not found in server backup.' });
+      return;
+    }
+
+    const { status, paymentStatus } = req.body || {};
+    if (status !== undefined) {
+      if (!VALID_ORDER_STATUSES.has(status)) {
+        res.status(400).json({ error: 'Invalid order status.' });
+        return;
+      }
+      existing.status = status;
+    }
+    if (paymentStatus !== undefined) {
+      if (!VALID_PAYMENT_STATUSES.has(paymentStatus)) {
+        res.status(400).json({ error: 'Invalid payment status.' });
+        return;
+      }
+      existing.paymentStatus = paymentStatus;
+    }
+    existing.updatedAt = new Date().toISOString();
+    ordersStoreMap.set(id, existing);
+    saveOrdersStoreToDisk();
+
+    res.json({ success: true, order: existing });
+  } catch (err) {
+    console.error('Error updating server order:', err);
+    res.status(500).json({ error: 'Failed to update order.' });
+  }
+});
+
+// Delete order from server backup
+app.delete('/api/orders/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    if (!isValidOrderId(id)) {
+      res.status(400).json({ error: 'Invalid order ID.' });
+      return;
+    }
+
+    const deleted = ordersStoreMap.delete(id);
+    if (deleted) {
+      saveOrdersStoreToDisk();
+    }
+    res.json({ success: true, deleted });
+  } catch (err) {
+    console.error('Error deleting server order:', err);
+    res.status(500).json({ error: 'Failed to delete order.' });
+  }
+});
+
 // Helper to extract product slug from URL
 function extractProductSlug(urlPath: string): string | null {
   const cleanPath = urlPath.split('?')[0].split('#')[0];

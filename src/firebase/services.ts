@@ -779,6 +779,76 @@ export async function deleteCategory(id: string): Promise<void> {
 
 // =================== ORDERS SERVICES ===================
 
+async function fetchServerBackupOrders(): Promise<Order[]> {
+  try {
+    const res = await fetch('/api/orders', { cache: 'no-store' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.orders) ? (data.orders as Order[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function mergeOrderLists(lists: Order[][]): Order[] {
+  const byId = new Map<string, Order>();
+  const seenOrderNumbers = new Map<string, string>();
+
+  for (const list of lists) {
+    for (const rawOrder of list) {
+      if (!rawOrder || !rawOrder.id) continue;
+      const orderNum = rawOrder.orderNumber ? String(rawOrder.orderNumber).trim() : '';
+      const existingIdByNum = orderNum ? seenOrderNumbers.get(orderNum) : undefined;
+      const targetKey = existingIdByNum || rawOrder.id;
+      const existing = byId.get(targetKey);
+
+      if (!existing) {
+        byId.set(targetKey, rawOrder);
+        if (orderNum) seenOrderNumbers.set(orderNum, targetKey);
+      } else {
+        const existingUpdated = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+        const incomingUpdated = new Date(rawOrder.updatedAt || rawOrder.createdAt || 0).getTime();
+        if (incomingUpdated >= existingUpdated) {
+          byId.set(targetKey, { ...existing, ...rawOrder, id: existing.id });
+        }
+      }
+    }
+  }
+
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+}
+
+async function writeOrderToFirestoreWithRetry(id: string, cleanPayload: Record<string, any>): Promise<boolean> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await setDoc(doc(db, ORDERS_COLLECTION, id), cleanPayload);
+      return true;
+    } catch (error) {
+      console.warn(`Firestore order write attempt ${attempt} failed:`, error);
+      if (attempt === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      }
+    }
+  }
+  return false;
+}
+
+async function writeOrderToServerBackup(cleanPayload: Record<string, any>): Promise<boolean> {
+  try {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cleanPayload),
+    });
+    return res.ok;
+  } catch (error) {
+    console.warn('Server backup order write failed:', error);
+    return false;
+  }
+}
+
 export async function createOrder(
   orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'updatedAt' | 'paymentMethod' | 'paymentStatus' | 'status'> & {
     paymentMethod?: Order['paymentMethod'];
@@ -786,7 +856,7 @@ export async function createOrder(
     status?: OrderStatus;
   }
 ): Promise<Order> {
-  const id = `order-${Date.now()}`;
+  const id = `order-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const orderNumber = generateOrderNumber();
   const now = new Date().toISOString();
 
@@ -795,6 +865,7 @@ export async function createOrder(
     orderNumber,
     customerName: orderData.customerName,
     phone: orderData.phone,
+    whatsappNumber: orderData.whatsappNumber,
     email: orderData.email || '',
     state: orderData.state,
     city: orderData.city,
@@ -813,16 +884,42 @@ export async function createOrder(
     adSpendAmount: orderData.adSpendAmount,
     netProfit: orderData.netProfit,
     notes: orderData.notes || '',
+    utmSource: orderData.utmSource,
+    utmMedium: orderData.utmMedium,
+    utmCampaign: orderData.utmCampaign,
+    utmContent: orderData.utmContent,
+    utmTerm: orderData.utmTerm,
+    fbclid: orderData.fbclid,
+    ttclid: orderData.ttclid,
+    gclid: orderData.gclid,
     createdAt: now,
     updatedAt: now,
   };
 
-  // 1. Immediately cache in localStorage so order is NEVER lost and displays instantly
+  const cleanPayload = stripUndefined(order);
+
+  // 1. Dual-write to BOTH Firestore (with automatic retry) AND Server Backup (/api/orders)
+  // This guarantees orders submitted from Facebook/Instagram/TikTok mobile in-app browsers
+  // or weak mobile networks are NEVER lost silently.
+  const [firestoreOk, serverOk] = await Promise.all([
+    writeOrderToFirestoreWithRetry(id, cleanPayload),
+    writeOrderToServerBackup(cleanPayload),
+  ]);
+
+  // CRITICAL: If BOTH remote stores failed, throw an error so the checkout UI tells the buyer
+  // to retry and NEVER fires a phantom Meta Purchase conversion for an unsaved order.
+  if (!firestoreOk && !serverOk) {
+    throw new Error(
+      'Could not save your order to our server. Please check your internet connection and tap Submit again.'
+    );
+  }
+
+  // 2. Cache locally once remote persistence is confirmed
   const cachedOrders = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || [...INITIAL_ORDERS];
   cachedOrders.unshift(order);
   setLocalCache(STORAGE_KEY_ORDERS, cachedOrders);
 
-  // 2. Broadcast order creation event across components
+  // 3. Broadcast order creation event across components
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('boricart:order_created', { detail: order }));
@@ -831,71 +928,133 @@ export async function createOrder(
     console.warn('Order event dispatch notice:', e);
   }
 
-  // 3. Persist to Firestore
-  try {
-    const cleanPayload = stripUndefined(order);
-    await setDoc(doc(db, ORDERS_COLLECTION, id), cleanPayload);
-
-    // Update stock counts asynchronously
-    for (const item of order.items) {
-      try {
-        const prodRef = doc(db, PRODUCTS_COLLECTION, item.productId);
-        const prodSnap = await getDoc(prodRef);
-        if (prodSnap.exists()) {
-          const currentStock = prodSnap.data().stockQuantity || 0;
-          const newStock = Math.max(0, currentStock - item.quantity);
-          const newStatus = newStock === 0 ? 'out_of_stock' : newStock <= 5 ? 'low_stock' : 'in_stock';
-          await updateDoc(prodRef, {
-            stockQuantity: newStock,
-            stockStatus: newStatus,
-            updatedAt: now,
-          });
+  // 4. Update stock counts asynchronously (never blocks order completion)
+  if (firestoreOk) {
+    Promise.allSettled(
+      order.items.map(async (item) => {
+        try {
+          const prodRef = doc(db, PRODUCTS_COLLECTION, item.productId);
+          const prodSnap = await getDoc(prodRef);
+          if (prodSnap.exists()) {
+            const currentStock = prodSnap.data().stockQuantity || 0;
+            const newStock = Math.max(0, currentStock - item.quantity);
+            const newStatus = newStock === 0 ? 'out_of_stock' : newStock <= 5 ? 'low_stock' : 'in_stock';
+            await updateDoc(prodRef, {
+              stockQuantity: newStock,
+              stockStatus: newStatus,
+              updatedAt: now,
+            });
+          }
+        } catch (e) {
+          console.warn('Could not update stock for item:', item.productId, e);
         }
-      } catch (e) {
-        console.warn('Could not update stock for item:', item.productId, e);
-      }
-    }
-  } catch (error) {
-    console.warn('Order write warning in Firestore (saved locally):', error);
+      })
+    );
   }
 
   return order;
 }
 
 export async function getOrders(): Promise<Order[]> {
-  try {
-    const q = collection(db, ORDERS_COLLECTION);
-    const snapshot = await getDocs(q);
-    const firestoreOrders: Order[] = [];
-    snapshot.forEach((docSnap) => {
-      firestoreOrders.push({ id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) });
+  const [firestoreResult, serverResult] = await Promise.allSettled([
+    getDocs(collection(db, ORDERS_COLLECTION)),
+    fetchServerBackupOrders(),
+  ]);
+
+  const firestoreOrders: Order[] = [];
+  const firestoreIds = new Set<string>();
+  if (firestoreResult.status === 'fulfilled') {
+    firestoreResult.value.forEach((docSnap) => {
+      const ord = { id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) };
+      firestoreOrders.push(ord);
+      firestoreIds.add(docSnap.id);
     });
-
-    // Merge Firestore orders with cached orders and INITIAL_ORDERS
-    const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-    const orderMap = new Map<string, Order>();
-
-    // Initial / cached orders first
-    cached.forEach((o) => {
-      if (o.id) orderMap.set(o.id, o);
-    });
-
-    // Firestore orders take precedence if updated
-    firestoreOrders.forEach((o) => {
-      if (o.id) orderMap.set(o.id, o);
-    });
-
-    const merged = Array.from(orderMap.values());
-    merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-    // Update local cache
-    setLocalCache(STORAGE_KEY_ORDERS, merged);
-    return merged;
-  } catch (error) {
-    console.warn('Error fetching orders from Firestore, using cache:', error);
-    const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-    return cached.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } else {
+    console.warn('Error fetching orders from Firestore:', firestoreResult.reason);
   }
+
+  const serverOrders: Order[] = serverResult.status === 'fulfilled' ? serverResult.value : [];
+
+  // Silently backfill any server-backup orders that were blocked from reaching Firestore on the buyer's device
+  if (firestoreResult.status === 'fulfilled' && serverOrders.length > 0) {
+    for (const sOrder of serverOrders) {
+      if (sOrder.id && !firestoreIds.has(sOrder.id)) {
+        setDoc(doc(db, ORDERS_COLLECTION, sOrder.id), stripUndefined(sOrder)).catch(() => {
+          // Ignore silent backfill failure
+        });
+      }
+    }
+  }
+
+  const remoteCount = firestoreOrders.length + serverOrders.length;
+  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
+
+  const merged =
+    remoteCount > 0
+      ? mergeOrderLists([serverOrders, firestoreOrders])
+      : mergeOrderLists([cached]);
+
+  setLocalCache(STORAGE_KEY_ORDERS, merged);
+  return merged;
+}
+
+export function subscribeToOrders(onUpdate: (orders: Order[]) => void): () => void {
+  let latestFirestoreOrders: Order[] = [];
+  let latestServerOrders: Order[] = [];
+  let hasFirestoreSnapshot = false;
+  let stopped = false;
+
+  const emitMerged = () => {
+    if (stopped) return;
+    const merged = mergeOrderLists([latestServerOrders, latestFirestoreOrders]);
+    setLocalCache(STORAGE_KEY_ORDERS, merged);
+    onUpdate(merged);
+  };
+
+  const syncServerOrders = async () => {
+    const serverOrders = await fetchServerBackupOrders();
+    if (stopped) return;
+    latestServerOrders = serverOrders;
+
+    // Backfill any server-only orders into Firestore once snapshot is active
+    if (hasFirestoreSnapshot && serverOrders.length > 0) {
+      const fsIds = new Set(latestFirestoreOrders.map((o) => o.id));
+      for (const sOrder of serverOrders) {
+        if (sOrder.id && !fsIds.has(sOrder.id)) {
+          setDoc(doc(db, ORDERS_COLLECTION, sOrder.id), stripUndefined(sOrder)).catch(() => {});
+        }
+      }
+    }
+
+    emitMerged();
+  };
+
+  // Real-time Firestore listener
+  const unsubFirestore = onSnapshot(
+    collection(db, ORDERS_COLLECTION),
+    (snapshot) => {
+      if (stopped) return;
+      hasFirestoreSnapshot = true;
+      latestFirestoreOrders = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...(docSnap.data() as Omit<Order, 'id'>),
+      }));
+      emitMerged();
+    },
+    (err) => {
+      console.warn('Firestore orders real-time listener notice:', err);
+    }
+  );
+
+  // Initial server backup fetch + lightweight 15-second sync for server-only fallback orders
+  syncServerOrders();
+  const pollTimer = setInterval(syncServerOrders, 15000);
+
+  return () => {
+    stopped = true;
+    unsubFirestore();
+    clearInterval(pollTimer);
+  };
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
@@ -905,13 +1064,16 @@ export async function getOrderById(id: string): Promise<Order | null> {
     if (docSnap.exists()) {
       return { id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) };
     }
-    const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-    return cached.find((o) => o.id === id || o.orderNumber === id) || null;
   } catch (error) {
-    console.warn('Error getting order by id:', error);
-    const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-    return cached.find((o) => o.id === id || o.orderNumber === id) || null;
+    console.warn('Error getting order by id from Firestore:', error);
   }
+
+  const serverOrders = await fetchServerBackupOrders();
+  const fromServer = serverOrders.find((o) => o.id === id || o.orderNumber === id);
+  if (fromServer) return fromServer;
+
+  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
+  return cached.find((o) => o.id === id || o.orderNumber === id) || null;
 }
 
 export async function updateOrderStatus(
@@ -919,6 +1081,8 @@ export async function updateOrderStatus(
   status: OrderStatus,
   paymentStatus?: PaymentStatus
 ): Promise<void> {
+  const now = new Date().toISOString();
+
   // Update local cache immediately
   const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
   const target = cached.find((o) => o.id === orderId);
@@ -927,24 +1091,31 @@ export async function updateOrderStatus(
     if (paymentStatus) {
       target.paymentStatus = paymentStatus;
     }
-    target.updatedAt = new Date().toISOString();
+    target.updatedAt = now;
     setLocalCache(STORAGE_KEY_ORDERS, cached);
   }
 
-  // Update in Firestore
-  try {
-    const docRef = doc(db, ORDERS_COLLECTION, orderId);
-    const updatePayload: Record<string, any> = {
-      status,
-      updatedAt: new Date().toISOString(),
-    };
-    if (paymentStatus) {
-      updatePayload.paymentStatus = paymentStatus;
-    }
-    await updateDoc(docRef, updatePayload);
-  } catch (error) {
-    console.warn('Error updating order status in Firestore:', error);
+  const updatePayload: Record<string, any> = {
+    status,
+    updatedAt: now,
+  };
+  if (paymentStatus) {
+    updatePayload.paymentStatus = paymentStatus;
   }
+
+  // Update in BOTH Firestore and server backup
+  await Promise.allSettled([
+    updateDoc(doc(db, ORDERS_COLLECTION, orderId), updatePayload).catch((error) => {
+      console.warn('Error updating order status in Firestore:', error);
+    }),
+    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, paymentStatus }),
+    }).catch((error) => {
+      console.warn('Error updating order status in server backup:', error);
+    }),
+  ]);
 }
 
 export async function deleteOrder(orderId: string): Promise<void> {
@@ -953,12 +1124,17 @@ export async function deleteOrder(orderId: string): Promise<void> {
   const filtered = cached.filter((o) => o.id !== orderId);
   setLocalCache(STORAGE_KEY_ORDERS, filtered);
 
-  // Delete from Firestore
-  try {
-    await deleteDoc(doc(db, ORDERS_COLLECTION, orderId));
-  } catch (error) {
-    console.warn('Error deleting order in Firestore:', error);
-  }
+  // Delete from BOTH Firestore and server backup
+  await Promise.allSettled([
+    deleteDoc(doc(db, ORDERS_COLLECTION, orderId)).catch((error) => {
+      console.warn('Error deleting order in Firestore:', error);
+    }),
+    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+      method: 'DELETE',
+    }).catch((error) => {
+      console.warn('Error deleting order in server backup:', error);
+    }),
+  ]);
 }
 
 // =================== SETTINGS SERVICES ===================

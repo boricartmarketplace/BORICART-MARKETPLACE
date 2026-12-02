@@ -957,13 +957,16 @@ function fireScopedMetaEvent(
   eventName: string,
   payload?: Record<string, any>,
   isCustom = false,
-  meta?: { pageName?: string; pagePath?: string }
+  meta?: { pageName?: string; pagePath?: string; eventID?: string }
 ) {
   targets.forEach(({ id, scope }) => {
     if (typeof window !== 'undefined' && window.fbq) {
       try {
         const cmd = isCustom ? 'trackSingleCustom' : 'trackSingle';
-        if (payload && Object.keys(payload).length > 0) {
+        const hasPayload = Boolean(payload && Object.keys(payload).length > 0);
+        if (meta?.eventID) {
+          window.fbq(cmd, id, eventName, hasPayload ? payload : {}, { eventID: meta.eventID });
+        } else if (hasPayload) {
           window.fbq(cmd, id, eventName, payload);
         } else {
           window.fbq(cmd, id, eventName);
@@ -1317,25 +1320,107 @@ export function trackInitiateCheckout(itemsCount: number, totalAmount: number, p
   });
 }
 
+const FIRED_PURCHASES_SESSION_KEY = 'boricart_fired_purchases';
+const firedPurchaseOrderKeys = new Set<string>();
+
+function hasPurchaseAlreadyFired(orderKey: string): boolean {
+  if (!orderKey) return false;
+  if (firedPurchaseOrderKeys.has(orderKey)) return true;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(FIRED_PURCHASES_SESSION_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.includes(orderKey)) {
+          firedPurchaseOrderKeys.add(orderKey);
+          return true;
+        }
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted WebViews
+  }
+  return false;
+}
+
+function markPurchaseAsFired(orderKey: string): void {
+  if (!orderKey) return;
+  firedPurchaseOrderKeys.add(orderKey);
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(FIRED_PURCHASES_SESSION_KEY);
+      const parsed: string[] = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed) && !parsed.includes(orderKey)) {
+        parsed.push(orderKey);
+        window.sessionStorage.setItem(FIRED_PURCHASES_SESSION_KEY, JSON.stringify(parsed.slice(-50)));
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted WebViews
+  }
+}
+
+function mergeResolvedPixelTargets(a: ResolvedPagePixels, b: ResolvedPagePixels): ResolvedPagePixels {
+  const dedupe = (list: ScopedPixelTarget[]) => {
+    const map = new Map<string, PixelScope>();
+    list.forEach((item) => {
+      if (item.id && !map.has(item.id)) map.set(item.id, item.scope);
+    });
+    return Array.from(map.entries()).map(([id, scope]) => ({ id, scope }));
+  };
+
+  return {
+    facebook: dedupe([...a.facebook, ...b.facebook]),
+    google: dedupe([...a.google, ...b.google]),
+    tiktok: dedupe([...a.tiktok, ...b.tiktok]),
+    pinterest: dedupe([...a.pinterest, ...b.pinterest]),
+    customEvents: [...a.customEvents, ...b.customEvents],
+  };
+}
+
 /**
- * Track Purchase event on order completion (fires to Global, Order/Checkout Page, All-Product-Pages, AND Product-Specific pixels).
+ * Track Purchase event ONCE per unique order on order completion.
+ * Deduplicates across both ProductDetailPage/CheckoutPage and OrderConfirmationPage
+ * so a single order never fires 2 conversions in Meta Ads Manager.
  */
 export function trackPurchase(order: Order, product?: Product | null) {
-  const resolved = resolveActivePixelsForContext({
+  const dedupeKey = String(order.orderNumber || order.id || '').trim();
+  if (dedupeKey && hasPurchaseAlreadyFired(dedupeKey)) {
+    return;
+  }
+  if (dedupeKey) {
+    markPurchaseAsFired(dedupeKey);
+  }
+
+  const resolvedProductCtx = resolveActivePixelsForContext({
     ...currentPageContext,
-    pageKey: product ? 'product' : 'order-confirmation',
+    pageKey: product ? 'product' : currentPageContext.pageKey || 'checkout',
     product: product || currentPageContext.product,
   });
+  const resolvedConfirmationCtx = resolveActivePixelsForContext({
+    ...currentPageContext,
+    pageKey: 'order-confirmation',
+    product: product || currentPageContext.product,
+  });
+  const resolved = mergeResolvedPixelTargets(resolvedProductCtx, resolvedConfirmationCtx);
   ensureResolvedPixelsInitialized(resolved);
 
-  fireScopedMetaEvent(resolved.facebook, 'Purchase', {
-    value: order.totalAmount,
-    currency: 'NGN',
-    content_type: 'product',
-    content_ids: order.items.map((i) => i.productId),
-    num_items: order.items.length,
-    order_id: order.orderNumber,
-  });
+  const eventID = dedupeKey ? `purchase_${dedupeKey}` : undefined;
+
+  fireScopedMetaEvent(
+    resolved.facebook,
+    'Purchase',
+    {
+      value: order.totalAmount,
+      currency: 'NGN',
+      content_type: 'product',
+      content_ids: order.items.map((i) => i.productId),
+      num_items: order.items.length,
+      order_id: order.orderNumber,
+    },
+    false,
+    { eventID }
+  );
 
   fireScopedGoogleEvent(resolved.google, 'purchase', {
     transaction_id: order.orderNumber,

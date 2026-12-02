@@ -18,7 +18,7 @@ import { useCart } from '../context/CartContext';
 import { formatNaira, createOrder } from '../firebase/services';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { Order, StoreSettings } from '../types';
-import { trackInitiateCheckout, trackPurchase } from '../services/pixelService';
+import { trackInitiateCheckout, trackPurchase, getAdAttribution } from '../services/pixelService';
 import { calculateDeliveryFee } from '../firebase/services';
 
 interface CheckoutPageProps {
@@ -110,6 +110,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     setIsSubmitting(true);
 
     try {
+      const attribution = getAdAttribution();
       const orderPayload = {
         customerName: formData.fullName.trim(),
         phone: formData.phone.trim(),
@@ -129,6 +130,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         deliveryFee: effectiveDeliveryFee,
         totalAmount: grandTotal,
         notes: formData.notes.trim() || undefined,
+        utmSource: attribution?.utmSource,
+        utmMedium: attribution?.utmMedium,
+        utmCampaign: attribution?.utmCampaign,
+        utmContent: attribution?.utmContent,
+        utmTerm: attribution?.utmTerm,
+        fbclid: attribution?.fbclid,
+        ttclid: attribution?.ttclid,
+        gclid: attribution?.gclid,
       };
 
       const savedOrder = await createOrder(orderPayload);

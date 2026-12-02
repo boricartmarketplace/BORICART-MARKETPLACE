@@ -26,6 +26,7 @@ import {
   getStoreSettings,
   getInitialFastProducts,
   subscribeToProduct,
+  subscribeToOrders,
   recordPageVisit,
 } from './firebase/services';
 import { DEFAULT_SETTINGS, INITIAL_PRODUCTS, INITIAL_CATEGORIES } from './data/initialCatalog';
@@ -281,6 +282,15 @@ function MainApp() {
 
     return () => unsubscribe();
   }, [currentRoute, routeParams.slug, routeParams.id]);
+
+  // Real-time live order subscription when viewing Admin Dashboard so orders appear immediately
+  useEffect(() => {
+    if (!isAdmin && currentRoute !== 'admin-dashboard') return;
+    const unsubscribe = subscribeToOrders((liveOrders) => {
+      setOrders(liveOrders);
+    });
+    return () => unsubscribe();
+  }, [isAdmin, currentRoute]);
 
   // Automatic storefront traffic, per-link visits & traffic source analytics recorder
   const lastTrackedVisitRef = useRef<{ key: string; at: number } | null>(null);
