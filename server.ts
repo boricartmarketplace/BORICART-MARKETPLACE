@@ -467,6 +467,10 @@ function extractProductSlug(urlPath: string): string | null {
 // Mount Vite or serve static assets
 async function startServer() {
   if (process.env.NODE_ENV === 'production') {
+    app.get(['/admin', '/admin/*', '/admin-login', '/admin-dashboard'], (_req, res) => {
+      res.sendFile(path.resolve('dist/index.html'));
+    });
+
     app.use(express.static(path.resolve('dist')));
 
     // Intercept product routes in production for OpenGraph previews

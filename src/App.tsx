@@ -60,16 +60,21 @@ function parseRouteFromLocation(isAdminUser: boolean): { route: string; params: 
   const pLower = pathname.toLowerCase();
   const hLower = hash.toLowerCase();
 
-  // 1. Dedicated Admin Portal Links (/admin, /admin-login, /admin-dashboard, #admin, ?admin=true)
+  // 1. Dedicated Admin Portal Links (/admin, /admin-login, /admin-dashboard, #admin, #/admin, ?admin=1)
   if (
     pLower === '/admin' ||
     pLower.startsWith('/admin/') ||
     pLower === '/admin-login' ||
     pLower === '/admin-dashboard' ||
     hLower === '#admin' ||
+    hLower === '#/admin' ||
+    hLower.startsWith('#/admin/') ||
     hLower === '#dashboard' ||
+    hLower === '#/dashboard' ||
     hLower === '#admin-login' ||
+    hLower === '#/admin-login' ||
     hLower === '#admin-dashboard' ||
+    hLower === '#/admin-dashboard' ||
     search.has('admin')
   ) {
     return { route: isAdminUser ? 'admin-dashboard' : 'admin-login', params: {} };
