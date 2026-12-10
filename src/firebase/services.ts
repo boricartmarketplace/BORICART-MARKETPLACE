@@ -1198,28 +1198,68 @@ export async function createOrder(
     console.warn('Order event dispatch notice:', e);
   }
 
-  // 4. Update stock counts asynchronously (never blocks order completion)
-  if (firestoreOk) {
-    Promise.allSettled(
+  // 4. Update product stock counts (and offlineSoldCount for manual offline sales)
+  const syncProductInventoryOnSale = async () => {
+    const cachedProducts = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+    let cacheChanged = false;
+
+    await Promise.allSettled(
       order.items.map(async (item) => {
+        // Update local cache immediately
+        const cachedIdx = cachedProducts.findIndex((p) => p.id === item.productId);
+        if (cachedIdx >= 0) {
+          const curProd = cachedProducts[cachedIdx];
+          const nextStock = Math.max(0, (curProd.stockQuantity || 0) - item.quantity);
+          const nextStatus: Product['stockStatus'] =
+            nextStock === 0 ? 'out_of_stock' : nextStock <= 5 ? 'low_stock' : 'in_stock';
+          const nextOfflineSold =
+            order.channel === 'offline'
+              ? (curProd.offlineSoldCount || 0) + item.quantity
+              : curProd.offlineSoldCount;
+          cachedProducts[cachedIdx] = {
+            ...curProd,
+            stockQuantity: nextStock,
+            stockStatus: nextStatus,
+            ...(nextOfflineSold !== undefined ? { offlineSoldCount: nextOfflineSold } : {}),
+            updatedAt: now,
+          };
+          cacheChanged = true;
+        }
+
+        if (!firestoreOk) return;
         try {
           const prodRef = doc(db, PRODUCTS_COLLECTION, item.productId);
           const prodSnap = await getDoc(prodRef);
           if (prodSnap.exists()) {
-            const currentStock = prodSnap.data().stockQuantity || 0;
+            const pData = prodSnap.data();
+            const currentStock = pData.stockQuantity || 0;
             const newStock = Math.max(0, currentStock - item.quantity);
             const newStatus = newStock === 0 ? 'out_of_stock' : newStock <= 5 ? 'low_stock' : 'in_stock';
-            await updateDoc(prodRef, {
+            const updateFields: Record<string, any> = {
               stockQuantity: newStock,
               stockStatus: newStatus,
               updatedAt: now,
-            });
+            };
+            if (order.channel === 'offline') {
+              updateFields.offlineSoldCount = (pData.offlineSoldCount || 0) + item.quantity;
+            }
+            await updateDoc(prodRef, updateFields);
           }
         } catch (e) {
           console.warn('Could not update stock for item:', item.productId, e);
         }
       })
     );
+
+    if (cacheChanged) {
+      setLocalCache(STORAGE_KEY_PRODUCTS, cachedProducts);
+    }
+  };
+
+  if (order.channel === 'offline') {
+    await syncProductInventoryOnSale();
+  } else {
+    void syncProductInventoryOnSale();
   }
 
   return order;

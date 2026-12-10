@@ -40,6 +40,7 @@ import {
   Zap,
   Activity,
   Star,
+  Store,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminRole, PixelSettings, HeroAdSlide } from '../../types';
@@ -70,6 +71,7 @@ import { AdLinksCampaignTab } from './AdLinksCampaignTab';
 import { TrafficAnalyticsTab } from './TrafficAnalyticsTab';
 import { SalesPageManagerTab } from './SalesPageManagerTab';
 import { ProductReviewsTab } from './ProductReviewsTab';
+import { OfflineSalesTab } from './OfflineSalesTab';
 import { generateShareUrl, initPixels } from '../../services/pixelService';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
 
@@ -85,6 +87,7 @@ interface AdminDashboardProps {
 type TabType =
   | 'overview'
   | 'products'
+  | 'offline-sales'
   | 'sales-editor'
   | 'reviews'
   | 'categories'
@@ -105,7 +108,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onRefreshData,
   onNavigate,
 }) => {
-  const { user, logout, adminRole, staffUser, switchRole } = useAuth();
+  const { user, logout, adminRole, baseRole, staffUser, switchRole } = useAuth();
+  const isStoreKeeper = adminRole === 'store_keeper';
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [todayVisitorCount, setTodayVisitorCount] = useState<number>(0);
   const [todayViewCount, setTodayViewCount] = useState<number>(0);
@@ -123,11 +127,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Role permissions:
   // - overall_admin: all tabs
-  // - store_keeper: overview, products, categories, traffic, pixels, profit-reports, ad-links
+  // - store_keeper (Shopkeeper): overview, products (add only, no edit/delete), offline-sales, categories (view/add only), profit-reports
   // - order_dispatcher: overview, orders
   const allowedTabs = useMemo(() => {
     if (adminRole === 'store_keeper') {
-      return ['overview', 'products', 'sales-editor', 'reviews', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
+      return ['overview', 'products', 'offline-sales', 'categories', 'profit-reports'] as TabType[];
     }
     if (adminRole === 'order_dispatcher') {
       return ['overview', 'orders'] as TabType[];
@@ -135,6 +139,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return [
       'overview',
       'products',
+      'offline-sales',
       'sales-editor',
       'reviews',
       'categories',
@@ -158,6 +163,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // POS Walk-in / Offline modal state
   const [isOfflinePosOpen, setIsOfflinePosOpen] = useState(false);
+  const [posPreselectedProduct, setPosPreselectedProduct] = useState<Product | null>(null);
 
   // Product modals state
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -176,6 +182,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [orderChannelFilter, setOrderChannelFilter] = useState<'all' | 'online' | 'offline'>('all');
 
   // Settings form state (Delivery Details & Support)
   const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber);
@@ -362,6 +369,78 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const totalRevenue = orders.reduce((sum, o) => sum + (o.paymentStatus === 'paid' ? o.totalAmount : 0), 0);
   const pendingOrders = orders.filter((o) => o.status === 'pending').length;
 
+  // Separated Online vs Offline Sales Metrics
+  const salesOverview = useMemo(() => {
+    const activeOrders = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'failed_delivery');
+    const onlineOrders = activeOrders.filter((o) => o.channel !== 'offline');
+    const offlineOrders = activeOrders.filter((o) => o.channel === 'offline');
+
+    const onlineSalesTotal = onlineOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const onlinePaidTotal = onlineOrders
+      .filter((o) => o.paymentStatus === 'paid')
+      .reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const onlineUnitsSold = onlineOrders.reduce(
+      (s, o) => s + o.items.reduce((q, i) => q + (i.quantity || 0), 0),
+      0
+    );
+
+    const offlineOrderSalesTotal = offlineOrders.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const offlineOrderUnitsSold = offlineOrders.reduce(
+      (s, o) => s + o.items.reduce((q, i) => q + (i.quantity || 0), 0),
+      0
+    );
+
+    const onlineUnitsByProduct = new Map<string, number>();
+    onlineOrders.forEach((ord) => {
+      ord.items.forEach((it) => {
+        onlineUnitsByProduct.set(
+          it.productId,
+          (onlineUnitsByProduct.get(it.productId) || 0) + (it.quantity || 0)
+        );
+      });
+    });
+
+    const offlineUnitsByProduct = new Map<string, number>();
+    offlineOrders.forEach((ord) => {
+      ord.items.forEach((it) => {
+        offlineUnitsByProduct.set(
+          it.productId,
+          (offlineUnitsByProduct.get(it.productId) || 0) + (it.quantity || 0)
+        );
+      });
+    });
+
+    let extraManualUnits = 0;
+    let extraManualRevenue = 0;
+    products.forEach((p) => {
+      const fromPos = offlineUnitsByProduct.get(p.id) || 0;
+      const storedManual = p.offlineSoldCount || 0;
+      if (storedManual > fromPos) {
+        const diff = storedManual - fromPos;
+        extraManualUnits += diff;
+        extraManualRevenue += diff * (p.offlinePrice || p.promotionalPrice || p.regularPrice || 0);
+      }
+    });
+
+    const offlineSalesTotal = offlineOrderSalesTotal + extraManualRevenue;
+    const offlineUnitsSold = offlineOrderUnitsSold + extraManualUnits;
+
+    return {
+      combinedSalesTotal: onlineSalesTotal + offlineSalesTotal,
+      combinedOrdersCount: onlineOrders.length + offlineOrders.length,
+      combinedUnitsSold: onlineUnitsSold + offlineUnitsSold,
+      onlineSalesTotal,
+      onlinePaidTotal,
+      onlineOrdersCount: onlineOrders.length,
+      onlineUnitsSold,
+      offlineSalesTotal,
+      offlineOrdersCount: offlineOrders.length,
+      offlineUnitsSold,
+      onlineUnitsByProduct,
+      offlineUnitsByProduct,
+    };
+  }, [orders, products]);
+
   // Filtered Products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
@@ -384,6 +463,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Filtered Orders
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
+      if (orderChannelFilter === 'online' && o.channel === 'offline') return false;
+      if (orderChannelFilter === 'offline' && o.channel !== 'offline') return false;
       if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
       if (orderSearch.trim()) {
         const q = orderSearch.toLowerCase();
@@ -396,10 +477,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       return true;
     });
-  }, [orders, orderStatusFilter, orderSearch]);
+  }, [orders, orderChannelFilter, orderStatusFilter, orderSearch]);
 
   // Handle Product Save
   const handleSaveProduct = async (productData: Partial<Product> & { name: string }) => {
+    if (isStoreKeeper && productData.id && products.some((p) => p.id === productData.id)) {
+      const msg = 'Shopkeepers can only add new products and cannot update existing products.';
+      showActionNotice('error', msg);
+      throw new Error(msg);
+    }
     try {
       const saved = await saveProduct(productData);
       await onRefreshData();
@@ -416,11 +502,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Trigger Product Delete Modal
   const handleDeleteProduct = (id: string, name: string) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers do not have permission to delete products.');
+      return;
+    }
     setDeleteConfirm({ isOpen: true, type: 'product', id, name });
   };
 
   // Toggle publish / unpublish
   const handleTogglePublish = async (product: Product) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers cannot update existing products.');
+      return;
+    }
     try {
       const newStatus = product.status === 'published' ? 'draft' : 'published';
       await saveProduct({
@@ -439,6 +533,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Inline save for Cost Price (Imported / Local) & Sold Offline columns
   const handleQuickSaveProductMetrics = async (prod: Product) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers cannot update existing products. Use Record Offline Sale instead.');
+      return;
+    }
     const rawImported =
       importedCostDrafts[prod.id] !== undefined
         ? importedCostDrafts[prod.id]
@@ -512,6 +610,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Handle Category Save
   const handleSaveCategory = async (catData: Partial<Category> & { name: string }) => {
+    if (isStoreKeeper && catData.id && categories.some((c) => c.id === catData.id)) {
+      showActionNotice('error', 'Shopkeepers cannot update existing categories.');
+      return;
+    }
     try {
       const saved = await saveCategory(catData);
       await onRefreshData();
@@ -527,12 +629,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Trigger Category Delete Modal
   const handleDeleteCategory = (id: string, name: string) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers do not have permission to delete categories.');
+      return;
+    }
     setDeleteConfirm({ isOpen: true, type: 'category', id, name });
   };
 
   // Execute Confirmed Delete or Action
   const handleExecuteConfirmedAction = async () => {
     if (!deleteConfirm) return;
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers do not have permission to delete records.');
+      setDeleteConfirm(null);
+      return;
+    }
 
     if (deleteConfirm.type === 'product' && deleteConfirm.id) {
       try {
@@ -810,23 +921,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="flex items-center gap-3">
-              {/* Role Switcher for Admin previewing */}
-              <div className="hidden md:flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-xl border border-gray-700">
-                <span className="text-[10px] text-gray-400 font-bold uppercase">Role:</span>
-                <select
-                  value={adminRole}
-                  onChange={(e) => switchRole(e.target.value as AdminRole)}
-                  className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer"
-                  title="Switch current view role to test access privileges"
-                >
-                  <option value="overall_admin" className="bg-gray-900 text-white">Overall Admin (All)</option>
-                  <option value="store_keeper" className="bg-gray-900 text-white">Store Keeper (Products)</option>
-                  <option value="order_dispatcher" className="bg-gray-900 text-white">Order Dispatcher (Orders)</option>
-                </select>
-              </div>
+              {/* Role Switcher for Overall Admin previewing */}
+              {baseRole === 'overall_admin' && (
+                <div className="hidden md:flex items-center gap-1.5 bg-gray-800/80 px-2 py-1 rounded-xl border border-gray-700">
+                  <span className="text-[10px] text-gray-400 font-bold uppercase">Role:</span>
+                  <select
+                    value={adminRole}
+                    onChange={(e) => switchRole(e.target.value as AdminRole)}
+                    className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer"
+                    title="Switch current view role to test access privileges"
+                  >
+                    <option value="overall_admin" className="bg-gray-900 text-white">Overall Admin (All)</option>
+                    <option value="store_keeper" className="bg-gray-900 text-white">Shopkeeper (Add + Offline POS)</option>
+                    <option value="order_dispatcher" className="bg-gray-900 text-white">Order Dispatcher (Orders)</option>
+                  </select>
+                </div>
+              )}
 
               <button
-                onClick={() => setIsOfflinePosOpen(true)}
+                onClick={() => {
+                  setPosPreselectedProduct(null);
+                  setIsOfflinePosOpen(true);
+                }}
                 className="flex items-center gap-1.5 bg-[#F5A623] hover:bg-[#D98200] text-black font-extrabold text-xs px-3 py-1.5 rounded-xl shadow-xs transition-all cursor-pointer"
                 title="Record Walk-in Store / Offline POS Sale"
               >
@@ -898,6 +1014,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             >
               <span>Products</span>
               <span className="text-[10px] bg-gray-800 px-1.5 py-0.5 rounded-full">{totalProducts}</span>
+            </button>
+          )}
+
+          {allowedTabs.includes('offline-sales') && (
+            <button
+              onClick={() => setActiveTab('offline-sales')}
+              className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'offline-sales'
+                  ? 'border-[#F5A623] text-[#F5A623]'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5 text-[#F5A623]" />
+              <span>Offline Sales</span>
+              <span className="text-[10px] bg-emerald-900/70 text-emerald-300 px-1.5 py-0.5 rounded-full">
+                {salesOverview.offlineOrdersCount}
+              </span>
             </button>
           )}
 
@@ -1145,7 +1278,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {formatNaira(totalRevenue)}
                   </div>
                   <span className="text-xs text-gray-400 font-semibold">
-                    From confirmed deliveries
+                    From paid deliveries &amp; POS
                   </span>
                 </div>
                 <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -1153,6 +1286,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Total Sales Breakdown: Separated into Online vs Offline */}
+            {adminRole !== 'order_dispatcher' && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
+                <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex items-center justify-between">
+                  <div>
+                    <span className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">
+                      Total Sales (Online + Offline)
+                    </span>
+                    <div className="text-2xl font-black text-[#333333] mt-1 tabular-nums">
+                      {formatNaira(salesOverview.combinedSalesTotal)}
+                    </div>
+                    <span className="text-xs text-gray-600 font-semibold block mt-0.5">
+                      {salesOverview.combinedOrdersCount} total sales • {salesOverview.combinedUnitsSold} units sold
+                    </span>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#F5A623] flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-6 h-6" />
+                  </div>
+                </div>
+
+                <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-xs flex items-center justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-blue-700 font-bold uppercase tracking-wider">
+                        Online Sales
+                      </span>
+                      <span className="text-[9px] font-black bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded uppercase">
+                        Auto
+                      </span>
+                    </div>
+                    <div className="text-2xl font-black text-gray-900 mt-1 tabular-nums">
+                      {formatNaira(salesOverview.onlineSalesTotal)}
+                    </div>
+                    <span className="text-xs text-blue-700 font-semibold block mt-0.5">
+                      {salesOverview.onlineOrdersCount} online orders • {salesOverview.onlineUnitsSold} units
+                    </span>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <Globe className="w-6 h-6" />
+                  </div>
+                </div>
+
+                <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-xs flex items-center justify-between">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-emerald-700 font-bold uppercase tracking-wider">
+                        Offline Sales
+                      </span>
+                      <span className="text-[9px] font-black bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded uppercase">
+                        Manual
+                      </span>
+                    </div>
+                    <div className="text-2xl font-black text-emerald-700 mt-1 tabular-nums">
+                      {formatNaira(salesOverview.offlineSalesTotal)}
+                    </div>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-xs text-emerald-700 font-semibold">
+                        {salesOverview.offlineOrdersCount} offline sales • {salesOverview.offlineUnitsSold} units
+                      </span>
+                      {allowedTabs.includes('offline-sales') && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('offline-sales')}
+                          className="text-[10px] font-black text-[#D98200] hover:underline cursor-pointer"
+                        >
+                          Record →
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <Store className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Today's Traffic & Pixel Quick Strip */}
             {allowedTabs.includes('traffic') && (
@@ -1240,8 +1450,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="py-3.5 flex items-center justify-between gap-4 hover:bg-gray-50/70 p-2 rounded-xl cursor-pointer transition-colors"
                       >
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-bold text-xs text-[#333333]">{ord.orderNumber}</span>
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${
+                                ord.channel === 'offline'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-blue-100 text-blue-800'
+                              }`}
+                            >
+                              {ord.channel === 'offline' ? 'Offline' : 'Online'}
+                            </span>
                             <span className="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold uppercase">
                               {ord.status}
                             </span>
@@ -1277,7 +1496,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div className="space-y-2.5">
                   <button
-                    onClick={() => setIsOfflinePosOpen(true)}
+                    onClick={() => {
+                      setPosPreselectedProduct(null);
+                      setIsOfflinePosOpen(true);
+                    }}
                     className="w-full bg-[#1F1F1F] hover:bg-black text-[#F5A623] border border-[#F5A623]/50 font-bold p-3 rounded-2xl flex items-center justify-center gap-2 text-xs shadow-xs transition-all cursor-pointer"
                   >
                     <Receipt className="w-4 h-4 text-[#F5A623]" />
@@ -1298,9 +1520,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       onClick={() => {
                         setEditingProduct(null);
+                        setProductModalOfferMode('single');
                         setIsProductModalOpen(true);
                       }}
-                      className="w-full bg-[#F5A623] hover:bg-[#D98200] text-white font-bold p-3 rounded-2xl flex items-center justify-center gap-2 text-xs shadow-xs transition-all"
+                      className="w-full bg-[#F5A623] hover:bg-[#D98200] text-white font-bold p-3 rounded-2xl flex items-center justify-center gap-2 text-xs shadow-xs transition-all cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add New Product</span>
@@ -1371,6 +1594,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB 2: PRODUCTS MANAGEMENT */}
         {activeTab === 'products' && (
           <div className="space-y-6">
+            {isStoreKeeper && (
+              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-blue-900">
+                <div className="flex items-start gap-2.5">
+                  <Package className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="font-extrabold block">Shopkeeper Mode (Add Products &amp; Record Offline Sales)</strong>
+                    <span className="text-blue-700">
+                      You can add new products and record manual offline sales here. Editing or deleting existing products is restricted to the Overall Admin.
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('offline-sales')}
+                  className="bg-blue-700 hover:bg-blue-800 text-white font-bold px-4 py-2 rounded-xl text-xs whitespace-nowrap cursor-pointer"
+                >
+                  Open Offline Sales Desk →
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-3xl border border-gray-100 shadow-xs">
               <div className="flex flex-1 items-center gap-3">
                 <div className="relative flex-1 max-w-md">
@@ -1419,6 +1663,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <Plus className="w-4 h-4" />
                   <span>Create Bundle Offer</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPosPreselectedProduct(null);
+                    setIsOfflinePosOpen(true);
+                  }}
+                  className="bg-[#1F1F1F] hover:bg-black text-[#F5A623] font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>Record Offline Sale</span>
+                </button>
               </div>
             </div>
 
@@ -1434,7 +1689,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <th className="py-4 px-3">Price (NGN)</th>
                       <th className="py-4 px-3">Cost Price (Imported / Local)</th>
                       <th className="py-4 px-3">Stock</th>
-                      <th className="py-4 px-3">Sold Offline</th>
+                      <th className="py-4 px-3">Sold Offline / Online</th>
                       <th className="py-4 px-3">Status</th>
                       <th className="py-4 px-5 text-right">Actions</th>
                     </tr>
@@ -1475,6 +1730,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           : typeof prod.deliveryDiscountPercent === 'number'
                           ? prod.deliveryDiscountPercent
                           : 0;
+
+                        const onlineSoldForProd = salesOverview.onlineUnitsByProduct.get(prod.id) || 0;
+                        const offlineOrderUnits = salesOverview.offlineUnitsByProduct.get(prod.id) || 0;
+                        const offlineSoldDisplay = Math.max(offlineOrderUnits, prod.offlineSoldCount ?? 0);
 
                         return (
                         <tr key={prod.id} className="hover:bg-gray-50/60 transition-colors">
@@ -1562,51 +1821,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                           {/* Cost Price (Imported & Locally Sourced) */}
                           <td className="py-3 px-3">
-                            <div className="space-y-1 min-w-[148px]">
-                              <div className="flex items-center gap-1">
-                                <span className="text-[10px] font-bold text-indigo-700 w-10 shrink-0">Imp ₦</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  placeholder={prod.costPrice ? String(prod.costPrice) : '0'}
-                                  value={importedDraft}
-                                  onChange={(e) =>
-                                    setImportedCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
-                                  }
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      handleQuickSaveProductMetrics(prod);
-                                    }
-                                  }}
-                                  className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
-                                />
+                            {isStoreKeeper ? (
+                              <div className="space-y-0.5 text-[11px] min-w-[120px]">
+                                {typeof prod.importedCostPrice === 'number' && (
+                                  <div className="text-indigo-700 font-bold">
+                                    Imp: {formatNaira(prod.importedCostPrice)}
+                                  </div>
+                                )}
+                                {typeof prod.localCostPrice === 'number' && (
+                                  <div className="text-emerald-700 font-bold">
+                                    Loc: {formatNaira(prod.localCostPrice)}
+                                  </div>
+                                )}
+                                {typeof prod.costPrice === 'number' &&
+                                  prod.costPrice > 0 &&
+                                  prod.importedCostPrice === undefined &&
+                                  prod.localCostPrice === undefined && (
+                                    <div className="text-gray-700 font-bold">
+                                      {formatNaira(prod.costPrice)}
+                                    </div>
+                                  )}
+                                {prod.importedCostPrice === undefined &&
+                                  prod.localCostPrice === undefined &&
+                                  (!prod.costPrice || prod.costPrice === 0) && (
+                                    <span className="text-gray-400">—</span>
+                                  )}
                               </div>
-                              <div className="flex items-center gap-1">
-                                <span className="text-[10px] font-bold text-emerald-700 w-10 shrink-0">Loc ₦</span>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  placeholder="0"
-                                  value={localDraft}
-                                  onChange={(e) =>
-                                    setLocalCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
-                                  }
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      e.preventDefault();
-                                      handleQuickSaveProductMetrics(prod);
+                            ) : (
+                              <div className="space-y-1 min-w-[148px]">
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[10px] font-bold text-indigo-700 w-10 shrink-0">Imp ₦</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder={prod.costPrice ? String(prod.costPrice) : '0'}
+                                    value={importedDraft}
+                                    onChange={(e) =>
+                                      setImportedCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
                                     }
-                                  }}
-                                  className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
-                                />
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleQuickSaveProductMetrics(prod);
+                                      }
+                                    }}
+                                    className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[10px] font-bold text-emerald-700 w-10 shrink-0">Loc ₦</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="0"
+                                    value={localDraft}
+                                    onChange={(e) =>
+                                      setLocalCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleQuickSaveProductMetrics(prod);
+                                      }
+                                    }}
+                                    className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                                  />
+                                </div>
+                                {typeof prod.costPrice === 'number' && prod.costPrice > 0 && (
+                                  <span className="text-[9px] text-gray-400 block">
+                                    Active COGS: {formatNaira(prod.costPrice)}
+                                  </span>
+                                )}
                               </div>
-                              {typeof prod.costPrice === 'number' && prod.costPrice > 0 && (
-                                <span className="text-[9px] text-gray-400 block">
-                                  Active COGS: {formatNaira(prod.costPrice)}
-                                </span>
-                              )}
-                            </div>
+                            )}
                           </td>
 
                           <td className="py-3 px-3">
@@ -1623,96 +1910,168 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </span>
                           </td>
 
-                          {/* Sold Offline Input Column */}
+                          {/* Sold Offline (Manual) & Sold Online (Auto) Column */}
                           <td className="py-3 px-3">
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={offlineSoldDraft}
-                                onChange={(e) =>
-                                  setOfflineSoldDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleQuickSaveProductMetrics(prod);
-                                  }
-                                }}
-                                aria-label={`Units sold offline for ${prod.name}`}
-                                className="w-16 text-xs font-extrabold text-center bg-gray-50 border border-gray-200 rounded-lg px-1.5 py-1 focus:bg-white focus:outline-none focus:border-[#F5A623]"
-                              />
-                              {hasRowEdits && (
-                                <button
-                                  type="button"
-                                  disabled={savingProductRowId === prod.id}
-                                  onClick={() => handleQuickSaveProductMetrics(prod)}
-                                  className="px-2 py-1 bg-[#F5A623] hover:bg-[#D98200] text-white text-[10px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
-                                >
-                                  {savingProductRowId === prod.id ? '...' : 'Save'}
-                                </button>
-                              )}
-                            </div>
+                            {isStoreKeeper ? (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="bg-emerald-50 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                    {offlineSoldDisplay} Offline
+                                  </span>
+                                  <span className="bg-blue-50 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                                    {onlineSoldForProd} Online
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={offlineSoldDraft}
+                                    onChange={(e) =>
+                                      setOfflineSoldDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleQuickSaveProductMetrics(prod);
+                                      }
+                                    }}
+                                    aria-label={`Units sold offline for ${prod.name}`}
+                                    className="w-16 text-xs font-extrabold text-center bg-gray-50 border border-gray-200 rounded-lg px-1.5 py-1 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                                  />
+                                  {hasRowEdits && (
+                                    <button
+                                      type="button"
+                                      disabled={savingProductRowId === prod.id}
+                                      onClick={() => handleQuickSaveProductMetrics(prod)}
+                                      className="px-2 py-1 bg-[#F5A623] hover:bg-[#D98200] text-white text-[10px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                                    >
+                                      {savingProductRowId === prod.id ? '...' : 'Save'}
+                                    </button>
+                                  )}
+                                </div>
+                                <span className="text-[10px] font-bold text-blue-700 block">
+                                  Online (Auto): {onlineSoldForProd}
+                                </span>
+                              </div>
+                            )}
                           </td>
 
                           <td className="py-3 px-3">
-                            <button
-                              onClick={() => handleTogglePublish(prod)}
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
-                                prod.status === 'published'
-                                  ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                  : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                              }`}
-                              title="Click to toggle publish status"
-                            >
-                              {prod.status === 'published' ? (
-                                <>
-                                  <Eye className="w-3 h-3" />
-                                  <span>Published</span>
-                                </>
-                              ) : (
-                                <>
-                                  <EyeOff className="w-3 h-3" />
-                                  <span>Draft</span>
-                                </>
-                              )}
-                            </button>
+                            {isStoreKeeper ? (
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                                  prod.status === 'published'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-gray-200 text-gray-700'
+                                }`}
+                              >
+                                {prod.status === 'published' ? (
+                                  <>
+                                    <Eye className="w-3 h-3" />
+                                    <span>Published</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <EyeOff className="w-3 h-3" />
+                                    <span>Draft</span>
+                                  </>
+                                )}
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => handleTogglePublish(prod)}
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
+                                  prod.status === 'published'
+                                    ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                }`}
+                                title="Click to toggle publish status"
+                              >
+                                {prod.status === 'published' ? (
+                                  <>
+                                    <Eye className="w-3 h-3" />
+                                    <span>Published</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <EyeOff className="w-3 h-3" />
+                                    <span>Draft</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
                           </td>
 
                           <td className="py-3 px-5 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <button
-                                onClick={() => {
-                                  setSalesEditorProductId(prod.id);
-                                  setActiveTab('sales-editor');
-                                }}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#B45309] border border-amber-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
-                                title="Edit Sales Page, Packages, Prices & Custom Columns"
-                              >
-                                <Sliders className="w-3.5 h-3.5" />
-                                <span>Sales Page</span>
-                              </button>
+                            {isStoreKeeper ? (
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={prod.stockQuantity <= 0}
+                                  onClick={() => {
+                                    setPosPreselectedProduct(prod);
+                                    setIsOfflinePosOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#1F1F1F] hover:bg-black text-[#F5A623] rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                                  title="Record offline sale for this product"
+                                >
+                                  <Receipt className="w-3.5 h-3.5" />
+                                  <span>Record Offline</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={prod.stockQuantity <= 0}
+                                  onClick={() => {
+                                    setPosPreselectedProduct(prod);
+                                    setIsOfflinePosOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40"
+                                  title="Record Offline Sale"
+                                >
+                                  <Receipt className="w-3 h-3" />
+                                  <span>Sell Offline</span>
+                                </button>
 
-                              <button
-                                onClick={() => {
-                                  setEditingProduct(prod);
-                                  setIsProductModalOpen(true);
-                                }}
-                                className="p-1.5 text-gray-500 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                                title="Edit Product"
-                              >
-                                <Edit className="w-4 h-4" />
-                              </button>
+                                <button
+                                  onClick={() => {
+                                    setSalesEditorProductId(prod.id);
+                                    setActiveTab('sales-editor');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-[#B45309] border border-amber-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                                  title="Edit Sales Page, Packages, Prices & Custom Columns"
+                                >
+                                  <Sliders className="w-3.5 h-3.5" />
+                                  <span>Sales Page</span>
+                                </button>
 
-                              <button
-                                onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                                title="Delete Product"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+                                <button
+                                  onClick={() => {
+                                    setEditingProduct(prod);
+                                    setIsProductModalOpen(true);
+                                  }}
+                                  className="p-1.5 text-gray-500 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Edit Product"
+                                >
+                                  <Edit className="w-4 h-4" />
+                                </button>
+
+                                <button
+                                  onClick={() => handleDeleteProduct(prod.id, prod.name)}
+                                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                                  title="Delete Product"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            )}
                           </td>
                         </tr>
                         );
@@ -1777,26 +2136,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-4 border-t border-gray-100 bg-gray-50/50 flex items-center justify-end gap-2">
-                      <button
-                        onClick={() => {
-                          setEditingCategory(cat);
-                          setIsCategoryModalOpen(true);
-                        }}
-                        className="px-3 py-1.5 text-xs font-bold text-gray-700 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
+                    {!isStoreKeeper && (
+                      <div className="p-4 border-t border-gray-100 bg-gray-50/50 flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => {
+                            setEditingCategory(cat);
+                            setIsCategoryModalOpen(true);
+                          }}
+                          className="px-3 py-1.5 text-xs font-bold text-gray-700 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
 
-                      <button
-                        onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                        className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </button>
-                    </div>
+                        <button
+                          onClick={() => handleDeleteCategory(cat.id, cat.name)}
+                          className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -1807,6 +2168,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* TAB 4: ORDERS MANAGEMENT */}
         {activeTab === 'orders' && (
           <div className="space-y-6">
+            {/* Separated Total Sales Strip in Orders Tab */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white p-4 rounded-2xl border border-gray-200/80 shadow-xs flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-gray-400">Total Sales (All)</span>
+                  <div className="text-xl font-black text-gray-900 mt-0.5 tabular-nums">
+                    {formatNaira(salesOverview.combinedSalesTotal)}
+                  </div>
+                  <span className="text-[11px] text-gray-500 font-semibold">
+                    {salesOverview.combinedOrdersCount} total sales
+                  </span>
+                </div>
+                <ShoppingBag className="w-5 h-5 text-[#F5A623]" />
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-blue-100 shadow-xs flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-blue-700">Online Sales (Auto)</span>
+                  <div className="text-xl font-black text-gray-900 mt-0.5 tabular-nums">
+                    {formatNaira(salesOverview.onlineSalesTotal)}
+                  </div>
+                  <span className="text-[11px] text-blue-700 font-semibold">
+                    {salesOverview.onlineOrdersCount} online orders
+                  </span>
+                </div>
+                <Globe className="w-5 h-5 text-blue-600" />
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-emerald-100 shadow-xs flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-emerald-700">Offline Sales (Manual)</span>
+                  <div className="text-xl font-black text-emerald-700 mt-0.5 tabular-nums">
+                    {formatNaira(salesOverview.offlineSalesTotal)}
+                  </div>
+                  <span className="text-[11px] text-emerald-700 font-semibold">
+                    {salesOverview.offlineOrdersCount} offline sales
+                  </span>
+                </div>
+                <Store className="w-5 h-5 text-emerald-600" />
+              </div>
+            </div>
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-3xl border border-gray-100 shadow-xs">
               <div className="relative flex-1 max-w-md">
                 <input
@@ -1819,7 +2220,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={orderChannelFilter}
+                  onChange={(e) => setOrderChannelFilter(e.target.value as any)}
+                  className="text-xs bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 focus:outline-none focus:border-[#F5A623] font-semibold"
+                >
+                  <option value="all">All Channels ({orders.length})</option>
+                  <option value="online">Online Sales Only</option>
+                  <option value="offline">Offline Sales Only</option>
+                </select>
+
                 <span className="text-xs text-gray-400 font-semibold hidden sm:inline">Filter:</span>
                 <select
                   value={orderStatusFilter}
@@ -1858,7 +2269,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <table className="w-full text-left text-xs text-gray-700">
                   <thead className="bg-gray-50 text-[11px] text-gray-400 uppercase font-bold tracking-wider border-b border-gray-100">
                     <tr>
-                      <th className="py-4 px-6">Order ID</th>
+                      <th className="py-4 px-6">Order ID &amp; Channel</th>
                       <th className="py-4 px-4">Customer</th>
                       <th className="py-4 px-4">Destination</th>
                       <th className="py-4 px-4">Amount Due</th>
@@ -1885,8 +2296,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           className="hover:bg-amber-50/40 cursor-pointer transition-colors"
                         >
                           <td className="py-3.5 px-6">
-                            <span className="font-black text-gray-900 block">{ord.orderNumber}</span>
-                            <span className="text-[10px] text-gray-400">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-black text-gray-900">{ord.orderNumber}</span>
+                              <span
+                                className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${
+                                  ord.channel === 'offline'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : 'bg-blue-100 text-blue-800'
+                                }`}
+                              >
+                                {ord.channel === 'offline' ? 'Offline' : 'Online'}
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-gray-400 block mt-0.5">
                               {new Date(ord.createdAt).toLocaleDateString('en-GB')}
                             </span>
                           </td>
@@ -2949,6 +3371,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           />
         )}
 
+        {/* TAB: OFFLINE SALES & CHANNEL BREAKDOWN */}
+        {activeTab === 'offline-sales' && (
+          <OfflineSalesTab
+            products={products}
+            orders={orders}
+            onRefreshData={onRefreshData}
+            onOpenPosModal={(prod) => {
+              setPosPreselectedProduct(prod || null);
+              setIsOfflinePosOpen(true);
+            }}
+            cashierName={staffUser?.name || user?.displayName || (isStoreKeeper ? 'Shopkeeper' : 'Overall Admin')}
+          />
+        )}
+
         {/* TAB 8: AD CAMPAIGN LINKS & TRACKING */}
         {activeTab === 'ad-links' && (
           <AdLinksCampaignTab
@@ -2961,10 +3397,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </div>
 
-      {/* Product Modal */}
+      {/* Product Modal (Shopkeepers can only add new products, never update existing products) */}
       <ProductFormModal
         isOpen={isProductModalOpen}
-        product={editingProduct}
+        product={isStoreKeeper ? null : editingProduct}
         categories={categories}
         allProducts={products}
         initialOfferMode={productModalOfferMode}
@@ -2975,7 +3411,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Category Modal */}
       <CategoryFormModal
         isOpen={isCategoryModalOpen}
-        category={editingCategory}
+        category={isStoreKeeper ? null : editingCategory}
         onClose={() => setIsCategoryModalOpen(false)}
         onSave={handleSaveCategory}
       />
@@ -2992,9 +3428,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <OfflinePosModal
         isOpen={isOfflinePosOpen}
         products={products}
-        onClose={() => setIsOfflinePosOpen(false)}
+        initialProduct={posPreselectedProduct}
+        onClose={() => {
+          setPosPreselectedProduct(null);
+          setIsOfflinePosOpen(false);
+        }}
         onOrderCreated={onRefreshData}
-        cashierName={staffUser?.name || user?.displayName || 'Overall Admin'}
+        cashierName={staffUser?.name || user?.displayName || (isStoreKeeper ? 'Shopkeeper' : 'Overall Admin')}
       />
 
       {/* In-App Confirmation Modal (Bypasses iframe alert/confirm suppression) */}

@@ -208,7 +208,7 @@ export const StaffManagementTab: React.FC<StaffManagementTabProps> = ({ currentA
             </span>
             <div className="text-2xl font-black text-[#333333] mt-1">{storeKeepersCount}</div>
             <span className="text-[11px] text-blue-700 font-medium">
-              Products, prices & stock control
+              Add products &amp; record offline sales
             </span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -365,7 +365,7 @@ export const StaffManagementTab: React.FC<StaffManagementTabProps> = ({ currentA
                       <td className="py-4 px-4">
                         <span className="text-[11px] text-gray-500 font-medium">
                           {member.role === 'overall_admin' && 'Full Store & CMS Governance'}
-                          {member.role === 'store_keeper' && 'Catalog, Pricing & Stock Count'}
+                          {member.role === 'store_keeper' && 'Add Products & Record Offline Sales (No Edit/Delete)'}
                           {member.role === 'order_dispatcher' && 'Orders & Delivery Dispatch'}
                         </span>
                       </td>

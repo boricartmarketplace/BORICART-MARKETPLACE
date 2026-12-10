@@ -242,7 +242,7 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onNavigate }) => {
                   className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623] font-semibold text-gray-800"
                 >
                   <option value="overall_admin">👑 Overall Admin (Full Access: CMS, Staff, Catalog, Orders)</option>
-                  <option value="store_keeper">📦 Store Keeper (Catalog, Stock Levels, Pricing)</option>
+                  <option value="store_keeper">📦 Store Keeper / Shopkeeper (Add Products &amp; Record Offline Sales)</option>
                   <option value="order_dispatcher">🚚 Order Dispatcher (Order Fulfillment, Delivery)</option>
                 </select>
                 <Briefcase className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
@@ -315,6 +315,15 @@ export const AdminLogin: React.FC<AdminLoginProps> = ({ onNavigate }) => {
           >
             <ShieldCheck className="w-3.5 h-3.5 text-[#F5A623]" />
             <span>Instant Access: Overall Admin (boricartmarketplace@gmail.com)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleQuickAccess('store_keeper')}
+            className="w-full bg-blue-50 hover:bg-blue-100 text-blue-950 font-bold py-2.5 px-4 rounded-xl border border-blue-200 transition-all flex items-center justify-center gap-2 text-xs cursor-pointer"
+          >
+            <Briefcase className="w-3.5 h-3.5 text-blue-600" />
+            <span>Instant Access: Shopkeeper (Add Products &amp; Offline Sales)</span>
           </button>
         </div>
 

@@ -18,13 +18,14 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { Product, Order, OrderItem } from '../../types';
-import { formatNaira, createOrder, saveProduct } from '../../firebase/services';
+import { formatNaira, createOrder } from '../../firebase/services';
 import confetti from 'canvas-confetti';
 
 interface OfflinePosModalProps {
   isOpen: boolean;
   onClose: () => void;
   products: Product[];
+  initialProduct?: Product | null;
   onOrderCreated: () => Promise<void>;
   cashierName?: string;
 }
@@ -33,6 +34,7 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
   isOpen,
   onClose,
   products,
+  initialProduct,
   onOrderCreated,
   cashierName = 'Boricart Storekeeper',
 }) => {
@@ -46,6 +48,26 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
       adSpend: number;
     }>
   >([]);
+
+  // Pre-select product when opened from a product row
+  React.useEffect(() => {
+    if (isOpen && initialProduct) {
+      const defaultPrice =
+        initialProduct.offlinePrice ||
+        initialProduct.promotionalPrice ||
+        initialProduct.regularPrice;
+      setSelectedItems([
+        {
+          product: initialProduct,
+          quantity: 1,
+          price: defaultPrice,
+          costPrice: initialProduct.costPrice || 0,
+          adSpend: initialProduct.adSpend || 0,
+        },
+      ]);
+      setCompletedOrder(null);
+    }
+  }, [isOpen, initialProduct]);
 
   // Customer & Payment state
   const [customerName, setCustomerName] = useState('Walk-in Customer');
@@ -144,7 +166,7 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
         sku: i.product.sku,
       }));
 
-      // Create Order
+      // Create Offline Order (automatically updates stock & offlineSoldCount in Firestore & cache)
       const newOrder = await createOrder({
         customerName: customerName.trim() || 'Walk-in Customer',
         phone: customerPhone.trim() || '+234-Walk-In',
@@ -166,18 +188,6 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
         cashierName,
         notes: notes.trim() || 'Direct In-store Walk-in Sale',
       });
-
-      // Deduct inventory stock & increment offlineSoldCount for sold items
-      for (const item of selectedItems) {
-        const remainingStock = Math.max(0, (item.product.stockQuantity || 0) - item.quantity);
-        const nextOfflineCount = (item.product.offlineSoldCount || 0) + item.quantity;
-        await saveProduct({
-          ...item.product,
-          stockQuantity: remainingStock,
-          offlineSoldCount: nextOfflineCount,
-          stockStatus: remainingStock === 0 ? 'out_of_stock' : remainingStock <= 5 ? 'low_stock' : 'in_stock',
-        });
-      }
 
       await onOrderCreated();
       setCompletedOrder(newOrder);

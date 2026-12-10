@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Filter,
+  Globe,
 } from 'lucide-react';
 import { Order, Product } from '../../types';
 import { formatNaira } from '../../firebase/services';
@@ -30,6 +31,8 @@ interface FinancialPeriodSummary {
   orderCount: number;
   onlineCount: number;
   offlineCount: number;
+  onlineRevenue: number;
+  offlineRevenue: number;
   grossRevenue: number;
   cogs: number; // Cost of Goods Sold
   adSpend: number;
@@ -128,6 +131,8 @@ export const ProfitReportsTab: React.FC<ProfitReportsTabProps> = ({ orders, prod
           orderCount: 0,
           onlineCount: 0,
           offlineCount: 0,
+          onlineRevenue: 0,
+          offlineRevenue: 0,
           grossRevenue: 0,
           cogs: 0,
           adSpend: 0,
@@ -139,8 +144,13 @@ export const ProfitReportsTab: React.FC<ProfitReportsTabProps> = ({ orders, prod
 
       const cur = map.get(key)!;
       cur.orderCount += 1;
-      if (isOffline) cur.offlineCount += 1;
-      else cur.onlineCount += 1;
+      if (isOffline) {
+        cur.offlineCount += 1;
+        cur.offlineRevenue += revenue;
+      } else {
+        cur.onlineCount += 1;
+        cur.onlineRevenue += revenue;
+      }
       cur.grossRevenue += revenue;
       cur.cogs += orderCogs;
       cur.adSpend += orderAds;
@@ -165,6 +175,26 @@ export const ProfitReportsTab: React.FC<ProfitReportsTabProps> = ({ orders, prod
   const totalOrdersCount = summaries.reduce((sum, s) => sum + s.orderCount, 0);
   const totalOnlineCount = summaries.reduce((sum, s) => sum + s.onlineCount, 0);
   const totalOfflineCount = summaries.reduce((sum, s) => sum + s.offlineCount, 0);
+
+  // Separated Online vs Offline totals across all non-cancelled orders (always visible regardless of channel filter)
+  const channelSplit = useMemo(() => {
+    const active = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'failed_delivery');
+    const online = active.filter((o) => o.channel !== 'offline');
+    const offline = active.filter((o) => o.channel === 'offline');
+    const onlineRev = online.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const offlineRev = offline.reduce((s, o) => s + (o.totalAmount || 0), 0);
+    const totalRev = onlineRev + offlineRev;
+    return {
+      totalRev,
+      totalCount: active.length,
+      onlineRev,
+      onlineCount: online.length,
+      offlineRev,
+      offlineCount: offline.length,
+      onlineShare: totalRev > 0 ? Math.round((onlineRev / totalRev) * 100) : 0,
+      offlineShare: totalRev > 0 ? Math.round((offlineRev / totalRev) * 100) : 0,
+    };
+  }, [orders]);
 
   // CSV Export
   const handleExportCSV = () => {
@@ -259,6 +289,54 @@ export const ProfitReportsTab: React.FC<ProfitReportsTabProps> = ({ orders, prod
             <Download className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Export CSV</span>
           </button>
+        </div>
+      </div>
+
+      {/* Channel Comparison Strip: Total Sales separated into Online vs Offline */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] text-gray-400 font-bold uppercase tracking-wider">
+              Combined Total Sales
+            </span>
+            <div className="text-xl font-black text-[#333333] mt-1">{formatNaira(channelSplit.totalRev)}</div>
+            <span className="text-[11px] text-gray-500 font-semibold">
+              {channelSplit.totalCount} total sales (Online + Offline)
+            </span>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-amber-50 text-[#F5A623] flex items-center justify-center">
+            <ShoppingBag className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] text-blue-700 font-bold uppercase tracking-wider">
+              Online Sales (Auto)
+            </span>
+            <div className="text-xl font-black text-gray-900 mt-1">{formatNaira(channelSplit.onlineRev)}</div>
+            <span className="text-[11px] text-blue-700 font-semibold">
+              {channelSplit.onlineCount} orders • {channelSplit.onlineShare}% of sales
+            </span>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center">
+            <Globe className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-3xl border border-emerald-100 shadow-xs flex items-center justify-between">
+          <div>
+            <span className="text-[11px] text-emerald-700 font-bold uppercase tracking-wider">
+              Offline Sales (Manual)
+            </span>
+            <div className="text-xl font-black text-emerald-700 mt-1">{formatNaira(channelSplit.offlineRev)}</div>
+            <span className="text-[11px] text-emerald-700 font-semibold">
+              {channelSplit.offlineCount} sales • {channelSplit.offlineShare}% of sales
+            </span>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <Store className="w-5 h-5" />
+          </div>
         </div>
       </div>
 
@@ -437,13 +515,13 @@ export const ProfitReportsTab: React.FC<ProfitReportsTabProps> = ({ orders, prod
                     <td className="py-4 px-6 font-bold text-gray-900">{s.periodLabel}</td>
 
                     <td className="py-4 px-4">
-                      <div className="flex items-center gap-1.5">
-                        <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded-md font-bold text-[10px]">
-                          {s.onlineCount} Online
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="bg-blue-50 text-blue-800 px-2 py-0.5 rounded-md font-bold text-[10px]">
+                          {s.onlineCount} Online ({formatNaira(s.onlineRevenue)})
                         </span>
                         {s.offlineCount > 0 && (
-                          <span className="bg-amber-100 text-[#D98200] px-2 py-0.5 rounded-md font-bold text-[10px]">
-                            {s.offlineCount} Offline POS
+                          <span className="bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded-md font-bold text-[10px]">
+                            {s.offlineCount} Offline ({formatNaira(s.offlineRevenue)})
                           </span>
                         )}
                       </div>

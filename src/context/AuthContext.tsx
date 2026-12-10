@@ -15,6 +15,7 @@ interface AuthContextType {
   user: User | null;
   isAdmin: boolean;
   adminRole: AdminRole;
+  baseRole: AdminRole;
   staffUser: AdminUser | null;
   isLoading: boolean;
   loginWithGoogle: () => Promise<void>;
@@ -42,6 +43,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const saved = localStorage.getItem('boricart_admin_role') as AdminRole;
     return saved || 'overall_admin';
   });
+  const [baseRole, setBaseRole] = useState<AdminRole>(() => {
+    const savedBase = localStorage.getItem('boricart_admin_base_role') as AdminRole;
+    const saved = localStorage.getItem('boricart_admin_role') as AdminRole;
+    return savedBase || saved || 'overall_admin';
+  });
   const [staffUser, setStaffUser] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -53,9 +59,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!snap.empty) {
         const data = snap.docs[0].data() as AdminUser;
         if (data.status !== 'suspended') {
+          const resolvedRole = data.role || 'overall_admin';
           setStaffUser({ ...data, id: snap.docs[0].id });
-          setAdminRole(data.role || 'overall_admin');
-          localStorage.setItem('boricart_admin_role', data.role || 'overall_admin');
+          setBaseRole(resolvedRole);
+          setAdminRole(resolvedRole);
+          localStorage.setItem('boricart_admin_base_role', resolvedRole);
+          localStorage.setItem('boricart_admin_role', resolvedRole);
           return true;
         }
       }
@@ -64,7 +73,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     // Fallback if super admin
     if (SUPER_ADMIN_EMAILS.includes(email.toLowerCase())) {
+      setBaseRole('overall_admin');
       setAdminRole('overall_admin');
+      localStorage.setItem('boricart_admin_base_role', 'overall_admin');
       localStorage.setItem('boricart_admin_role', 'overall_admin');
       return true;
     }
@@ -156,7 +167,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       setStaffUser(staffDoc);
+      setBaseRole(role);
       setAdminRole(role);
+      localStorage.setItem('boricart_admin_base_role', role);
       localStorage.setItem('boricart_admin_role', role);
       localStorage.setItem('boricart_admin_session', 'true');
       setIsAdmin(true);
@@ -263,7 +276,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (matchedStaffUser) {
         setStaffUser(matchedStaffUser);
       }
+      setBaseRole(matchedRole);
       setAdminRole(matchedRole);
+      localStorage.setItem('boricart_admin_base_role', matchedRole);
       localStorage.setItem('boricart_admin_role', matchedRole);
       localStorage.setItem('boricart_admin_session', 'true');
       setIsAdmin(true);
@@ -277,7 +292,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginDemoAdmin = (role: AdminRole = 'overall_admin') => {
     localStorage.setItem('boricart_admin_session', 'true');
+    localStorage.setItem('boricart_admin_base_role', role);
     localStorage.setItem('boricart_admin_role', role);
+    setBaseRole(role);
     setAdminRole(role);
     const mockStaff = INITIAL_STAFF.find((s) => s.role === role) || INITIAL_STAFF[0];
     setStaffUser(mockStaff);
@@ -285,6 +302,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const switchRole = (role: AdminRole) => {
+    // Only true Overall Super Admins may switch preview roles
+    if (baseRole !== 'overall_admin') return;
     setAdminRole(role);
     localStorage.setItem('boricart_admin_role', role);
     const mockStaff = INITIAL_STAFF.find((s) => s.role === role) || INITIAL_STAFF[0];
@@ -295,8 +314,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       localStorage.removeItem('boricart_admin_session');
       localStorage.removeItem('boricart_admin_role');
+      localStorage.removeItem('boricart_admin_base_role');
       setIsAdmin(false);
       setStaffUser(null);
+      setBaseRole('overall_admin');
+      setAdminRole('overall_admin');
       await signOut(auth);
     } catch (error) {
       console.error('Sign-out error:', error);
@@ -309,6 +331,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         isAdmin,
         adminRole,
+        baseRole,
         staffUser,
         isLoading,
         loginWithGoogle,

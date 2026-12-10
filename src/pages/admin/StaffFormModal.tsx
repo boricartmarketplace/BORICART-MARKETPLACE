@@ -193,10 +193,10 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                 <div className="flex-1">
                   <div className="flex items-center gap-1.5">
                     <Package className="w-4 h-4 text-blue-600" />
-                    <span className="font-extrabold text-xs text-gray-900">Store Keeper</span>
+                    <span className="font-extrabold text-xs text-gray-900">Store Keeper (Shopkeeper)</span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-0.5">
-                    Inventory & catalog operations: Add new products, update selling prices, upload images, manage stock counts, and create categories.
+                    Add new products &amp; view inventory, plus record manual offline sales. Cannot edit/update or delete existing products.
                   </p>
                 </div>
               </label>
