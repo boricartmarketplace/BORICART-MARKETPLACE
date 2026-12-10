@@ -21,24 +21,34 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
   const content = settings?.pagesContent;
   const deliveryFee = settings?.deliveryFee ?? 2500;
   const freeThreshold = settings?.freeDeliveryThreshold ?? 15000;
+  const deliveryHeadline = content?.deliveryHeadline || 'Boricart Delivery & Returns Policy';
+  const deliveryHubsTitle = content?.deliveryHubsTitle || 'Major Hubs Express Dispatch';
+  const deliveryNationwideTitle = content?.deliveryNationwideTitle || 'Nationwide (All 36 States & FCT)';
   const expressCitiesInfo =
     content?.deliveryLagosInfo ||
     '1 to 2 business days doorstep delivery to major cities & commercial hubs nationwide.';
   const nationwideInfo =
     content?.deliveryNationwideInfo ||
     '2 to 4 business days doorstep delivery across Abuja, Port Harcourt, Ibadan, Kano, Enugu, Lagos, and all 36 Nigerian states.';
+  const deliveryCodGuarantee = content?.deliveryCodGuarantee || '';
   const returnsText =
     content?.returnsPolicyText ||
     'If any product purchased from Boricart develops a manufacturer fault within our guarantee window, we will replace it free of charge.';
   const warrantyDays = content?.warrantyPeriodDays || 7;
   const warrantyText =
     content?.warrantyText ||
+    content?.warrantyPolicyText ||
     `All Boricart solutions include our standard ${warrantyDays}-Day Factory Replacement Guarantee against any factory or electronic defects. If you encounter any issue, contact us directly on WhatsApp for an immediate swap.`;
+  const policyLastUpdated = content?.policyLastUpdated || 'Last revised: November 2026';
+  const termsHeadline = content?.termsHeadline || 'Terms and Conditions of Service';
   const termsText =
     content?.termsConditionsText ||
+    content?.termsContent ||
     'Boricart operates as a single-brand, direct-to-consumer store. We do not host third-party vendors or multi-vendor sellers. All products displayed are curated, branded, and guaranteed directly by Boricart.';
+  const privacyHeadline = content?.privacyHeadline || 'Boricart Privacy Policy';
   const privacyText =
     content?.privacyPolicyText ||
+    content?.privacyContent ||
     'We only collect information essential for fulfilling your orders: your full name, phone number, delivery address, state, city, and optional email address. All customer data is guarded securely.';
 
   const [activePolicy, setActivePolicy] = useState<'delivery' | 'privacy' | 'terms'>(initialPolicy);
@@ -108,9 +118,9 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
                 Logistics & Returns
               </span>
               <h1 className="text-2xl sm:text-3xl font-black text-[#333333] mt-1">
-                Boricart Delivery & Returns Policy
+                {deliveryHeadline}
               </h1>
-              <p className="text-xs text-gray-400 mt-1">Last revised: November 2026</p>
+              <p className="text-xs text-gray-400 mt-1">{policyLastUpdated}</p>
             </div>
 
             <div className="space-y-4">
@@ -118,22 +128,26 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
               <p>
                 At Boricart, customer satisfaction and trust are paramount. When your order arrives:
               </p>
-              <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm">
-                <li>You have the full right to inspect the external packaging and confirm the contents before paying.</li>
-                <li>Payment can be made to the dispatch rider in cash or via mobile transfer / handheld POS machine.</li>
-                <li>Never pay until the package has been handed to you at your delivery address.</li>
-              </ul>
+              {deliveryCodGuarantee ? (
+                <p className="whitespace-pre-line">{deliveryCodGuarantee}</p>
+              ) : (
+                <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm">
+                  <li>You have the full right to inspect the external packaging and confirm the contents before paying.</li>
+                  <li>Payment can be made to the dispatch rider in cash or via mobile transfer / handheld POS machine.</li>
+                  <li>Never pay until the package has been handed to you at your delivery address.</li>
+                </ul>
+              )}
             </div>
 
             <div className="space-y-4">
               <h3 className="text-base font-bold text-[#333333]">2. Nationwide Doorstep Delivery Timelines</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <h4 className="font-bold text-gray-900 text-sm mb-1">Major Hubs Express Dispatch</h4>
+                  <h4 className="font-bold text-gray-900 text-sm mb-1">{deliveryHubsTitle}</h4>
                   <p className="text-gray-600">{expressCitiesInfo}</p>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <h4 className="font-bold text-gray-900 text-sm mb-1">Nationwide (All 36 States &amp; FCT)</h4>
+                  <h4 className="font-bold text-gray-900 text-sm mb-1">{deliveryNationwideTitle}</h4>
                   <p className="text-gray-600">{nationwideInfo}</p>
                 </div>
               </div>
@@ -173,9 +187,9 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
             <div>
               <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">Legal Terms</span>
               <h1 className="text-2xl sm:text-3xl font-black text-[#333333] mt-1">
-                Terms and Conditions of Service
+                {termsHeadline}
               </h1>
-              <p className="text-xs text-gray-400 mt-1">Managed from Boricart Administration</p>
+              <p className="text-xs text-gray-400 mt-1">{policyLastUpdated}</p>
             </div>
 
             <div className="space-y-4 text-gray-600 whitespace-pre-line leading-relaxed">
@@ -189,9 +203,9 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
             <div>
               <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">Data Protection</span>
               <h1 className="text-2xl sm:text-3xl font-black text-[#333333] mt-1">
-                Boricart Privacy Policy
+                {privacyHeadline}
               </h1>
-              <p className="text-xs text-gray-400 mt-1">Managed from Boricart Administration</p>
+              <p className="text-xs text-gray-400 mt-1">{policyLastUpdated}</p>
             </div>
 
             <div className="space-y-4 text-gray-600 whitespace-pre-line leading-relaxed">

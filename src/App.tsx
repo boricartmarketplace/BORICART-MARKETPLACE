@@ -800,6 +800,7 @@ function MainApp() {
           onNavigate={handleNavigate}
           whatsappNumber={settings.whatsappNumber}
           supportEmail={settings.supportEmail}
+          settings={settings}
         />
       )}
 

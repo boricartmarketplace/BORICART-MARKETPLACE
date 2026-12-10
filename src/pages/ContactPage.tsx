@@ -15,13 +15,27 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   supportEmail: propEmail,
   settings,
 }) => {
+  const content = settings?.pagesContent;
   const whatsappNumber = settings?.whatsappNumber || propWhatsapp || '+2348140008921';
   const supportEmail = settings?.supportEmail || propEmail || 'support@boricart.com';
   const supportPhone = settings?.supportPhone || '+234 814 000 8921';
-  const officeAddress = settings?.officeAddress || settings?.pagesContent?.officeAddress || '100% Online Store • Nationwide Dispatch Across All 36 States & FCT Abuja';
-  const businessHours = settings?.pagesContent?.businessHours || 'Monday – Saturday: 8:00 AM – 7:00 PM | Sunday: 10:00 AM – 4:00 PM';
-  const heading = settings?.pagesContent?.contactHeading || 'We Are Here to Assist You';
-  const subheading = settings?.pagesContent?.contactSubheading || 'Have a question about a product, your doorstep delivery, or bulk orders? Connect with our online support team anywhere in Nigeria.';
+  const officeAddress = settings?.officeAddress || content?.officeAddress || '100% Online Store • Nationwide Dispatch Across All 36 States & FCT Abuja';
+  const businessHours = content?.businessHours || 'Monday – Saturday: 8:00 AM – 7:00 PM | Sunday: 10:00 AM – 4:00 PM';
+  const eyebrow = content?.contactEyebrow || 'Get in Touch';
+  const heading = content?.contactHeading || 'We Are Here to Assist You';
+  const subheading = content?.contactSubheading || 'Have a question about a product, your doorstep delivery, or bulk orders? Connect with our online support team anywhere in Nigeria.';
+  const whatsappTitle = content?.contactWhatsappTitle || 'Instant WhatsApp Support';
+  const whatsappDesc = content?.contactWhatsappDesc || 'Skip the wait! Chat directly with our support team on WhatsApp for real-time order tracking, recommendations, or inquiries.';
+  const whatsappBtn = content?.contactWhatsappBtn || 'Chat on WhatsApp Now';
+  const hqLabel = content?.contactHqLabel || 'Online Fulfillment Network';
+  const phoneLabel = content?.contactPhoneLabel || 'Customer Care Line';
+  const phoneSubtext = content?.contactPhoneSubtext || 'Available on phone calls & WhatsApp';
+  const emailLabel = content?.contactEmailLabel || 'Email Support';
+  const hoursLabel = content?.contactHoursLabel || 'Business Hours';
+  const formTitle = content?.contactFormTitle || 'Send Us a Message';
+  const formSubtitle = content?.contactFormSubtitle || 'Fill out the form below and we will respond within 2 to 4 business hours.';
+  const formButton = content?.contactFormButton || 'Submit Message';
+  const faqsTitle = content?.contactFaqsTitle || 'Frequently Asked Questions';
 
   const [formData, setFormData] = useState({
     name: '',
@@ -39,9 +53,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     setSubmitted(true);
   };
 
-  const faqs = settings?.pagesContent?.contactFaqs && settings.pagesContent.contactFaqs.length > 0
-    ? settings.pagesContent.contactFaqs
-    : [
+  const defaultFaqs = [
     {
       q: 'How does Cash on Delivery (COD) work with Boricart?',
       a: 'You simply place your order on our website without making any upfront payment. Once our dispatch rider brings your package to your doorstep, you open and inspect your items, and only pay using Cash or POS / Bank Transfer.',
@@ -60,12 +72,26 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     },
   ];
 
+  const rawFaqs =
+    content?.contactFaqs && content.contactFaqs.length > 0
+      ? content.contactFaqs
+      : content?.faqs && content.faqs.length > 0
+      ? content.faqs
+      : defaultFaqs;
+
+  const faqs = rawFaqs
+    .map((f: any) => ({
+      q: f.question || f.q || '',
+      a: f.answer || f.a || '',
+    }))
+    .filter((f) => f.q && f.a);
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16 space-y-16">
       {/* Title */}
       <div className="text-center max-w-2xl mx-auto space-y-3">
         <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">
-          Get in Touch
+          {eyebrow}
         </span>
         <h1 className="text-3xl sm:text-4xl font-black text-[#333333]">
           {heading}
@@ -84,15 +110,14 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               <MessageCircle className="w-6 h-6 fill-white" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-gray-900">Instant WhatsApp Support</h3>
+              <h3 className="text-lg font-bold text-gray-900">{whatsappTitle}</h3>
               <p className="text-xs text-gray-600 mt-1 leading-relaxed">
-                Skip the wait! Chat directly with our support team on WhatsApp for real-time order tracking,
-                recommendations, or inquiries.
+                {whatsappDesc}
               </p>
             </div>
             <WhatsAppButton
               phone={whatsappNumber}
-              label="Chat on WhatsApp Now"
+              label={whatsappBtn}
               variant="primary"
               className="w-full justify-center"
             />
@@ -105,7 +130,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 <MapPin className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#333333]">Online Fulfillment Network</h4>
+                <h4 className="text-sm font-bold text-[#333333]">{hqLabel}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {officeAddress}
                 </p>
@@ -117,9 +142,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 <Phone className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#333333]">Customer Care Line</h4>
+                <h4 className="text-sm font-bold text-[#333333]">{phoneLabel}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">{supportPhone || whatsappNumber}</p>
-                <p className="text-[11px] text-gray-400">Available on phone calls & WhatsApp</p>
+                <p className="text-[11px] text-gray-400">{phoneSubtext}</p>
               </div>
             </div>
 
@@ -128,7 +153,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 <Mail className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#333333]">Email Support</h4>
+                <h4 className="text-sm font-bold text-[#333333]">{emailLabel}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">{supportEmail}</p>
               </div>
             </div>
@@ -138,7 +163,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 <Clock className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#333333]">Business Hours</h4>
+                <h4 className="text-sm font-bold text-[#333333]">{hoursLabel}</h4>
                 <p className="text-xs text-gray-500 mt-0.5">{businessHours}</p>
               </div>
             </div>
@@ -148,9 +173,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
         {/* Right: Interactive Message Form */}
         <div className="lg:col-span-7 bg-white rounded-3xl border border-gray-100 p-6 sm:p-10 shadow-xs space-y-6">
           <div>
-            <h2 className="text-xl sm:text-2xl font-black text-[#333333]">Send Us a Message</h2>
+            <h2 className="text-xl sm:text-2xl font-black text-[#333333]">{formTitle}</h2>
             <p className="text-xs text-gray-500 mt-1">
-              Fill out the form below and we will respond within 2 to 4 business hours.
+              {formSubtitle}
             </p>
           </div>
 
@@ -244,7 +269,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 className="w-full sm:w-auto bg-[#F5A623] hover:bg-[#D98200] text-white font-bold py-3.5 px-8 rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 text-sm"
               >
                 <Send className="w-4 h-4" />
-                <span>Submit Message</span>
+                <span>{formButton}</span>
               </button>
             </form>
           )}
@@ -257,7 +282,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
           <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">
             Quick Answers
           </span>
-          <h2 className="text-2xl font-black text-[#333333] mt-1">Frequently Asked Questions</h2>
+          <h2 className="text-2xl font-black text-[#333333] mt-1">{faqsTitle}</h2>
         </div>
 
         <div className="max-w-3xl mx-auto space-y-3">

@@ -608,6 +608,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         stateDeliveryFees,
         deliveryEstimatedDays,
         officeAddress,
+        pagesContent: {
+          ...(settings.pagesContent || {}),
+          officeAddress,
+        },
         announcementMessages: announcements,
         supportEmail,
         supportPhone,

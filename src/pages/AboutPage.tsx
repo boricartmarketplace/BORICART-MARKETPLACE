@@ -38,6 +38,32 @@ export const AboutPage: React.FC<AboutPageProps> = ({
   const aboutImage =
     content?.aboutImage ||
     'https://images.unsplash.com/photo-1556740758-90de374c12ad?auto=format&fit=crop&w=800&q=80';
+  const heroEyebrow = content?.aboutHeroEyebrow || 'The Boricart Story';
+  const whyEyebrow = content?.aboutWhyEyebrow || 'Why We Built Boricart';
+  const whyHeading = content?.aboutWhyHeading || 'Eliminating the Guesswork in Nigerian E-Commerce';
+  const pillarsEyebrow = content?.aboutPillarsEyebrow || 'Core Pillars';
+  const pillarsHeading = content?.aboutPillarsHeading || 'What Defines Boricart';
+  const pillar1Title = content?.aboutPillar1Title || 'Single-Brand Accountability';
+  const pillar1Desc =
+    content?.aboutPillar1Desc ||
+    'We never hide behind third-party sellers. Every item carrying the Boricart name is our direct responsibility.';
+  const pillar2Title = content?.aboutPillar2Title || '100% Cash on Delivery';
+  const pillar2Desc =
+    content?.aboutPillar2Desc ||
+    'Zero advance payment pressure. You see your items, inspect the quality, and only then make payment to the rider.';
+  const pillar3Title = content?.aboutPillar3Title || 'Nationwide Express Dispatch';
+  const pillar3Desc =
+    content?.aboutPillar3Desc ||
+    'Speed matters. Everything is 100% online — we bring your order directly to your doorstep across all 36 states & FCT Abuja within 1 to 4 business days with active dispatch updates.';
+  const pillar4Title = content?.aboutPillar4Title || 'Human Customer Care';
+  const pillar4Desc =
+    content?.aboutPillar4Desc ||
+    'No automated bots or endless email tickets. Direct access to our team on WhatsApp for instant resolution.';
+  const ctaHeading = content?.aboutCtaHeading || 'Ready to Upgrade Your Daily Living?';
+  const ctaSubtitle =
+    content?.aboutCtaSubtitle ||
+    'Explore our complete collection of functional, time-saving solutions with 100% Cash on Delivery assurance.';
+  const ctaButtonText = content?.aboutCtaButtonText || 'Explore Boricart Catalog';
 
   return (
     <div className="space-y-16 sm:space-y-24 pb-16">
@@ -45,7 +71,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       <section className="bg-gradient-to-b from-amber-50/60 to-white pt-12 pb-16 border-b border-gray-100">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4">
           <span className="text-xs font-bold text-[#F5A623] uppercase tracking-widest">
-            The Boricart Story
+            {heroEyebrow}
           </span>
           <h1 className="text-3xl sm:text-5xl font-black text-[#333333] tracking-tight">
             {title}
@@ -61,10 +87,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
           <div className="space-y-6">
             <span className="text-xs uppercase font-extrabold text-[#F5A623] tracking-wider">
-              Why We Built Boricart
+              {whyEyebrow}
             </span>
             <h2 className="text-2xl sm:text-3xl font-black text-[#333333] leading-snug">
-              Eliminating the Guesswork in Nigerian E-Commerce
+              {whyHeading}
             </h2>
             <div className="text-sm text-gray-600 leading-relaxed space-y-4">
               <p>{story}</p>
@@ -98,9 +124,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           <div className="text-center max-w-xl mx-auto">
             <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">
-              Core Pillars
+              {pillarsEyebrow}
             </span>
-            <h2 className="text-3xl font-black text-[#333333] mt-1">What Defines Boricart</h2>
+            <h2 className="text-3xl font-black text-[#333333] mt-1">{pillarsHeading}</h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -108,10 +134,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               <div className="w-12 h-12 rounded-xl bg-amber-50 text-[#F5A623] flex items-center justify-center font-bold text-lg mb-4">
                 01
               </div>
-              <h3 className="font-bold text-base text-[#333333] mb-2">Single-Brand Accountability</h3>
+              <h3 className="font-bold text-base text-[#333333] mb-2">{pillar1Title}</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                We never hide behind third-party sellers. Every item carrying the Boricart name is our
-                direct responsibility.
+                {pillar1Desc}
               </p>
             </div>
 
@@ -119,10 +144,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               <div className="w-12 h-12 rounded-xl bg-amber-50 text-[#F5A623] flex items-center justify-center font-bold text-lg mb-4">
                 02
               </div>
-              <h3 className="font-bold text-base text-[#333333] mb-2">100% Cash on Delivery</h3>
+              <h3 className="font-bold text-base text-[#333333] mb-2">{pillar2Title}</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Zero advance payment pressure. You see your items, inspect the quality, and only then
-                make payment to the rider.
+                {pillar2Desc}
               </p>
             </div>
 
@@ -130,10 +154,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               <div className="w-12 h-12 rounded-xl bg-amber-50 text-[#F5A623] flex items-center justify-center font-bold text-lg mb-4">
                 03
               </div>
-              <h3 className="font-bold text-base text-[#333333] mb-2">Nationwide Express Dispatch</h3>
+              <h3 className="font-bold text-base text-[#333333] mb-2">{pillar3Title}</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Speed matters. Everything is 100% online — we bring your order directly to your doorstep
-                across all 36 states &amp; FCT Abuja within 1 to 4 business days with active dispatch updates.
+                {pillar3Desc}
               </p>
             </div>
 
@@ -141,10 +164,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               <div className="w-12 h-12 rounded-xl bg-amber-50 text-[#F5A623] flex items-center justify-center font-bold text-lg mb-4">
                 04
               </div>
-              <h3 className="font-bold text-base text-[#333333] mb-2">Human Customer Care</h3>
+              <h3 className="font-bold text-base text-[#333333] mb-2">{pillar4Title}</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                No automated bots or endless email tickets. Direct access to our team on WhatsApp for
-                instant resolution.
+                {pillar4Desc}
               </p>
             </div>
           </div>
@@ -159,18 +181,17 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       {/* 4. Bottom CTA */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
         <h2 className="text-2xl sm:text-3xl font-black text-[#333333]">
-          Ready to Upgrade Your Daily Living?
+          {ctaHeading}
         </h2>
         <p className="text-sm text-gray-500 max-w-lg mx-auto">
-          Explore our complete collection of functional, time-saving solutions with 100% Cash on
-          Delivery assurance.
+          {ctaSubtitle}
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
           <button
             onClick={() => onNavigate('shop')}
             className="w-full sm:w-auto bg-[#F5A623] hover:bg-[#D98200] text-white font-bold px-8 py-3.5 rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
           >
-            <span>Explore Boricart Catalog</span>
+            <span>{ctaButtonText}</span>
             <ArrowRight className="w-4 h-4" />
           </button>
           <WhatsAppButton

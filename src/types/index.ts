@@ -331,18 +331,49 @@ export interface SitePagesContent {
   aboutPromise: string;
   aboutValues: string[];
   aboutImage?: string;
+  aboutHeroEyebrow?: string;
+  aboutWhyEyebrow?: string;
+  aboutWhyHeading?: string;
+  aboutPillarsEyebrow?: string;
+  aboutPillarsHeading?: string;
+  aboutPillar1Title?: string;
+  aboutPillar1Desc?: string;
+  aboutPillar2Title?: string;
+  aboutPillar2Desc?: string;
+  aboutPillar3Title?: string;
+  aboutPillar3Desc?: string;
+  aboutPillar4Title?: string;
+  aboutPillar4Desc?: string;
+  aboutCtaHeading?: string;
+  aboutCtaSubtitle?: string;
+  aboutCtaButtonText?: string;
 
   // Contact Page
+  contactEyebrow?: string;
   contactHeading: string;
   contactSubheading: string;
   officeAddress: string;
   businessHours: string;
+  contactWhatsappTitle?: string;
+  contactWhatsappDesc?: string;
+  contactWhatsappBtn?: string;
+  contactHqLabel?: string;
+  contactPhoneLabel?: string;
+  contactPhoneSubtext?: string;
+  contactEmailLabel?: string;
+  contactHoursLabel?: string;
+  contactFormTitle?: string;
+  contactFormSubtitle?: string;
+  contactFormButton?: string;
+  contactFaqsTitle?: string;
   contactFaqs?: SiteFaq[];
   faqs?: SiteFaq[];
 
   // Delivery & Returns
   deliveryHeadline?: string;
+  deliveryHubsTitle?: string;
   deliveryLagosInfo: string;
+  deliveryNationwideTitle?: string;
   deliveryNationwideInfo: string;
   deliveryCodGuarantee?: string;
   returnsPolicyText: string;
@@ -351,10 +382,43 @@ export interface SitePagesContent {
   warrantyPolicyText?: string;
 
   // Legal Policies
+  policyLastUpdated?: string;
+  termsHeadline?: string;
   termsConditionsText?: string;
   termsContent?: string;
+  privacyHeadline?: string;
   privacyPolicyText?: string;
   privacyContent?: string;
+
+  // Home, Header & Footer Content
+  headerCodBadge?: string;
+  homeDeliveryBannerTitle?: string;
+  homeDeliveryBannerSubtitle?: string;
+  homePromoTag?: string;
+  homePromoTitle?: string;
+  homePromoDesc?: string;
+  homePromoBtn?: string;
+  homeWhy1Title?: string;
+  homeWhy1Desc?: string;
+  homeWhy2Title?: string;
+  homeWhy2Desc?: string;
+  homeWhy3Title?: string;
+  homeWhy3Desc?: string;
+  homeWhy4Title?: string;
+  homeWhy4Desc?: string;
+  homeVipEyebrow?: string;
+  homeVipTitle?: string;
+  homeVipDesc?: string;
+  homeVipBtn?: string;
+  footerBio?: string;
+  footerLocationLine?: string;
+  footerDispatchHours?: string;
+  footerCopyright?: string;
+  socialFacebookUrl?: string;
+  socialInstagramUrl?: string;
+  socialTiktokUrl?: string;
+  socialYoutubeUrl?: string;
+  socialPinterestUrl?: string;
 }
 
 export type StorePagePixelKey =

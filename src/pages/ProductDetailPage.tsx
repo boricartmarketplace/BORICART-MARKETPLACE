@@ -585,8 +585,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     {
       id: 'faq-def-4',
       question: 'What if the product has an issue after delivery?',
-      answer:
-        'Every purchase is covered by the Boricart 7-Day Replacement Warranty. If anything is amiss, contact our WhatsApp support team (+2348140008921) and a brand-new replacement unit will be dispatched immediately.',
+      answer: `Every purchase is covered by the Boricart 7-Day Replacement Warranty. If anything is amiss, contact our WhatsApp support team (${whatsappNumber}) and a brand-new replacement unit will be dispatched immediately.`,
     },
   ];
 

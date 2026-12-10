@@ -174,12 +174,19 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
             <div className="text-xs sm:text-sm leading-snug">
               <p className="font-black text-white">
-                Nationwide Online Doorstep Delivery • Orders above{' '}
-                <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
-                <span className="text-emerald-400">FREE Delivery</span>
+                {settings?.pagesContent?.homeDeliveryBannerTitle ? (
+                  settings.pagesContent.homeDeliveryBannerTitle
+                ) : (
+                  <>
+                    Nationwide Online Doorstep Delivery • Orders above{' '}
+                    <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
+                    <span className="text-emerald-400">FREE Delivery</span>
+                  </>
+                )}
               </p>
               <p className="text-[11px] sm:text-xs text-gray-300 mt-0.5">
-                Everything is 100% online — we bring your order directly to your doorstep across all 36 Nigerian states &amp; FCT Abuja at your state delivery rate, or FREE above {formatNaira(thresholdAmount)}!
+                {settings?.pagesContent?.homeDeliveryBannerSubtitle ||
+                  `Everything is 100% online — we bring your order directly to your doorstep across all 36 Nigerian states & FCT Abuja at your state delivery rate, or FREE above ${formatNaira(thresholdAmount)}!`}
               </p>
             </div>
           </div>
@@ -493,10 +500,10 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
               <div>
                 <h3 className="text-xl font-black tracking-tight text-white">
-                  Boricart
+                  {settings?.storeName || 'Boricart'}
                 </h3>
                 <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider block">
-                  Everyday Solutions
+                  {settings?.pagesContent?.homePromoTag || 'Everyday Solutions'}
                 </span>
               </div>
             </div>
@@ -504,10 +511,11 @@ export const HomePage: React.FC<HomePageProps> = ({
             {/* Center Messaging */}
             <div className="md:col-span-5 space-y-1">
               <h2 className="text-2xl sm:text-3xl font-black text-[#F5A623] tracking-tight">
-                Shop Smart. Save More.
+                {settings?.pagesContent?.homePromoTitle || 'Shop Smart. Save More.'}
               </h2>
               <p className="text-xs sm:text-sm text-gray-300">
-                Discover practical everyday products at great prices with nationwide delivery.
+                {settings?.pagesContent?.homePromoDesc ||
+                  'Discover practical everyday products at great prices with nationwide delivery.'}
               </p>
             </div>
 
@@ -517,7 +525,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 onClick={() => onNavigate('shop')}
                 className="bg-[#F5A623] hover:bg-[#D98200] text-black font-extrabold px-6 py-3 rounded-full text-xs sm:text-sm transition-all shadow-md inline-flex items-center gap-2"
               >
-                <span>Start Shopping</span>
+                <span>{settings?.pagesContent?.homePromoBtn || 'Start Shopping'}</span>
                 <ArrowRight className="w-4 h-4 stroke-[2.5]" />
               </button>
             </div>
@@ -537,8 +545,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <ShieldCheck className="w-6 h-6 text-[#111111]" />
               </div>
               <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">Secure Shopping</h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">Your data is safe</p>
+                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
+                  {settings?.pagesContent?.homeWhy1Title || 'Secure Shopping'}
+                </h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {settings?.pagesContent?.homeWhy1Desc || 'Your data is safe'}
+                </p>
               </div>
             </div>
 
@@ -548,8 +560,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <Truck className="w-6 h-6 text-[#111111]" />
               </div>
               <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">Fast Delivery</h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">Across Nigeria</p>
+                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
+                  {settings?.pagesContent?.homeWhy2Title || 'Fast Delivery'}
+                </h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {settings?.pagesContent?.homeWhy2Desc || 'Across Nigeria'}
+                </p>
               </div>
             </div>
 
@@ -559,8 +575,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <Headphones className="w-6 h-6 text-[#111111]" />
               </div>
               <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">Dedicated Support</h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">We're here to help</p>
+                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
+                  {settings?.pagesContent?.homeWhy3Title || 'Dedicated Support'}
+                </h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {settings?.pagesContent?.homeWhy3Desc || "We're here to help"}
+                </p>
               </div>
             </div>
 
@@ -570,8 +590,12 @@ export const HomePage: React.FC<HomePageProps> = ({
                 <Smile className="w-6 h-6 text-[#111111]" />
               </div>
               <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">Satisfaction Guaranteed</h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">Shop with confidence</p>
+                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
+                  {settings?.pagesContent?.homeWhy4Title || 'Satisfaction Guaranteed'}
+                </h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  {settings?.pagesContent?.homeWhy4Desc || 'Shop with confidence'}
+                </p>
               </div>
             </div>
           </div>
@@ -592,21 +616,21 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="bg-gradient-to-r from-[#FFF9F2] to-amber-50 rounded-3xl p-6 sm:p-10 border border-amber-200/60 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xs">
           <div className="space-y-1 text-center md:text-left">
             <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">
-              Stay Connected With Boricart
+              {settings?.pagesContent?.homeVipEyebrow || 'Stay Connected With Boricart'}
             </span>
             <h3 className="text-2xl font-black text-[#111111]">
-              Join Our VIP WhatsApp Community
+              {settings?.pagesContent?.homeVipTitle || 'Join Our VIP WhatsApp Community'}
             </h3>
             <p className="text-xs sm:text-sm text-gray-600 max-w-lg">
-              Discover new products, practical solutions, and receive special discount offers directly
-              on your WhatsApp.
+              {settings?.pagesContent?.homeVipDesc ||
+                'Discover new products, practical solutions, and receive special discount offers directly on your WhatsApp.'}
             </p>
           </div>
 
           <div className="shrink-0">
             <WhatsAppButton
               phone={whatsappNumber}
-              label="Join WhatsApp Community"
+              label={settings?.pagesContent?.homeVipBtn || 'Join WhatsApp Community'}
               variant="primary"
               className="text-xs sm:text-sm font-bold px-6 py-3.5 shadow-sm"
             />

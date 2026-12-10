@@ -149,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({
               </svg>
             </a>
             <a
-              href="https://facebook.com"
+              href={settings?.pagesContent?.socialFacebookUrl || 'https://facebook.com'}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
@@ -160,7 +160,7 @@ export const Header: React.FC<HeaderProps> = ({
               </svg>
             </a>
             <a
-              href="https://instagram.com"
+              href={settings?.pagesContent?.socialInstagramUrl || 'https://instagram.com'}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-white transition-colors"
@@ -486,7 +486,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-4 text-xs">
               <div className="flex items-center gap-1.5 text-gray-600 bg-amber-50/70 border border-amber-200/60 px-3 py-1.5 rounded-xl font-bold">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Cash on Delivery Available</span>
+                <span>{settings?.pagesContent?.headerCodBadge || 'Cash on Delivery Available'}</span>
               </div>
             </div>
           </div>

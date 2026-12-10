@@ -201,74 +201,74 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Fallback high-converting sales page generator (for resilient operation)
+// Fallback simple everyday Nigerian English sales page generator (resilient offline/backup)
 function generateFallbackSalesPage(
   productName: string,
   categoryName: string = 'General',
   offerMode: 'single' | 'bundle' | 'tiered' = 'single',
   bundleItemsSummary?: string
 ) {
-  const cleanName = productName.trim() || 'Everyday Living Innovation';
+  const cleanName = productName.trim() || 'Everyday Home Helper';
   const cleanCat = categoryName.trim() || 'Home Essentials';
   const isBundle = offerMode === 'bundle' && Boolean(bundleItemsSummary?.trim());
   const bundleNote = isBundle
-    ? `This all-in-one bundle combines ${bundleItemsSummary!.trim()} into one complete, money-saving package.`
+    ? `This full pack puts ${bundleItemsSummary!.trim()} together so you save more money at once.`
     : '';
 
   return {
     headline: isBundle
-      ? `Complete ${cleanName} Bundle — Everything You Need in One Smart Pack`
-      : `Experience the Ultimate Ease with ${cleanName} — Built for Nigerian Homes`,
+      ? `Complete ${cleanName} Pack — Everything You Need in One Box`
+      : `Make Life Easier Every Day with ${cleanName}`,
     shortDescription: isBundle
-      ? `${bundleNote} Save more together and enjoy Free Boricart Delivery on orders above ₦15,000.`
-      : `Upgrade your daily routine with ${cleanName}. Reliable quality, everyday convenience, and easy ordering across Nigeria.`,
+      ? `${bundleNote} Save money on the full set and enjoy FREE nationwide doorstep delivery on orders above ₦15,000.`
+      : `A strong, practical helper for your home or office. Simple to use, lasts long, and delivered straight to your doorstep anywhere in Nigeria.`,
     storyHeadline: isBundle
-      ? `Why Buying This Complete Bundle Saves Nigerian Families Time & Extra Delivery Costs`
-      : `The Story: How Nigerian Families Are Finally Taking Control`,
+      ? `Why Buying This Complete Pack Saves You Time and Extra Money`
+      : `How One Simple Change Made Life Easier for Blessing at Home`,
     storyText: isBundle
-      ? `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of ordering separate items from different places and paying multiple dispatch fees only to wait days for incomplete tools.\n\nEverything changed when she picked Boricart’s ${cleanName} bundle. ${bundleNote} Right out of the box, she had all the essentials working together seamlessly — and because the bundle is above ₦15,000, Boricart delivered it free right to her doorstep.\n\n"Getting all the items together at once saved me money and stress," Blessing shared. "Now I recommend this complete combo to all my family and friends."`
-      : `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of wasting hours and hard-earned money on everyday hassles that never seemed to get solved. Every weekend felt like a struggle with low-quality alternatives that broke down after just two weeks.\n\nEverything changed when she gave Boricart’s ${cleanName} a try. Within minutes of taking it out of the box, she noticed the superior craftsmanship. No complicated setup, no fragile plastic, and no stress.\n\n"I honestly didn't believe it until I inspected it and tested it at home," Blessing shared. "Now I recommend it to all my family and friends."`,
+      ? `Before now, Chinedu in Abuja used to buy his home items one by one from different places. Every time, he spent more money and still paid extra delivery fees waiting for missing parts.\n\nEverything became simple the day he ordered the Boricart ${cleanName} bundle. ${bundleNote} Everything he needed arrived together in one neat box — and because his order was above ₦15,000, we brought it free to his doorstep.\n\n"Buying the full set at once saved me stress and money," Chinedu said. "Even my neighbours asked where I ordered it from."`
+      : `Before now, Blessing in Abuja was tired of buying cheap items that spoil after just two weeks. Every time she tried to handle simple daily work at home, it took too much time and energy.\n\nThings changed when she started using Boricart’s ${cleanName}. As soon as she opened the box, she saw how strong and solid it is. No confusing steps, no stress, and it just works.\n\n"Honestly, I checked it first when the rider brought it to my door before I paid," Blessing shared. "Now my whole family uses it every day and I tell all my friends to get theirs."`,
     problem: isBundle
-      ? `Buying essentials one by one costs far more, wastes extra delivery runs, and leaves you missing key complementary tools when you need them most.`
-      : `Most regular products on the market are built with cheap materials that disappoint when you need them most, leaving you frustrated and spending double on replacements.`,
+      ? `Buying these items one by one costs you more money, wastes time, and means paying separate delivery fees every time.`
+      : `Many cheap products in the market spoil too fast, waste your money, and still leave you tired and stressed.`,
     solution: isBundle
-      ? `Boricart ${cleanName} brings ${bundleItemsSummary || 'your essential products'} together in one curated bundle at a special combined discount — saving you money upfront.`
-      : `Boricart ${cleanName} is engineered specifically for reliability and heavy-duty daily use. Designed with modern ergonomics, it delivers effortless results every single time.`,
+      ? `Boricart ${cleanName} brings ${bundleItemsSummary || 'the key items you need'} together in one complete pack at a lower price — brought straight to your doorstep anywhere in Nigeria.`
+      : `Boricart ${cleanName} is made strong for everyday Nigerian homes. It works fast, lasts long, and saves you stress from day one.`,
     benefits: isBundle
       ? [
-          `Complete Combined Set: Includes ${bundleItemsSummary || 'multiple matching essentials'} in one convenient box.`,
-          `Big Bundle Savings: Spend noticeably less than buying each individual product separately.`,
-          `Free Boricart Delivery Eligibility: Bundle orders above ₦15,000 enjoy Free Boricart Nationwide Delivery.`,
-          `7-Day Replacement Guarantee: Inspect your parcel and enjoy complete peace of mind.`,
+          `Everything in One Pack: Comes with ${bundleItemsSummary || 'all matching items together'} ready to use right away.`,
+          `Spend Less Money: Way cheaper than buying each item one by one.`,
+          `Nationwide Doorstep Delivery: We bring it right to your gate anywhere in Nigeria — and it is FREE above ₦15,000.`,
+          `Inspect Before You Pay: Open and check your package when the rider reaches your house.`,
         ]
       : [
-          `Save Hours Every Week: Spend less time on exhausting tasks and more time relaxing with family.`,
-          `Engineered for Durability: High-grade materials tested to withstand continuous daily use in Nigerian environments.`,
-          `Order Only What You Need: Get this single item at a clear price, or combine multiple items above ₦15,000 for Free Boricart Delivery.`,
-          `Energy & Cost Efficient: Designed to deliver maximum results with zero complicated maintenance or ongoing bills.`,
+          `Saves Your Time & Energy: Finish daily work much faster without stressing yourself.`,
+          `Strong Quality That Lasts: Made with solid materials that do not break easily with daily use.`,
+          `Easy for Anyone to Use: Open the pack and start using it immediately — no hard setup.`,
+          `Nationwide Doorstep Delivery: Delivered to all 36 states & FCT Abuja, and FREE when your order passes ₦15,000.`,
         ],
     urgencyNotice: isBundle
-      ? `⚡ SPECIAL BUNDLE OFFER: Save Big on This Combined Pack! Orders above ₦15,000 qualify for FREE Boricart Delivery.`
-      : `⚡ SPECIAL PROMOTION: Order Your ${cleanName} Today! Orders above ₦15,000 unlock FREE Boricart Delivery.`,
-    timerHeadline: `🔥 PROMOTIONAL OFFER EXPIRES IN:`,
+      ? `⚡ SPECIAL BUNDLE OFFER: Save Money on This Full Pack Today! Orders above ₦15,000 get FREE Nationwide Doorstep Delivery.`
+      : `⚡ SPECIAL PROMO: Get ${cleanName} Today! Orders above ₦15,000 get FREE Nationwide Doorstep Delivery.`,
+    timerHeadline: `🔥 SPECIAL OFFER ENDS IN:`,
     timerHours: 24,
-    guaranteeText: `Quality Inspection & 7-Day Replacement Warranty. Note: Orders above ₦15,000 qualify for Free Boricart Delivery; orders ≤ ₦15,000 are prepared for customer pickup / self-arranged dispatch.`,
+    guaranteeText: `Open and check your order before you pay! 7-Day Free Swap Guarantee if there is any factory fault. Orders above ₦15,000 enjoy FREE nationwide doorstep delivery across Nigeria.`,
     reviewsList: [
       {
         id: `rev-${Date.now()}-1`,
         author: 'Mrs. Chidinma Okafor',
-        location: 'Lekki Phase 1, Lagos',
+        location: 'Gwarinpa, Abuja',
         rating: 5,
-        comment: `Received mine in Lagos within 24 hours. The rider let me open the carton and verify everything before I transferred the money. The quality of this ${cleanName} is 100% top-notch!`,
+        comment: `I ordered online and got mine delivered right to my gate in Abuja. I opened the box and checked my ${cleanName} properly before making my transfer. Very strong quality!`,
         date: 'Yesterday',
         verifiedBuyer: true,
       },
       {
         id: `rev-${Date.now()}-2`,
         author: 'Alhaji Ibrahim Danladi',
-        location: 'Gwarinpa, Abuja',
+        location: 'Nasarawa GRA, Kano',
         rating: 5,
-        comment: `Excellent product and very easy to use. I was skeptical about ordering online, but paying on delivery gave me complete peace of mind. Highly recommended!`,
+        comment: `Very easy to use and works just like they showed. Paying at my doorstep after checking it made me trust Boricart 100%.`,
         date: '3 days ago',
         verifiedBuyer: true,
       },
@@ -277,16 +277,16 @@ function generateFallbackSalesPage(
         author: 'Engr. Babatunde Adeleke',
         location: 'Bodija, Ibadan',
         rating: 5,
-        comment: `My wife loves this so much. Solid build, exactly as described in the pictures. Delivery to Ibadan was super fast.`,
+        comment: `My wife is very happy with this! The build is solid, exact picture match, and it got to Ibadan without any delay.`,
         date: '5 days ago',
         verifiedBuyer: true,
       },
       {
         id: `rev-${Date.now()}-4`,
-        author: 'Dr. (Mrs) Nkechi Eze',
+        author: 'Mrs. Nkechi Eze',
         location: 'GRA Phase 2, Port Harcourt',
         rating: 5,
-        comment: `Game changer for our home. It has saved us so much stress and time. Worth every single Naira.`,
+        comment: `This really saves us time at home every week. Worth every single Naira we paid.`,
         date: '1 week ago',
         verifiedBuyer: true,
       },
@@ -294,27 +294,27 @@ function generateFallbackSalesPage(
     faqsList: [
       {
         id: `faq-1`,
-        question: `How does Cash on Delivery work?`,
-        answer: `You do not pay a single Naira upfront! When our dispatch courier arrives at your address, you inspect the parcel to confirm everything is in pristine condition before paying with cash or instant bank transfer.`,
+        question: `Do I pay before delivery?`,
+        answer: `No! You pay ₦0 upfront. When our rider brings your package to your doorstep, you check it first and then pay by cash or bank transfer.`,
       },
       {
         id: `faq-2`,
-        question: `How fast is delivery?`,
-        answer: `Lagos and Abuja orders are delivered within 24 to 48 hours. Deliveries to other Nigerian states take 2 to 4 business days.`,
+        question: `Do you deliver to my state and how fast is it?`,
+        answer: `Yes! We sell 100% online and deliver right to your doorstep in all 36 states and FCT Abuja within 1 to 4 business days. Orders above ₦15,000 get FREE doorstep delivery.`,
       },
       {
         id: `faq-3`,
-        question: `What if it doesn't work or gets damaged during transit?`,
-        answer: `All Boricart orders come with a 7-Day Replacement Warranty. If anything is amiss, our WhatsApp support team (+2348140008921) will dispatch a brand-new replacement immediately without hassle.`,
+        question: `What if something is wrong with the product?`,
+        answer: `Every item has a 7-Day Free Replacement Guarantee. Message us on WhatsApp right away if you notice any factory issue and we will swap it for a fresh one.`,
       },
       {
         id: `faq-4`,
-        question: `Is it difficult to use or set up?`,
-        answer: `Not at all! Every unit comes with a clear, step-by-step user guide and pre-assembled parts so you can start using it within 60 seconds of unboxing.`,
+        question: `Is it hard to set up or use?`,
+        answer: `Not at all! Just take it out of the box, follow the simple guide inside, and start using it straight away.`,
       },
     ],
-    specifications: `Category: ${cleanCat} | Material: Commercial-grade ABS & Stainless Steel | Compatibility: Universal Nigerian Home Standards | Warranty: 7-Day Replacement Guarantee`,
-    usageInstructions: `1. Unbox your ${cleanName} and check all included accessories.\n2. Follow the quick-start diagram included in the box.\n3. Enjoy effortless, reliable everyday results!`,
+    specifications: `Category: ${cleanCat} | Build: Strong Everyday Material | Works For: Homes, Kitchens & Offices in Nigeria | Warranty: 7-Day Free Swap`,
+    usageInstructions: `1. Take your ${cleanName} out of the box and check all parts.\n2. Follow the simple steps on the pack.\n3. Enjoy easy, stress-free use every day!`,
   };
 }
 
@@ -349,45 +349,50 @@ app.post('/api/gemini/generate-sales-page', async (req, res) => {
   try {
     const bundleContext =
       normalizedOfferMode === 'bundle' && bundleItemsSummary
-        ? `Offer Type: MULTI-PRODUCT BUNDLE OFFER combining: ${bundleItemsSummary}`
-        : `Offer Type: SINGLE PRODUCT (${normalizedOfferMode === 'tiered' ? 'with multi-unit pack options' : 'individual unit purchase'})`;
+        ? `Offer Type: MULTI-PRODUCT BUNDLE PACK combining: ${bundleItemsSummary}`
+        : `Offer Type: SINGLE PRODUCT (${normalizedOfferMode === 'tiered' ? 'with multi-unit pack options' : 'single item order'})`;
 
-    const prompt = `You are an expert direct-response copywriter for Nigerian ecommerce specializing in high-converting product sales pages.
+    const prompt = `Write sales page text for this product in SIMPLE, NATURAL, CLEAR ENGLISH that everyday Nigerians easily understand.
+
 Product Name: "${cleanName}"
 Category: "${cleanCat}"
 ${bundleContext}
 Existing Info: "${existingDescription || 'None'}"
 Specifications Hint: "${specifications || 'None'}"
-Store Delivery Policy: Orders strictly above ₦15,000 qualify for Free Boricart Delivery; orders of ₦15,000 or less require the customer to handle/arrange their own delivery (Boricart arranges the product for pickup/dispatch).
+Store Policy: We operate 100% online and deliver straight to customers' doorsteps across all 36 states in Nigeria and FCT Abuja. Orders strictly above ₦15,000 get FREE Nationwide Doorstep Delivery; orders of ₦15,000 or less pay the customer's state doorstep delivery fee. Customers inspect first and pay on delivery.
 
-Generate a complete, high-converting direct-response sales landing page tailored for Nigerian consumers (Lagos, Abuja, Port Harcourt, Ibadan, etc.).${
+IMPORTANT LANGUAGE RULES (MUST FOLLOW STRICTLY):
+- Use plain, warm, natural everyday English that any regular Nigerian shopper immediately understands and trusts.
+- NO big grammar, NO complex dictionary words, NO corporate buzzwords (never use words like "ergonomics", "craftsmanship", "unparalleled", "transformative", "pristine", "curated", "meticulously", "cutting-edge", "synergy", "revolutionary", "artisan", or "aesthetic").
+- Write like a helpful, honest friend explaining why this product helps at home or work (e.g., "Strong quality that lasts long", "Saves your time and energy every day", "Easy to use right out of the box", "Check it first at your doorstep before you pay").${
       normalizedOfferMode === 'bundle'
-        ? ' Highlight all the combined items included in this bundle and the extra savings compared to buying separately.'
+        ? '\n- Clearly explain all the items packed inside this bundle and how buying them together saves money compared to buying one by one.'
         : ''
     }
-Requirements:
-1. headline: High-impact, benefit-driven, catchy sales headline.
-2. shortDescription: 1-2 punchy sentences summarizing the core transformation.
-3. storyHeadline: An engaging title for the relatable story (e.g. "The Story: How Amaka Saved ₦85,000 on Repairs").
-4. storyText: A 2-3 paragraph simple, deeply relatable story featuring everyday Nigerian struggles where the character discovers this product/bundle and experiences relief.
-5. problem: The frustrating, exhausting everyday struggle customers experience without this.
-6. solution: The Boricart breakthrough solution and why it works effortlessly.
-7. benefits: An array of 4-5 bullet points, each starting with a strong bold benefit followed by the payoff.
-8. urgencyNotice: An urgent scarcity banner mentioning today's promo and that orders above ₦15,000 enjoy Free Boricart Delivery.
-9. timerHeadline: Urgency countdown headline (e.g., "🔥 LIMITED PROMOTIONAL SALE ENDS IN:").
-10. timerHours: Number (e.g. 24).
-11. guaranteeText: Reassuring statement about quality inspection and 7-day warranty (plus the ₦15,000 free delivery rule).
-12. reviewsList: Array of 4 realistic reviews from verified Nigerian buyers with Nigerian names, locations (e.g., Lekki, Gwarinpa, Ikeja, Port Harcourt), 5-star rating, review text, and recent date.
-13. faqsList: Array of 4 FAQs handling delivery (including Free Delivery above ₦15,000 vs self-arranged delivery below ₦15,000), inspection, warranty, and ease of use.
-14. specifications: Key: Value | Key: Value formatted string.
-15. usageInstructions: Clear 1-2-3 step instructions.`;
+
+Generate the JSON matching these fields:
+1. headline: Short, clear, catchy title showing the main benefit in simple English.
+2. shortDescription: 1-2 short, plain sentences explaining what the product does and how it helps.
+3. storyHeadline: Simple story title (e.g. "How Ada Stopped Struggling Every Morning at Home").
+4. storyText: 2-3 short, down-to-earth paragraphs about an everyday Nigerian buyer across cities like Abuja, Port Harcourt, Ibadan, Kano, Enugu, or Lagos who had a common everyday problem and felt relieved after using this product. Simple words only!
+5. problem: Plain 1-2 sentences describing the everyday trouble customers face without this item.
+6. solution: Plain 1-2 sentences explaining how this Boricart item solves it easily.
+7. benefits: Array of 4-5 clear bullet points in natural everyday English, each starting with a short bold-friendly phrase and plain explanation (especially clear for special products benefits and daily use).
+8. urgencyNotice: Friendly promo alert mentioning today's deal and FREE Nationwide Doorstep Delivery above ₦15,000.
+9. timerHeadline: Simple countdown heading (e.g., "🔥 SPECIAL OFFER ENDS IN:").
+10. timerHours: Number (e.g., 24).
+11. guaranteeText: Clear promise about checking the item at the doorstep before paying, 7-day free swap for factory faults, and nationwide doorstep delivery.
+12. reviewsList: Array of 4 natural, realistic Nigerian buyer reviews from different states/cities (e.g., Abuja, Port Harcourt, Ibadan, Kano, Enugu, Lagos) written in simple everyday English.
+13. faqsList: Array of 4 simple FAQs covering Cash on Delivery inspection, nationwide doorstep delivery across all 36 states + FCT (free above ₦15,000, state fee for ₦15,000 and below), 7-day warranty swap, and how easy it is to use.
+14. specifications: Clear Key: Value | Key: Value string in simple English.
+15. usageInstructions: 3 short, easy 1-2-3 steps anyone can follow.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         systemInstruction:
-          'You are an elite ecommerce conversion copywriter for the Nigerian market. Return only structured JSON matching the requested schema.',
+          'You write product pages for everyday Nigerians using clear, natural, simple everyday English with zero big grammar or complex vocabulary. Return only structured JSON matching the requested schema.',
         responseMimeType: 'application/json',
         responseSchema: {
           type: Type.OBJECT,

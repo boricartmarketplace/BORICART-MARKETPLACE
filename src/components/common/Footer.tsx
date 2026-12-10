@@ -1,6 +1,6 @@
 import React from 'react';
 import { ShieldCheck, Truck, RotateCcw, Clock, Phone, Mail, MapPin } from 'lucide-react';
-import { Category } from '../../types';
+import { Category, StoreSettings } from '../../types';
 import { WhatsAppButton } from './WhatsAppButton';
 
 interface FooterProps {
@@ -8,14 +8,29 @@ interface FooterProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
   whatsappNumber?: string;
   supportEmail?: string;
+  settings?: StoreSettings;
 }
 
 export const Footer: React.FC<FooterProps> = ({
   categories,
   onNavigate,
-  whatsappNumber = '+2348140008921',
-  supportEmail = 'support@boricart.com',
+  whatsappNumber: propWhatsapp = '+2348140008921',
+  supportEmail: propEmail = 'support@boricart.com',
+  settings,
 }) => {
+  const whatsappNumber = settings?.whatsappNumber || propWhatsapp;
+  const supportEmail = settings?.supportEmail || propEmail;
+  const content = settings?.pagesContent;
+  const storeName = settings?.storeName || 'BORICART';
+  const footerBio =
+    content?.footerBio ||
+    `${storeName} (boricart.com.ng) is a direct-to-consumer consumer brand. We sell authentic, practical products engineered to make everyday life easier, smarter and more convenient across Nigerian homes.`;
+  const footerLocationLine = content?.footerLocationLine || '100% Online Store • Nationwide Nigeria';
+  const footerDispatchHours =
+    content?.footerDispatchHours || 'Doorstep delivery active Mon - Sat across all 36 States + FCT.';
+  const footerCopyright =
+    content?.footerCopyright ||
+    `${storeName} (boricart.com.ng). Everyday Solutions. Better Living. All rights reserved.`;
   return (
     <footer className="bg-[#141414] text-gray-300 pt-14 pb-20 lg:pb-12 border-t border-gray-800">
       {/* 1. Main Footer Grid */}
@@ -33,9 +48,7 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           <p className="text-xs sm:text-sm text-gray-400 max-w-sm leading-relaxed">
-            BORICART (boricart.com.ng) is a direct-to-consumer consumer brand. We sell authentic,
-            practical products engineered to make everyday life easier, smarter and more convenient
-            across Nigerian homes.
+            {footerBio}
           </p>
 
           <div className="pt-2">
@@ -54,7 +67,7 @@ export const Footer: React.FC<FooterProps> = ({
             <div className="flex items-center gap-3 text-gray-400">
               {/* Facebook */}
               <a
-                href="https://facebook.com"
+                href={content?.socialFacebookUrl || 'https://facebook.com'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#F5A623] hover:text-black flex items-center justify-center transition-colors"
@@ -67,7 +80,7 @@ export const Footer: React.FC<FooterProps> = ({
 
               {/* Instagram */}
               <a
-                href="https://instagram.com"
+                href={content?.socialInstagramUrl || 'https://instagram.com'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#F5A623] hover:text-black flex items-center justify-center transition-colors"
@@ -80,7 +93,7 @@ export const Footer: React.FC<FooterProps> = ({
 
               {/* TikTok */}
               <a
-                href="https://tiktok.com"
+                href={content?.socialTiktokUrl || 'https://tiktok.com'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#F5A623] hover:text-black flex items-center justify-center transition-colors"
@@ -93,7 +106,7 @@ export const Footer: React.FC<FooterProps> = ({
 
               {/* YouTube */}
               <a
-                href="https://youtube.com"
+                href={content?.socialYoutubeUrl || 'https://youtube.com'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#F5A623] hover:text-black flex items-center justify-center transition-colors"
@@ -106,7 +119,7 @@ export const Footer: React.FC<FooterProps> = ({
 
               {/* Pinterest */}
               <a
-                href="https://pinterest.com"
+                href={content?.socialPinterestUrl || 'https://pinterest.com'}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-8 h-8 rounded-full bg-gray-800 hover:bg-[#F5A623] hover:text-black flex items-center justify-center transition-colors"
@@ -198,10 +211,10 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
             <div className="flex items-start gap-2">
               <MapPin className="w-3.5 h-3.5 text-[#F5A623] shrink-0 mt-0.5" />
-              <span>100% Online Store • Nationwide Nigeria</span>
+              <span>{footerLocationLine}</span>
             </div>
             <div className="pt-2 text-[11px] text-gray-500">
-              Doorstep delivery active Mon - Sat across all 36 States + FCT.
+              {footerDispatchHours}
             </div>
           </div>
         </div>
@@ -209,7 +222,7 @@ export const Footer: React.FC<FooterProps> = ({
 
       {/* 2. Copyright */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 border-t border-gray-800 text-center text-xs text-gray-500">
-        © {new Date().getFullYear()} BORICART (boricart.com.ng). Everyday Solutions. Better Living. All rights reserved.
+        © {new Date().getFullYear()} {footerCopyright}
       </div>
     </footer>
   );
