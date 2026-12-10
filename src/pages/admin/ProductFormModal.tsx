@@ -44,6 +44,7 @@ import {
   formatNaira,
   evaluateDeliveryPolicy,
   FREE_DELIVERY_THRESHOLD,
+  normalizeMediaUrl,
 } from '../../firebase/services';
 import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 import { BORICART_COLLECTIONS } from '../../data/initialCatalog';
@@ -239,6 +240,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const hydratedKeyRef = useRef<string | null>(null);
+  const photoSlotsRef = useRef<[string, string, string, string]>(['', '', '', '']);
+  const mainImageRef = useRef<string>('');
+  photoSlotsRef.current = photoSlots;
+  mainImageRef.current = mainImage;
 
   useEffect(() => {
     if (!isOpen) {
@@ -451,7 +456,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   };
 
   // AI-Powered Sales Page Auto-Generation
-  const handleGenerateSalesPage = async (forceName?: string) => {
+  const handleGenerateSalesPage = async (forceName?: string, switchToSalesTab = true) => {
     const targetName = (forceName || name).trim();
     if (!targetName) {
       setErrorMessage('Please enter the Product Name first so the AI can generate tailored copy.');
@@ -495,8 +500,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       if (generated.usageInstructions && !usageInstructions) setUsageInstructions(generated.usageInstructions);
 
       setAiSuccessMessage(`✨ AI has generated a compelling sales story, urgency hooks, ${generated.reviewsList?.length || 4} verified customer reviews, and FAQs for "${targetName}"!`);
-      // Auto-switch to the Sales Page tab so admin can review and edit
-      setActiveTab('sales_page');
+      // Switch to Sales Page tab only when explicitly clicked (never yank user away during onBlur)
+      if (switchToSalesTab) {
+        setActiveTab('sales_page');
+      }
     } catch (err: any) {
       console.error('AI generation error:', err);
       setErrorMessage('Failed to connect to AI generator. You can still fill out the sales page fields manually.');
@@ -637,14 +644,27 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   // Sync helper to keep images array aligned with the 4 dedicated slots
   const syncSlotsToImages = (nextSlots: [string, string, string, string], preferredMain?: string) => {
-    const filled = nextSlots.filter((u) => Boolean(u && u.trim()));
-    setPhotoSlots(nextSlots);
+    const cleanedSlots: [string, string, string, string] = [
+      normalizeMediaUrl(nextSlots[0]),
+      normalizeMediaUrl(nextSlots[1]),
+      normalizeMediaUrl(nextSlots[2]),
+      normalizeMediaUrl(nextSlots[3]),
+    ];
+    const filled = cleanedSlots.filter((u) => Boolean(u && u.trim()));
+    photoSlotsRef.current = cleanedSlots;
+    setPhotoSlots(cleanedSlots);
     setImages(filled);
-    if (preferredMain && filled.includes(preferredMain)) {
-      setMainImage(preferredMain);
-    } else if (!mainImage || !filled.includes(mainImage)) {
-      setMainImage(filled[0] || '');
+
+    const normalizedPref = normalizeMediaUrl(preferredMain);
+    const currentMain = mainImageRef.current;
+    let nextMain = filled[0] || '';
+    if (normalizedPref && filled.includes(normalizedPref)) {
+      nextMain = normalizedPref;
+    } else if (currentMain && filled.includes(currentMain)) {
+      nextMain = currentMain;
     }
+    mainImageRef.current = nextMain;
+    setMainImage(nextMain);
   };
 
   // Upload photo into a specific slot (0 to 3)
@@ -660,14 +680,17 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
     try {
       const uploadedUrl = await uploadProductImage(file);
-      const nextSlots: [string, string, string, string] = [...photoSlots] as [
+      const nextSlots: [string, string, string, string] = [...photoSlotsRef.current] as [
         string,
         string,
         string,
         string,
       ];
       nextSlots[slotIndex] = uploadedUrl;
-      syncSlotsToImages(nextSlots, slotIndex === 0 ? uploadedUrl : mainImage || uploadedUrl);
+      syncSlotsToImages(
+        nextSlots,
+        slotIndex === 0 ? uploadedUrl : mainImageRef.current || uploadedUrl
+      );
     } catch (err: any) {
       console.error('File upload error:', err);
       setErrorMessage(err?.message || 'Could not upload image. You can also paste an image URL directly.');
@@ -699,39 +722,44 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
   // Apply pasted URL into a specific slot (0 to 3)
   const handleSlotUrlApply = (slotIndex: number) => {
-    const raw = slotUrlInputs[slotIndex]?.trim();
+    const raw = normalizeMediaUrl(slotUrlInputs[slotIndex]);
     if (!raw) return;
 
-    const nextSlots: [string, string, string, string] = [...photoSlots] as [
+    const nextSlots: [string, string, string, string] = [...photoSlotsRef.current] as [
       string,
       string,
       string,
       string,
     ];
     nextSlots[slotIndex] = raw;
-    syncSlotsToImages(nextSlots, slotIndex === 0 ? raw : mainImage || raw);
+    syncSlotsToImages(nextSlots, slotIndex === 0 ? raw : mainImageRef.current || raw);
 
-    const nextInputs: [string, string, string, string] = [...slotUrlInputs] as [
-      string,
-      string,
-      string,
-      string,
-    ];
-    nextInputs[slotIndex] = '';
-    setSlotUrlInputs(nextInputs);
+    setSlotUrlInputs((prev) => {
+      const nextInputs: [string, string, string, string] = [...prev] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      nextInputs[slotIndex] = '';
+      return nextInputs;
+    });
   };
 
   // Remove photo from a specific slot (0 to 3)
   const handleClearSlot = (slotIndex: number) => {
-    const removed = photoSlots[slotIndex];
-    const nextSlots: [string, string, string, string] = [...photoSlots] as [
+    const removed = photoSlotsRef.current[slotIndex];
+    const nextSlots: [string, string, string, string] = [...photoSlotsRef.current] as [
       string,
       string,
       string,
       string,
     ];
     nextSlots[slotIndex] = '';
-    syncSlotsToImages(nextSlots, mainImage === removed ? undefined : mainImage);
+    syncSlotsToImages(
+      nextSlots,
+      mainImageRef.current === removed ? undefined : mainImageRef.current
+    );
   };
 
   // Bulk upload up to 4 images at once from device
@@ -746,7 +774,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       const selectedFiles = Array.from(files).slice(0, 4);
       const uploadedUrls = await Promise.all(selectedFiles.map((f) => uploadProductImage(f)));
 
-      const nextSlots: [string, string, string, string] = [...photoSlots] as [
+      const nextSlots: [string, string, string, string] = [...photoSlotsRef.current] as [
         string,
         string,
         string,
@@ -765,10 +793,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         nextSlots[i] = uploadedUrls[urlCursor++];
       }
 
-      syncSlotsToImages(nextSlots, mainImage || nextSlots[0]);
+      syncSlotsToImages(nextSlots, mainImageRef.current || nextSlots[0]);
     } catch (err: any) {
       console.error('File upload error:', err);
-      setErrorMessage('Could not upload image. You can also paste an image URL directly.');
+      setErrorMessage(err?.message || 'Could not upload image. You can also paste an image URL directly.');
     } finally {
       setIsUploading(false);
       e.target.value = '';
@@ -791,9 +819,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     const fallbackImage =
       'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80';
     // Automatically merge any pasted URLs left in the 4 slot text boxes without clicking "Set"
-    const mergedSlotImages = photoSlots.map((slot, idx) => {
-      const pendingUrl = slotUrlInputs[idx]?.trim();
-      return pendingUrl || slot;
+    const mergedSlotImages = photoSlotsRef.current.map((slot, idx) => {
+      const pendingUrl = normalizeMediaUrl(slotUrlInputs[idx]);
+      return pendingUrl || normalizeMediaUrl(slot);
     });
     const filledSlotImages = mergedSlotImages.filter((img) => Boolean(img && img.trim()));
     const effectiveImages =
@@ -803,7 +831,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         ? images
         : [fallbackImage];
     const effectiveMainImage =
-      mainImage && effectiveImages.includes(mainImage) ? mainImage : effectiveImages[0];
+      mainImageRef.current && effectiveImages.includes(mainImageRef.current)
+        ? mainImageRef.current
+        : effectiveImages[0];
 
     setIsSaving(true);
 
@@ -1149,14 +1179,14 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         onChange={(e) => handleNameChange(e.target.value)}
                         onBlur={() => {
                           if (name.trim() && !headline && !isGeneratingAI) {
-                            handleGenerateSalesPage(name);
+                            handleGenerateSalesPage(name, false);
                           }
                         }}
                         className="flex-1 text-sm bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                       />
                       <button
                         type="button"
-                        onClick={() => handleGenerateSalesPage()}
+                        onClick={() => handleGenerateSalesPage(undefined, true)}
                         disabled={isGeneratingAI || !name.trim()}
                         className="px-4 py-2 bg-amber-100 hover:bg-amber-200 text-[#D98200] font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
                         title="Auto-generate sales page copy"
@@ -1476,11 +1506,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   </div>
 
                   {/* Delivery Rules for this Product */}
-                  <div className="pt-3 border-t border-amber-200/70">
-                    <label className="block text-xs font-bold text-gray-900 mb-2">
+                  <div className="pt-3 border-t border-amber-200/70 space-y-3">
+                    <label className="block text-xs font-bold text-gray-900">
                       Delivery System Rule:
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <label
                         className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
                           deliveryOption === 'standard'
@@ -1496,9 +1526,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           className="mt-0.5 text-[#F5A623] focus:ring-[#F5A623]"
                         />
                         <div>
-                          <span className="font-bold text-gray-900 block">Boricart ₦15,000 Rule (Automatic)</span>
+                          <span className="font-bold text-gray-900 block">Location Rates + ₦15,000 Free</span>
                           <span className="text-[10px] text-gray-500 block leading-tight">
-                            Free Boricart delivery for orders strictly above ₦15,000. Customer arranges delivery if ≤ ₦15,000.
+                            Uses your customized State delivery prices (and FREE delivery above ₦15,000).
                           </span>
                         </div>
                       </label>
@@ -1520,11 +1550,51 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         <div>
                           <span className="font-bold text-emerald-900 block">Marked Free Delivery Product</span>
                           <span className="text-[10px] text-emerald-700 block leading-tight">
-                            Displays Free Delivery badge (recommended for products/bundles above ₦15,000).
+                            Always ₦0 FREE Nationwide Delivery regardless of order total.
+                          </span>
+                        </div>
+                      </label>
+
+                      <label
+                        className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                          deliveryOption === 'custom'
+                            ? 'bg-white border-amber-600 shadow-xs ring-1 ring-amber-600'
+                            : 'bg-white/80 border-gray-200 hover:bg-white'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="deliveryOption"
+                          checked={deliveryOption === 'custom'}
+                          onChange={() => setDeliveryOption('custom')}
+                          className="mt-0.5 text-amber-600 focus:ring-amber-600"
+                        />
+                        <div>
+                          <span className="font-bold text-gray-900 block">Custom Flat Delivery Fee</span>
+                          <span className="text-[10px] text-gray-500 block leading-tight">
+                            Set a fixed custom delivery price specifically for this product.
                           </span>
                         </div>
                       </label>
                     </div>
+
+                    {deliveryOption === 'custom' && (
+                      <div className="flex flex-wrap items-center gap-3 p-3 bg-white rounded-xl border border-amber-200">
+                        <label className="text-xs font-bold text-gray-800">
+                          Custom Flat Delivery Fee (₦):
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="e.g. 2500"
+                          value={deliveryFeeOverride}
+                          onChange={(e) =>
+                            setDeliveryFeeOverride(e.target.value !== '' ? Number(e.target.value) : '')
+                          }
+                          className="w-40 text-xs font-bold tabular-nums bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-[#F5A623]"
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1921,7 +1991,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           {/* Slot Direct URL Input */}
                           <div className="flex gap-1">
                             <input
-                              type="url"
+                              type="text"
                               placeholder="Or paste image URL..."
                               value={slotUrlInputs[idx]}
                               onChange={(e) => {

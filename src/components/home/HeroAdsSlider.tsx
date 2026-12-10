@@ -12,7 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { Product, StoreSettings, HeroAdSlide } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 import { useCart } from '../../context/CartContext';
 
 interface HeroAdsSliderProps {
@@ -311,12 +311,13 @@ export const HeroAdsSlider: React.FC<HeroAdsSliderProps> = ({
               className="relative w-full max-w-sm sm:max-w-md aspect-[4/5] sm:aspect-[1/1] lg:aspect-[4/5] rounded-3xl overflow-hidden shadow-2xl border-4 border-white bg-white cursor-pointer group"
             >
               <img
-                src={currentSlide.image}
+                src={currentSlide.image || PRODUCT_IMAGE_FALLBACK}
                 alt={currentSlide.headline}
-                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
+                referrerPolicy="no-referrer"
                 onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/assets/aistudio/image_11326346.png';
+                  (e.currentTarget as HTMLImageElement).src = '/assets/aistudio/image_11326346.png';
                 }}
+                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
               />
 
               {/* Bottom overlay with quick details */}

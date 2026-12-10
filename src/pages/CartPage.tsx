@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
+import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
+import { StoreSettings } from '../types';
+import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
@@ -10,6 +12,7 @@ interface CartPageProps {
   whatsappNumber?: string;
   deliveryFee?: number;
   freeDeliveryThreshold?: number;
+  settings?: StoreSettings;
 }
 
 export const CartPage: React.FC<CartPageProps> = ({
@@ -17,10 +20,17 @@ export const CartPage: React.FC<CartPageProps> = ({
   whatsappNumber = '+2348140008921',
   deliveryFee: _deliveryFee = 2500,
   freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
+  settings,
 }) => {
   const { items, removeFromCart, updateQuantity, clearCart, subtotal, totalItems } = useCart();
+  const [selectedState, setSelectedState] = useState<string>('Lagos');
 
-  const deliveryPolicy = evaluateDeliveryPolicy(subtotal, { freeDeliveryThreshold } as any);
+  const deliveryPolicy = evaluateDeliveryPolicy(
+    subtotal,
+    settings || ({ deliveryFee: _deliveryFee, freeDeliveryThreshold } as StoreSettings),
+    null,
+    selectedState
+  );
   const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
   const effectiveDeliveryFee = deliveryPolicy.deliveryFee;
   const grandTotal = subtotal + effectiveDeliveryFee;
@@ -75,8 +85,12 @@ export const CartPage: React.FC<CartPageProps> = ({
               return (
                 <div key={item.product.id} className="p-4 sm:p-6 flex flex-col sm:flex-row gap-4 sm:items-center">
                   <img
-                    src={item.product.mainImage}
+                    src={item.product.mainImage || PRODUCT_IMAGE_FALLBACK}
                     alt={item.product.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                    }}
                     className="w-24 h-24 object-cover rounded-2xl border border-gray-100 shrink-0 cursor-pointer"
                     onClick={() => onNavigate('product', { slug: item.product.slug, id: item.product.id })}
                   />
@@ -162,14 +176,31 @@ export const CartPage: React.FC<CartPageProps> = ({
                 <span className="font-bold text-[#333333]">{formatNaira(subtotal)}</span>
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-gray-600">Delivery State</label>
+                <select
+                  value={selectedState}
+                  onChange={(e) => setSelectedState(e.target.value)}
+                  className="text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-800 focus:outline-none focus:border-[#F5A623]"
+                >
+                  {NIGERIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="flex justify-between items-center">
                 <span className="flex items-center gap-1">
-                  <span>Delivery Arrangement</span>
+                  <span>Delivery ({selectedState})</span>
                   <Truck className="w-3.5 h-3.5 text-gray-400" />
                 </span>
                 <span className="font-bold text-right text-[#333333]">
                   {isFreeDelivery ? (
                     <span className="text-emerald-600 font-bold">FREE Boricart Delivery</span>
+                  ) : effectiveDeliveryFee > 0 ? (
+                    <span className="font-black text-[#333333]">{formatNaira(effectiveDeliveryFee)}</span>
                   ) : (
                     <span className="text-amber-700 font-bold text-xs">Customer Arranges (₦0 Boricart Fee)</span>
                   )}
@@ -178,11 +209,13 @@ export const CartPage: React.FC<CartPageProps> = ({
 
               {!isFreeDelivery && (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 leading-snug space-y-1">
-                  <p className="font-bold">Orders ≤ {formatNaira(deliveryPolicy.threshold)}: Customer handles delivery</p>
+                  <p className="font-bold">
+                    {effectiveDeliveryFee > 0
+                      ? `${selectedState} Rate: ${formatNaira(effectiveDeliveryFee)}`
+                      : `Orders ≤ ${formatNaira(deliveryPolicy.threshold)}: Customer handles delivery`}
+                  </p>
                   <p>
-                    We arrange &amp; prepare your items; you arrange pickup or rider. Add{' '}
-                    <strong>{formatNaira(deliveryPolicy.amountNeededForFreeDelivery)}</strong> more (above{' '}
-                    {formatNaira(deliveryPolicy.threshold)}) to unlock <strong>Free Boricart Delivery</strong>!
+                    {deliveryPolicy.explanation}
                   </p>
                 </div>
               )}

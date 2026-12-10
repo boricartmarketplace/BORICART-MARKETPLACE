@@ -670,6 +670,7 @@ function MainApp() {
             whatsappNumber={settings.whatsappNumber}
             deliveryFee={settings.deliveryFee}
             freeDeliveryThreshold={settings.freeDeliveryThreshold}
+            settings={settings}
           />
         );
 

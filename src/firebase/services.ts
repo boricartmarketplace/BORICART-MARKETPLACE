@@ -94,6 +94,7 @@ export interface DeliveryPolicyResult {
   deliveryMode: 'free_delivery' | 'self_arranged';
   isEligibleForBoricartDelivery: boolean;
   deliveryFee: number;
+  locationDeliveryFee: number;
   amountNeededForFreeDelivery: number;
   shortLabel: string;
   badgeLabel: string;
@@ -101,14 +102,62 @@ export interface DeliveryPolicyResult {
 }
 
 /**
+ * Resolves the customized delivery fee for a given Nigerian state and/or product override.
+ */
+export function resolveLocationDeliveryFee(
+  state: string = 'Lagos',
+  settings?: StoreSettings | null,
+  product?: Product | null
+): number {
+  if (
+    typeof product?.deliveryFeeOverride === 'number' &&
+    !Number.isNaN(product.deliveryFeeOverride) &&
+    product.deliveryFeeOverride >= 0
+  ) {
+    return product.deliveryFeeOverride;
+  }
+
+  const effectiveSettings = settings || DEFAULT_SETTINGS;
+  const normalizedState = (state || 'Lagos').trim();
+  const stateFees = effectiveSettings.stateDeliveryFees || DEFAULT_STATE_DELIVERY_FEES;
+
+  if (
+    stateFees &&
+    typeof stateFees[normalizedState] === 'number' &&
+    !Number.isNaN(stateFees[normalizedState]) &&
+    stateFees[normalizedState] >= 0
+  ) {
+    return stateFees[normalizedState];
+  }
+
+  if (normalizedState === 'Lagos') {
+    if (typeof effectiveSettings.lagosDeliveryFee === 'number' && effectiveSettings.lagosDeliveryFee >= 0) {
+      return effectiveSettings.lagosDeliveryFee;
+    }
+    return effectiveSettings.deliveryFee ?? DEFAULT_STATE_DELIVERY_FEES['Lagos'] ?? 2000;
+  }
+
+  if (typeof effectiveSettings.nationwideDeliveryFee === 'number' && effectiveSettings.nationwideDeliveryFee >= 0) {
+    return effectiveSettings.nationwideDeliveryFee;
+  }
+
+  return (
+    DEFAULT_STATE_DELIVERY_FEES[normalizedState] ??
+    effectiveSettings.deliveryFee ??
+    2500
+  );
+}
+
+/**
  * Evaluates Boricart's delivery arrangement:
- * - Orders strictly above ₦15,000 qualify for Free Boricart Nationwide Delivery.
- * - Orders of ₦15,000 or less are arranged/packaged by Boricart for customer pickup / self-arranged delivery.
+ * - Orders strictly above ₦15,000 (or marked Free Delivery) qualify for Free Boricart Nationwide Delivery (₦0).
+ * - Otherwise applies the admin-configured location-based delivery fee for the selected Nigerian state (or product override).
  */
 export function evaluateDeliveryPolicy(
   subtotal: number = 0,
   settings?: StoreSettings | null,
-  product?: Product | null
+  product?: Product | null,
+  state: string = 'Lagos'
 ): DeliveryPolicyResult {
   const effectiveSettings = settings || DEFAULT_SETTINGS;
   const threshold =
@@ -116,47 +165,69 @@ export function evaluateDeliveryPolicy(
       ? effectiveSettings.freeDeliveryThreshold
       : FREE_DELIVERY_THRESHOLD;
 
-  const isAboveThreshold = subtotal > threshold;
+  const hasCustomProductFee =
+    typeof product?.deliveryFeeOverride === 'number' &&
+    !Number.isNaN(product.deliveryFeeOverride) &&
+    product.deliveryFeeOverride >= 0 &&
+    !product?.isFreeDelivery;
 
-  if (isAboveThreshold) {
+  const locationDeliveryFee = resolveLocationDeliveryFee(state, effectiveSettings, product);
+  const qualifiesForFreeDelivery =
+    Boolean(product?.isFreeDelivery) || (!hasCustomProductFee && subtotal > threshold);
+
+  if (qualifiesForFreeDelivery) {
     return {
       threshold,
       deliveryMode: 'free_delivery',
       isEligibleForBoricartDelivery: true,
       deliveryFee: 0,
+      locationDeliveryFee,
       amountNeededForFreeDelivery: 0,
       shortLabel: 'FREE Boricart Delivery',
-      badgeLabel: `Free Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
-      explanation: `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for Boricart's Free Nationwide Delivery system.`,
+      badgeLabel: product?.isFreeDelivery
+        ? 'Free Nationwide Delivery'
+        : `Free Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
+      explanation: product?.isFreeDelivery
+        ? 'This product includes FREE Boricart Nationwide Delivery.'
+        : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for Boricart's Free Nationwide Delivery system.`,
     };
   }
 
   const amountNeeded = Math.max(1, threshold + 1 - Math.max(0, subtotal));
+  const deliveryFee = locationDeliveryFee;
+  const formattedState = (state || 'Lagos').trim();
+
   return {
     threshold,
     deliveryMode: 'self_arranged',
     isEligibleForBoricartDelivery: false,
-    deliveryFee: 0,
+    deliveryFee,
+    locationDeliveryFee,
     amountNeededForFreeDelivery: amountNeeded,
-    shortLabel: 'Customer Handles Delivery (Self-Arranged)',
-    badgeLabel: `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: Self-Arranged Delivery`,
-    explanation: `Orders of ₦${threshold.toLocaleString('en-NG')} or less are arranged & packaged by Boricart for you to handle delivery yourself. Order above ₦${threshold.toLocaleString('en-NG')} (add ₦${amountNeeded.toLocaleString('en-NG')} more) to enjoy Free Boricart Delivery!`,
+    shortLabel:
+      deliveryFee > 0
+        ? `${formattedState} Delivery Rate (₦${deliveryFee.toLocaleString('en-NG')})`
+        : 'Customer Handles Delivery (Self-Arranged)',
+    badgeLabel:
+      deliveryFee > 0
+        ? `${formattedState} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
+        : `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: Self-Arranged Delivery`,
+    explanation:
+      deliveryFee > 0
+        ? `${formattedState} delivery rate is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Boricart Delivery!`
+        : `Orders of ₦${threshold.toLocaleString('en-NG')} or less are arranged & packaged by Boricart for you to handle delivery yourself. Order above ₦${threshold.toLocaleString('en-NG')} (add ₦${amountNeeded.toLocaleString('en-NG')} more) to enjoy Free Boricart Delivery!`,
   };
 }
 
-// Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery vs <= ₦15,000 Self-Arranged Delivery
+// Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery and customized state rates
 export function calculateDeliveryFee(
-  _state: string,
+  state: string = 'Lagos',
   settings?: StoreSettings | null,
   subtotal: number = 0,
   product?: Product | null
 ): number {
-  const policy = evaluateDeliveryPolicy(subtotal, settings, product);
-  if (policy.isEligibleForBoricartDelivery) {
-    return 0;
-  }
-  // Below/up to threshold (₦15,000): Boricart only arranges the product; customer handles delivery themselves (₦0 Boricart delivery fee).
-  return 0;
+  const policy = evaluateDeliveryPolicy(subtotal, settings, product, state);
+  return policy.deliveryFee;
 }
 
 // Format Nigerian Naira currency
@@ -199,6 +270,44 @@ export function stripUndefined<T>(obj: T): T {
   return clean as T;
 }
 
+// Normalize pasted/uploaded image URLs (supports Google Drive links, protocol-less HTTPS domains, data URLs, and relative paths)
+export function normalizeMediaUrl(rawUrl?: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/')
+  ) {
+    return trimmed;
+  }
+
+  // Convert Google Drive share URLs into direct embeddable image URLs
+  const driveFileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (driveFileMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${driveFileMatch[1]}`;
+  }
+  const driveOpenMatch = trimmed.match(/drive\.google\.com\/(?:open|uc)\?[^#]*\bid=([a-zA-Z0-9_-]+)/);
+  if (driveOpenMatch?.[1]) {
+    return `https://lh3.googleusercontent.com/d/${driveOpenMatch[1]}`;
+  }
+
+  if (trimmed.startsWith('//')) {
+    return `https:${trimmed}`;
+  }
+
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    return `https://${trimmed}`;
+  }
+
+  return trimmed;
+}
+
+export const PRODUCT_IMAGE_FALLBACK =
+  "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400' viewBox='0 0 400 400'%3E%3Crect width='400' height='400' fill='%23FFF8EB'/%3E%3Crect x='130' y='125' width='140' height='120' rx='18' fill='%23F5A623' fill-opacity='0.18' stroke='%23F5A623' stroke-width='4'/%3E%3Ccircle cx='172' cy='168' r='14' fill='%23F5A623'/%3E%3Cpath d='M145 225 L186 184 L216 212 L236 194 L256 225 Z' fill='%23D98200'/%3E%3Ctext x='200' y='282' text-anchor='middle' font-family='sans-serif' font-size='18' font-weight='700' fill='%23B45309'%3EBoricart Product%3C/text%3E%3C/svg%3E";
+
 // LocalStorage helpers
 function getLocalCache<T>(key: string): T | null {
   try {
@@ -213,14 +322,14 @@ function setLocalCache<T>(key: string, data: T): void {
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch (e) {
-    // If localStorage is full (e.g. legacy base64 images), prune large base64 data URLs from cache and retry
+    // If localStorage is full, prune oversized secondary base64 images (> 120KB) while keeping mainImage & compact photos intact
     try {
       if (key === STORAGE_KEY_PRODUCTS && Array.isArray(data)) {
         const compact = (data as any[]).map((item) => ({
           ...item,
           images: Array.isArray(item.images)
             ? item.images.map((img: string) =>
-                typeof img === 'string' && img.startsWith('data:image/') && img.length > 80000
+                typeof img === 'string' && img.startsWith('data:image/') && img.length > 120000
                   ? ''
                   : img
               ).filter(Boolean)
@@ -522,8 +631,16 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     categoryId: productData.categoryId || 'cat-lifestyle',
     categoryName: productData.categoryName || 'Lifestyle',
     tags: productData.tags || [],
-    mainImage: productData.mainImage || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
-    images: productData.images && productData.images.length > 0 ? productData.images : [productData.mainImage || ''],
+    mainImage:
+      normalizeMediaUrl(productData.mainImage) ||
+      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
+    images:
+      productData.images && productData.images.length > 0
+        ? Array.from(new Set(productData.images.map((u) => normalizeMediaUrl(u)).filter(Boolean)))
+        : [
+            normalizeMediaUrl(productData.mainImage) ||
+              'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80',
+          ],
     stockQuantity: Number(productData.stockQuantity) || 0,
     stockStatus: productData.stockStatus || (Number(productData.stockQuantity) > 5 ? 'in_stock' : Number(productData.stockQuantity) > 0 ? 'low_stock' : 'out_of_stock'),
     specifications: productData.specifications || '',
@@ -560,32 +677,32 @@ export async function saveProduct(productData: Partial<Product> & { name: string
   };
 
   // 1. Ensure payload fits safely inside Firestore's 1MB document limit.
-  // If the product still carries legacy oversized base64 data URLs, migrate them to hosted URLs automatically!
+  // Any oversized data URL (> 85KB) is transparently hosted in Storage or compressed to <= 75KB inline JPEG so it always renders across all servers/devices.
   const migratedImages: string[] = [];
   const rawImages = productToSave.images || [];
   const dataUrlMap = new Map<string, string>();
 
   const migrateLegacyDataUrl = async (imgUrl: string): Promise<string> => {
-    if (!imgUrl || !imgUrl.startsWith('data:image/') || imgUrl.length < 90000) {
-      return imgUrl;
+    const cleanUrl = normalizeMediaUrl(imgUrl);
+    if (!cleanUrl || !cleanUrl.startsWith('data:image/') || cleanUrl.length < 85000) {
+      return cleanUrl;
     }
-    if (dataUrlMap.has(imgUrl)) return dataUrlMap.get(imgUrl)!;
+    if (dataUrlMap.has(cleanUrl)) return dataUrlMap.get(cleanUrl)!;
     try {
-      const res = await fetch(imgUrl);
-      const blob = await res.blob();
-      const hosted = await uploadBlobToMediaStorage(blob, 'image', 'image/jpeg');
-      dataUrlMap.set(imgUrl, hosted);
-      return hosted;
+      const compact = await compressImageSourceToCompactDataUrl(cleanUrl, 74000);
+      dataUrlMap.set(cleanUrl, compact);
+      return compact;
     } catch {
-      return imgUrl;
+      return cleanUrl;
     }
   };
 
-  if (productToSave.mainImage?.startsWith('data:image/') && productToSave.mainImage.length >= 90000) {
+  if (productToSave.mainImage?.startsWith('data:image/') && productToSave.mainImage.length >= 85000) {
     productToSave.mainImage = await migrateLegacyDataUrl(productToSave.mainImage);
   }
   for (const img of rawImages) {
-    migratedImages.push(await migrateLegacyDataUrl(img));
+    const normalized = await migrateLegacyDataUrl(img);
+    if (normalized) migratedImages.push(normalized);
   }
   productToSave.images = Array.from(new Set([productToSave.mainImage, ...migratedImages].filter(Boolean)));
 
@@ -593,8 +710,10 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     for (const sec of productToSave.customSections) {
       if (Array.isArray(sec.columns)) {
         for (const col of sec.columns) {
-          if (col.imageUrl?.startsWith('data:image/') && col.imageUrl.length >= 90000) {
+          if (col.imageUrl?.startsWith('data:image/') && col.imageUrl.length >= 85000) {
             col.imageUrl = await migrateLegacyDataUrl(col.imageUrl);
+          } else if (col.imageUrl) {
+            col.imageUrl = normalizeMediaUrl(col.imageUrl);
           }
         }
       }
@@ -1258,6 +1377,31 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+let firebaseStorageUnavailableForSession = false;
+
+async function tryUploadImageToFirebaseStorage(blob: Blob): Promise<string | null> {
+  if (firebaseStorageUnavailableForSession) return null;
+  const fileName = `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+  try {
+    const storageRef = ref(storage, `products/images/${fileName}`);
+    await withTimeout(
+      uploadBytes(storageRef, blob, { contentType: 'image/jpeg' }),
+      2800,
+      'Firebase Storage image upload'
+    );
+    const downloadUrl = await withTimeout(
+      getDownloadURL(storageRef),
+      2800,
+      'Firebase Storage image URL'
+    );
+    return downloadUrl || null;
+  } catch (storageErr) {
+    firebaseStorageUnavailableForSession = true;
+    console.warn('Firebase Storage image upload unavailable, using inline compressed JPEG:', storageErr);
+    return null;
+  }
+}
+
 async function uploadBlobToMediaStorage(
   blob: Blob,
   kind: 'image' | 'video',
@@ -1279,11 +1423,11 @@ async function uploadBlobToMediaStorage(
     .toString(36)
     .slice(2, 8)}.${ext}`;
 
-  // 1. Try Firebase Storage first (permanent global CDN URL that survives server restarts)
+  // 1. Try Firebase Storage first (permanent global CDN URL)
   try {
     const folder = kind === 'video' ? 'products/videos' : 'products/images';
     const storageRef = ref(storage, `${folder}/${fileName}`);
-    const timeoutMs = kind === 'video' ? 25000 : 8000;
+    const timeoutMs = kind === 'video' ? 25000 : 3500;
     await withTimeout(
       uploadBytes(storageRef, blob, { contentType: mimeType }),
       timeoutMs,
@@ -1291,7 +1435,7 @@ async function uploadBlobToMediaStorage(
     );
     const downloadUrl = await withTimeout(
       getDownloadURL(storageRef),
-      6000,
+      5000,
       'Firebase Storage URL'
     );
     if (downloadUrl) return downloadUrl;
@@ -1299,7 +1443,7 @@ async function uploadBlobToMediaStorage(
     console.warn(`Firebase Storage ${kind} upload unavailable, falling back to server upload:`, storageErr);
   }
 
-  // 2. Fallback to our persistent Express server media endpoint (/api/upload-media -> /uploads/...)
+  // 2. Fallback to Express server media endpoint (/api/upload-media -> /uploads/...)
   const serverRes = await fetch('/api/upload-media', {
     method: 'POST',
     headers: { 'Content-Type': mimeType },
@@ -1325,86 +1469,133 @@ async function uploadBlobToMediaStorage(
   throw new Error(`Could not upload ${kind}. Please try again.`);
 }
 
-function optimizeImageToCanvas(
-  file: File,
+function drawImageSourceToCanvas(
+  imgSrc: string,
   maxDim: number,
   quality: number
 ): Promise<{ blob: Blob; dataUrl: string }> {
   return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('The selected file is not a valid image.'));
+    img.onload = () => {
+      try {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        canvas.toBlob(
+          (blob) => {
+            if (blob) {
+              resolve({ blob, dataUrl });
+            } else {
+              reject(new Error('Failed to compress image blob.'));
+            }
+          },
+          'image/jpeg',
+          quality
+        );
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.src = imgSrc;
+  });
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read the selected image file.'));
     reader.onload = (e) => {
-      const rawDataUrl = e.target?.result as string;
-      const img = new Image();
-      img.onerror = () => reject(new Error('The selected file is not a valid image.'));
-      img.onload = () => {
-        try {
-          let width = img.width;
-          let height = img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width > height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('Canvas context unavailable'));
-            return;
-          }
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-
-          const dataUrl = canvas.toDataURL('image/jpeg', quality);
-          canvas.toBlob(
-            (blob) => {
-              if (blob) {
-                resolve({ blob, dataUrl });
-              } else {
-                reject(new Error('Failed to compress image blob.'));
-              }
-            },
-            'image/jpeg',
-            quality
-          );
-        } catch (err) {
-          reject(err);
-        }
-      };
-      img.src = rawDataUrl;
+      const result = e.target?.result;
+      if (typeof result === 'string' && result) {
+        resolve(result);
+      } else {
+        reject(new Error('Empty image data.'));
+      }
     };
     reader.readAsDataURL(file);
   });
 }
 
+async function compressImageSourceToCompactDataUrl(
+  imgSrc: string,
+  maxDataUrlLength = 74000
+): Promise<string> {
+  const attempts: Array<[number, number]> = [
+    [760, 0.74],
+    [600, 0.64],
+    [480, 0.56],
+    [360, 0.48],
+  ];
+  let bestDataUrl = '';
+  for (const [dim, quality] of attempts) {
+    const { dataUrl } = await drawImageSourceToCanvas(imgSrc, dim, quality);
+    bestDataUrl = dataUrl;
+    if (dataUrl.length <= maxDataUrlLength) {
+      return dataUrl;
+    }
+  }
+  return bestDataUrl;
+}
+
+function optimizeImageToCanvas(
+  file: File,
+  maxDim: number,
+  quality: number
+): Promise<{ blob: Blob; dataUrl: string }> {
+  return readFileAsDataUrl(file).then((rawDataUrl) =>
+    drawImageSourceToCanvas(rawDataUrl, maxDim, quality)
+  );
+}
+
 export async function uploadProductImage(file: File): Promise<string> {
-  if (!file || !file.type.startsWith('image/')) {
+  if (!file) {
     throw new Error('Please choose a valid image file (JPG, PNG, WebP, or GIF).');
   }
-  if (file.size > 10 * 1024 * 1024) {
-    throw new Error('Image is too large. Please select an image under 10MB.');
+  const lowerName = (file.name || '').toLowerCase();
+  const hasImageMime = Boolean(file.type && file.type.startsWith('image/'));
+  const hasImageExtension = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(lowerName);
+  if (!hasImageMime && !hasImageExtension) {
+    throw new Error('Please choose a valid image file (JPG, PNG, WebP, or GIF).');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Image is too large. Please select an image under 12MB.');
   }
 
-  // Compress nicely to max 960px JPEG (sharp quality, tiny footprint ~45-95KB)
-  const { blob } = await optimizeImageToCanvas(file, 960, 0.82);
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const { blob } = await drawImageSourceToCanvas(rawDataUrl, 900, 0.8);
 
-  try {
-    // Returns short permanent URL (Firebase Storage HTTPS URL or /uploads/img-...jpg)
-    return await uploadBlobToMediaStorage(blob, 'image', 'image/jpeg');
-  } catch (uploadErr) {
-    console.warn('Cloud & server image upload failed, using ultra-compact fallback:', uploadErr);
-    // Last-resort compact fallback (max 420px, quality 0.58, ~20-45KB) so Firestore 1MB limit is never exceeded
-    const compact = await optimizeImageToCanvas(file, 420, 0.58);
-    return compact.dataUrl;
+  // 1. Prefer Firebase Storage HTTPS CDN URL if provisioned
+  const cloudUrl = await tryUploadImageToFirebaseStorage(blob);
+  if (cloudUrl) {
+    return cloudUrl;
   }
+
+  // 2. Otherwise embed a crisp <= 74KB JPEG Data URL stored permanently in Firestore
+  // so photos render reliably across dev, shared preview, Vercel, and container restarts.
+  return compressImageSourceToCompactDataUrl(rawDataUrl, 74000);
 }
 
 export async function uploadProductVideo(file: File): Promise<string> {

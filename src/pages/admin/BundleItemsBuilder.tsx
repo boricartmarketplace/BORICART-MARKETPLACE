@@ -10,7 +10,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { BundleProductItem, Product } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 
 interface BundleItemsBuilderProps {
   allProducts: Product[];
@@ -159,8 +159,12 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <img
-                    src={item.productImage}
+                    src={item.productImage || PRODUCT_IMAGE_FALLBACK}
                     alt={item.productName}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                    }}
                     className="w-10 h-10 object-cover rounded-lg border border-gray-100 shrink-0"
                   />
                   <div className="min-w-0">
@@ -251,8 +255,12 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
                   }`}
                 >
                   <img
-                    src={prod.mainImage}
+                    src={prod.mainImage || PRODUCT_IMAGE_FALLBACK}
                     alt={prod.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                    }}
                     className="w-9 h-9 rounded-lg object-cover border border-gray-100 shrink-0"
                   />
                   <div className="flex-1 min-w-0">

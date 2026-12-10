@@ -46,6 +46,7 @@ import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, Ad
 import { HeroAdsSlider } from '../../components/home/HeroAdsSlider';
 import {
   formatNaira,
+  PRODUCT_IMAGE_FALLBACK,
   saveProduct,
   deleteProduct,
   saveCategory,
@@ -1361,8 +1362,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <td className="py-3 px-6">
                             <div className="flex items-center gap-3">
                               <img
-                                src={prod.mainImage}
+                                src={prod.mainImage || PRODUCT_IMAGE_FALLBACK}
                                 alt={prod.name}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                                }}
                                 className="w-12 h-12 object-cover rounded-xl border border-gray-100 shrink-0"
                               />
                               <div>

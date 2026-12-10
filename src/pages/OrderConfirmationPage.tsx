@@ -11,7 +11,7 @@ import {
   Gift,
 } from 'lucide-react';
 import { Order } from '../types';
-import { formatNaira } from '../firebase/services';
+import { formatNaira, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { trackPurchase } from '../services/pixelService';
 
@@ -69,9 +69,12 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
         </h1>
         <p className="text-sm text-gray-600 max-w-lg mx-auto">
           Your Boricart order has been registered.{' '}
-          {order.deliveryMode === 'self_arranged' ||
-          (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+          {order.deliveryFee === 0 &&
+          (order.deliveryMode === 'self_arranged' ||
+            (!order.deliveryMode && order.subtotal <= 15000))
             ? 'Our team is arranging & preparing your product now — we will contact you as soon as it is ready for your dispatch rider or pickup.'
+            : order.deliveryFee > 0
+            ? 'Our dispatch team is preparing your package for delivery at your selected state rate. You only pay when you receive and inspect your items!'
             : 'Our dispatch team is preparing your FREE Boricart Delivery package. You only pay when you receive and inspect your items!'}
         </p>
       </div>
@@ -159,8 +162,12 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
               <div key={idx} className="py-3 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <img
-                    src={item.productImage}
+                    src={item.productImage || PRODUCT_IMAGE_FALLBACK}
                     alt={item.productName}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                    }}
                     className="w-12 h-12 object-cover rounded-xl border border-gray-100 shrink-0"
                   />
                   <div>
@@ -196,14 +203,14 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
             <span className="font-bold text-gray-800">{formatNaira(order.subtotal)}</span>
           </div>
           <div className="flex justify-between">
-            <span>Delivery Arrangement</span>
+            <span>Delivery ({order.state})</span>
             <span className="font-bold text-gray-800">
-              {order.deliveryMode === 'self_arranged' ||
-              (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+              {order.deliveryFee > 0
+                ? formatNaira(order.deliveryFee)
+                : order.deliveryMode === 'self_arranged' ||
+                  (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
                 ? 'Customer Self-Arranged (Product Prepared Only)'
-                : order.deliveryFee === 0
-                ? 'FREE Boricart Delivery (> ₦15,000)'
-                : formatNaira(order.deliveryFee)}
+                : 'FREE Boricart Delivery (> ₦15,000)'}
             </span>
           </div>
           <div className="pt-3 border-t border-gray-100 flex justify-between items-baseline">

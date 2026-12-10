@@ -1,7 +1,7 @@
 import React from 'react';
 import { ShoppingBag, Star, Heart } from 'lucide-react';
 import { Product } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 import { useCart } from '../../context/CartContext';
 import { useWishlist } from '../../context/WishlistContext';
 
@@ -77,9 +77,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         className="w-full aspect-square bg-white flex items-center justify-center p-3 overflow-hidden cursor-pointer relative"
       >
         <img
-          src={product.mainImage}
+          src={product.mainImage || PRODUCT_IMAGE_FALLBACK}
           alt={product.name}
           loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={(e) => {
+            (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+          }}
           className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
         />
       </div>

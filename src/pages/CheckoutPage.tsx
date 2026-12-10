@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
-import { formatNaira, createOrder, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
+import { formatNaira, createOrder, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { Order, StoreSettings } from '../types';
 import { trackInitiateCheckout, trackPurchase, getAdAttribution } from '../services/pixelService';
@@ -51,7 +51,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const deliveryPolicy = evaluateDeliveryPolicy(
     subtotal,
-    settings || ({ freeDeliveryThreshold } as StoreSettings)
+    settings || ({ deliveryFee: _deliveryFee, freeDeliveryThreshold } as StoreSettings),
+    null,
+    formData.state
   );
   const effectiveDeliveryFee = deliveryPolicy.deliveryFee;
   const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
@@ -205,8 +207,8 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </h1>
               <p className="text-xs text-gray-500 mt-1">
                 {isFreeDelivery
-                  ? 'Your order is above ₦15,000 and qualifies for FREE Boricart Delivery right to your address.'
-                  : `Your order is ${formatNaira(subtotal)} (≤ ${formatNaira(deliveryPolicy.threshold)}). We prepare & arrange your product; you handle your own rider/pickup delivery.`}
+                  ? `Your order is above ${formatNaira(deliveryPolicy.threshold)} and qualifies for FREE Boricart Delivery right to your address.`
+                  : deliveryPolicy.explanation}
               </p>
             </div>
 
@@ -386,8 +388,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 return (
                   <div key={item.product.id} className="py-3 flex items-center gap-3">
                     <img
-                      src={item.product.mainImage}
+                      src={item.product.mainImage || PRODUCT_IMAGE_FALLBACK}
                       alt={item.product.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                      }}
                       className="w-12 h-12 object-cover rounded-xl border border-gray-100 shrink-0"
                     />
                     <div className="flex-1 min-w-0">
@@ -411,10 +417,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span className="font-bold text-gray-800">{formatNaira(subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Delivery Arrangement ({formData.state})</span>
+                <span>Delivery ({formData.state})</span>
                 <span className="font-bold text-right text-gray-800">
                   {isFreeDelivery ? (
                     <span className="text-emerald-600 font-bold">FREE BORICART DELIVERY (&gt; ₦15k)</span>
+                  ) : effectiveDeliveryFee > 0 ? (
+                    <span className="text-[#333333] font-black">{formatNaira(effectiveDeliveryFee)}</span>
                   ) : (
                     <span className="text-amber-700 font-bold">Customer Arranges Delivery (≤ ₦15k)</span>
                   )}

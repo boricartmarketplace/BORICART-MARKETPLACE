@@ -37,6 +37,18 @@ export function formatSocialImage(
 
   let finalUrl = rawUrl.trim();
 
+  // Social crawlers (WhatsApp/Meta) cannot parse data: URIs, so use fallback HTTP asset
+  if (finalUrl.startsWith('data:') || finalUrl.startsWith('blob:')) {
+    return {
+      url: fallbackUrl,
+      secureUrl: fallbackUrl,
+      type: 'image/png',
+      width: 1200,
+      height: 630,
+      alt: altText,
+    };
+  }
+
   // Prepend domain for relative asset paths
   if (!finalUrl.startsWith('http://') && !finalUrl.startsWith('https://')) {
     finalUrl = `${domain}${finalUrl.startsWith('/') ? '' : '/'}${finalUrl}`;

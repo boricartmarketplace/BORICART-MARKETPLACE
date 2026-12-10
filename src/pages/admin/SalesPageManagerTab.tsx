@@ -39,6 +39,7 @@ import {
   uploadProductImage,
   uploadProductVideo,
   FREE_DELIVERY_THRESHOLD,
+  normalizeMediaUrl,
 } from '../../firebase/services';
 import { parseVideoUrl } from '../../utils/videoEmbed';
 import { sanitizePagePixelOverride } from '../../services/pixelService';
@@ -404,7 +405,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   };
 
   const handleSlotUrlApply = (idx: number) => {
-    const raw = slotUrlInputs[idx]?.trim();
+    const raw = normalizeMediaUrl(slotUrlInputs[idx]);
     if (!raw) return;
     setMediaError(null);
     const next = [...photoSlots] as [string, string, string, string];
@@ -474,8 +475,8 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
     try {
       // Automatically merge any pasted photo URLs the user typed without clicking "Set"
       const mergedSlots = photoSlots.map((slot, idx) => {
-        const pendingUrl = slotUrlInputs[idx]?.trim();
-        return pendingUrl || slot;
+        const pendingUrl = normalizeMediaUrl(slotUrlInputs[idx]);
+        return pendingUrl || normalizeMediaUrl(slot);
       }) as [string, string, string, string];
 
       if (slotUrlInputs.some((u) => Boolean(u && u.trim()))) {
@@ -1300,7 +1301,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
 
                     <div className="flex gap-1">
                       <input
-                        type="url"
+                        type="text"
                         placeholder="Or paste image URL..."
                         value={slotUrlInputs[idx]}
                         onChange={(e) => {

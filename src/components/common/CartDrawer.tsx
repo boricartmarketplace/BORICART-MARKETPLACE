@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
-import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../../firebase/services';
+import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 import { WhatsAppButton } from './WhatsAppButton';
 
 interface CartDrawerProps {
@@ -102,8 +102,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 return (
                   <div key={item.product.id} className="py-4 flex gap-4">
                     <img
-                      src={item.product.mainImage}
+                      src={item.product.mainImage || PRODUCT_IMAGE_FALLBACK}
                       alt={item.product.name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                      }}
                       className="w-20 h-20 object-cover rounded-xl border border-gray-100 shrink-0 cursor-pointer"
                       onClick={() => {
                         setIsCartOpen(false);

@@ -29,6 +29,9 @@ import {
   X,
   ExternalLink,
   Package,
+  Home,
+  Store,
+  Layers,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -43,6 +46,7 @@ import {
   createOrder,
   evaluateDeliveryPolicy,
   FREE_DELIVERY_THRESHOLD,
+  PRODUCT_IMAGE_FALLBACK,
 } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { useCart } from '../context/CartContext';
@@ -74,8 +78,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   deliveryFee = 2500,
   settings,
 }) => {
-  const { addToCart, setIsCartOpen } = useCart();
-  const [selectedImage, setSelectedImage] = useState<string>(product.mainImage);
+  const { addToCart, setIsCartOpen, totalItems } = useCart();
+  const [selectedImage, setSelectedImage] = useState<string>(product.mainImage || PRODUCT_IMAGE_FALLBACK);
   const [quantity, setQuantity] = useState<number>(1);
   const [selectedPackage, setSelectedPackage] = useState<string | number>(() => {
     if (product.packageOffers && product.packageOffers.length > 0) {
@@ -537,8 +541,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const activeQuantity = isDirectSingleMode ? Math.max(1, quantity) : currentDeal.units;
   const itemSubtotal = isDirectSingleMode ? basePrice * activeQuantity : currentDeal.totalPrice;
 
-  // Enforce Boricart Delivery Arrangement Policy (> ₦15,000 Free Delivery; <= ₦15,000 Customer Handles Delivery)
-  const deliveryPolicy = evaluateDeliveryPolicy(itemSubtotal, settings, product);
+  // Enforce Boricart Delivery Arrangement Policy (> ₦15,000 Free Delivery; customized location rate below threshold)
+  const deliveryPolicy = evaluateDeliveryPolicy(itemSubtotal, settings, product, orderForm.state);
   const isSelfArrangedDelivery = deliveryPolicy.deliveryMode === 'self_arranged';
   const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
   const currentDeliveryFee = deliveryPolicy.deliveryFee;
@@ -700,109 +704,209 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       )}
 
       {/* =========================================================================
-          2. DISTRACTION-FREE BRANDING HEADER (No Nav, No Menu, No Search, No Cart)
+          2. BRANDING HEADER WITH COMPACT MINI NAVIGATION MENU
          ========================================================================= */}
-      <header className="bg-white border-b border-gray-200 py-3 sm:py-4 sticky top-0 z-30 shadow-xs">
-        <div className="max-w-4xl mx-auto px-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img
-              src="/assets/aistudio/boricart_logo.png"
-              alt="BORICART"
-              className="h-9 sm:h-11 w-auto object-contain"
-            />
-            <div className="hidden sm:block border-l border-gray-200 pl-3">
-              <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider block">
-                {cfg.headerStoreLabel || 'Official Direct Store'}
-              </span>
-              <span className="text-xs font-bold text-gray-800">
-                {cfg.headerSubLabel || 'Nationwide Cash on Delivery'}
-              </span>
-            </div>
-          </div>
+      <header className="bg-white border-b border-gray-200 py-2.5 sm:py-3.5 sticky top-0 z-30 shadow-xs">
+        <div className="max-w-5xl mx-auto px-4">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="flex items-center gap-2.5 text-left cursor-pointer group shrink-0"
+              title="Back to Boricart Home"
+            >
+              <img
+                src="/assets/aistudio/boricart_logo.png"
+                alt="BORICART"
+                className="h-9 sm:h-10 w-auto object-contain group-hover:opacity-90 transition-opacity"
+              />
+              <div className="hidden lg:block border-l border-gray-200 pl-2.5">
+                <span className="text-[10px] font-black uppercase text-gray-400 tracking-wider block">
+                  {cfg.headerStoreLabel || 'Official Direct Store'}
+                </span>
+                <span className="text-xs font-bold text-gray-800">
+                  {cfg.headerSubLabel || 'Nationwide Cash on Delivery'}
+                </span>
+              </div>
+            </button>
 
-          <div className="flex items-center gap-2 sm:gap-3 relative">
-            <div className="relative">
+            {/* Compact Mini Navigation Menu (Desktop) */}
+            <nav
+              aria-label="Store mini navigation"
+              className="hidden md:flex items-center gap-1 lg:gap-2 bg-gray-50 border border-gray-200/80 rounded-xl px-2 py-1"
+            >
               <button
-                onClick={() => setShareMenuOpen(!shareMenuOpen)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                title="Share this product page"
+                type="button"
+                onClick={() => onNavigate('home')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 hover:bg-white hover:text-[#D98200] transition-colors cursor-pointer"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Share</span>
+                <Home className="w-3.5 h-3.5" />
+                <span>Home</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('shop')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 hover:bg-white hover:text-[#D98200] transition-colors cursor-pointer"
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Shop All</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('shop', { filter: 'deals' })}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 hover:bg-white hover:text-[#D98200] transition-colors cursor-pointer"
+              >
+                <Flame className="w-3.5 h-3.5 text-[#F5A623]" />
+                <span>Hot Deals</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('shop', { filter: 'bundle' })}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-gray-700 hover:bg-white hover:text-[#D98200] transition-colors cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5 text-purple-600" />
+                <span>Bundles</span>
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-1.5 sm:gap-2.5 relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(true)}
+                className="relative flex items-center gap-1 px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                title="View Cart"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 text-[#D98200]" />
+                <span className="hidden sm:inline">Cart</span>
+                {totalItems > 0 && (
+                  <span className="bg-[#F5A623] text-black text-[10px] font-black px-1.5 py-0.2 rounded-full leading-tight">
+                    {totalItems}
+                  </span>
+                )}
               </button>
 
-              {shareMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2 z-50 animate-in fade-in zoom-in-95">
-                  <div className="text-[10px] font-black uppercase text-gray-400 px-3 py-1 tracking-wider">
-                    Share Link with Card Preview
+              <div className="relative">
+                <button
+                  onClick={() => setShareMenuOpen(!shareMenuOpen)}
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                  title="Share this product page"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+
+                {shareMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2 z-50 animate-in fade-in zoom-in-95">
+                    <div className="text-[10px] font-black uppercase text-gray-400 px-3 py-1 tracking-wider">
+                      Share Link with Card Preview
+                    </div>
+
+                    <button
+                      onClick={() => {
+                        const url = generateShareUrl(`/product/${product.slug}#checkout`);
+                        if (navigator.clipboard) {
+                          navigator.clipboard.writeText(url);
+                          setCopiedLink(true);
+                          setTimeout(() => {
+                            setCopiedLink(false);
+                            setShareMenuOpen(false);
+                          }, 1800);
+                        }
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-amber-50 hover:text-[#D98200] rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="w-4 h-4 text-emerald-600 stroke-[3]" />
+                          <span className="text-emerald-700">Ad Link Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-4 h-4 text-gray-500" />
+                          <span>Copy Ad Link (Direct to Offer)</span>
+                        </>
+                      )}
+                    </button>
+
+                    <a
+                      href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                        `🔥 *${product.name}*\n\n${(product.shortDescription || product.headline || '').slice(0, 140)}\n\n👉 Pay on Delivery & Order Here: ${generateShareUrl(`/product/${product.slug}#checkout`)}`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShareMenuOpen(false)}
+                      className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4 text-emerald-600" />
+                      <span>Share on WhatsApp</span>
+                    </a>
+
+                    <a
+                      href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+                        generateShareUrl(`/product/${product.slug}`)
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setShareMenuOpen(false)}
+                      className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-blue-50 hover:text-blue-700 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <svg className="w-4 h-4 fill-[#1877F2]" viewBox="0 0 24 24">
+                        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                      </svg>
+                      <span>Share on Facebook</span>
+                    </a>
                   </div>
+                )}
+              </div>
 
-                  <button
-                    onClick={() => {
-                      const url = generateShareUrl(`/product/${product.slug}#checkout`);
-                      if (navigator.clipboard) {
-                        navigator.clipboard.writeText(url);
-                        setCopiedLink(true);
-                        setTimeout(() => {
-                          setCopiedLink(false);
-                          setShareMenuOpen(false);
-                        }, 1800);
-                      }
-                    }}
-                    className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-amber-50 hover:text-[#D98200] rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
-                  >
-                    {copiedLink ? (
-                      <>
-                        <Check className="w-4 h-4 text-emerald-600 stroke-[3]" />
-                        <span className="text-emerald-700">Ad Link Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-4 h-4 text-gray-500" />
-                        <span>Copy Ad Link (Direct to Offer)</span>
-                      </>
-                    )}
-                  </button>
-
-                  <a
-                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
-                      `🔥 *${product.name}*\n\n${(product.shortDescription || product.headline || '').slice(0, 140)}\n\n👉 Pay on Delivery & Order Here: ${generateShareUrl(`/product/${product.slug}#checkout`)}`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setShareMenuOpen(false)}
-                    className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-emerald-50 hover:text-emerald-700 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
-                  >
-                    <MessageCircle className="w-4 h-4 text-emerald-600" />
-                    <span>Share on WhatsApp</span>
-                  </a>
-
-                  <a
-                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-                      generateShareUrl(`/product/${product.slug}`)
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => setShareMenuOpen(false)}
-                    className="w-full text-left px-3 py-2 text-xs font-bold text-gray-800 hover:bg-blue-50 hover:text-blue-700 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer"
-                  >
-                    <svg className="w-4 h-4 fill-[#1877F2]" viewBox="0 0 24 24">
-                      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                    </svg>
-                    <span>Share on Facebook</span>
-                  </a>
-                </div>
-              )}
+              <button
+                onClick={() => scrollToOrderForm('smooth')}
+                className="bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-3.5 sm:px-4 py-2 rounded-xl shadow-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                <span>{cfg.headerButtonText || 'Order Now'}</span>
+              </button>
             </div>
-
-            <button
-              onClick={() => scrollToOrderForm('smooth')}
-              className="bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-xs sm:text-sm px-4 py-2 sm:py-2.5 rounded-xl shadow-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{cfg.headerButtonText || 'Order Now'}</span>
-            </button>
           </div>
+
+          {/* Mobile Compact Mini Navigation Strip */}
+          <nav
+            aria-label="Mobile store navigation"
+            className="flex md:hidden items-center justify-center gap-3 border-t border-gray-100 mt-2 pt-2 text-[11px] font-bold text-gray-700"
+          >
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 hover:text-[#D98200] cursor-pointer"
+            >
+              <Home className="w-3 h-3" />
+              <span>Home</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 hover:text-[#D98200] cursor-pointer"
+            >
+              <Store className="w-3 h-3" />
+              <span>Shop</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop', { filter: 'deals' })}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 hover:text-[#D98200] cursor-pointer"
+            >
+              <Flame className="w-3 h-3 text-[#F5A623]" />
+              <span>Deals</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop', { filter: 'bundle' })}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-amber-50 hover:text-[#D98200] cursor-pointer"
+            >
+              <Layers className="w-3 h-3 text-purple-600" />
+              <span>Bundles</span>
+            </button>
+          </nav>
         </div>
       </header>
 
@@ -894,11 +998,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             className="aspect-square bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden relative group flex items-center justify-center p-2 cursor-zoom-in"
           >
             <img
-              src={selectedImage}
+              src={selectedImage || PRODUCT_IMAGE_FALLBACK}
               alt={product.name}
               loading="eager"
               fetchPriority="high"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+              }}
               className="w-full h-full object-contain"
             />
             {isDiscounted && (
@@ -931,6 +1038,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     alt={`${product.name} photo ${idx + 1}`}
                     loading="lazy"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                    }}
                     className="w-full h-full object-cover rounded-lg"
                   />
                 </button>
@@ -1240,15 +1350,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </button>
           </div>
 
-          <div className={`max-w-lg mx-auto p-3 rounded-xl border text-xs font-bold ${
-            basePrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-amber-100/70 border-amber-300 text-amber-950'
-          }`}>
-            {basePrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)
-              ? `🚚 Qualifies for FREE Boricart Delivery (Above ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)})`
-              : `📦 Orders ≤ ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)}: Customer arranges delivery/pickup (we prepare your product). Order above ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)} for FREE Boricart Delivery!`}
-          </div>
+          {(() => {
+            const heroPolicy = evaluateDeliveryPolicy(basePrice, settings, product, orderForm.state);
+            return (
+              <div
+                className={`max-w-lg mx-auto p-3 rounded-xl border text-xs font-bold ${
+                  heroPolicy.isEligibleForBoricartDelivery
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-100/70 border-amber-300 text-amber-950'
+                }`}
+              >
+                {heroPolicy.isEligibleForBoricartDelivery
+                  ? `🚚 ${heroPolicy.badgeLabel}`
+                  : heroPolicy.deliveryFee > 0
+                  ? `🚚 ${orderForm.state} Delivery Fee: ${formatNaira(heroPolicy.deliveryFee)} • Order above ${formatNaira(heroPolicy.threshold)} for FREE Boricart Delivery!`
+                  : `📦 Orders ≤ ${formatNaira(heroPolicy.threshold)}: Customer arranges delivery/pickup. Order above ${formatNaira(heroPolicy.threshold)} for FREE Boricart Delivery!`}
+              </div>
+            );
+          })()}
 
           <div className="flex items-center justify-center gap-2 text-xs text-gray-600 font-semibold">
             <Lock className="w-3.5 h-3.5 text-emerald-600" />
@@ -1655,8 +1774,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div className="space-y-2.5">
                   {packageDeals.map((deal) => {
                     const isSelected = String(selectedPackage) === String(deal.id);
-                    const qualifiesFreeDelivery =
-                      deal.totalPrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD);
+                    const dealPolicy = evaluateDeliveryPolicy(
+                      deal.totalPrice,
+                      settings,
+                      product,
+                      orderForm.state
+                    );
+                    const qualifiesFreeDelivery = dealPolicy.isEligibleForBoricartDelivery;
                     return (
                       <div
                         key={deal.id}
@@ -1698,6 +1822,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             {qualifiesFreeDelivery ? (
                               <span className="text-[10px] font-black text-emerald-400 block uppercase tracking-wide">
                                 + Free Boricart Delivery
+                              </span>
+                            ) : dealPolicy.deliveryFee > 0 ? (
+                              <span className="text-[10px] font-bold text-amber-400 block">
+                                + {formatNaira(dealPolicy.deliveryFee)} ({orderForm.state} Delivery)
                               </span>
                             ) : (
                               <span className="text-[10px] font-bold text-amber-400 block">
@@ -1864,11 +1992,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <span>{formatNaira(itemSubtotal)}</span>
               </div>
               <div className="flex justify-between text-gray-400">
-                <span>Delivery Arrangement ({orderForm.state}):</span>
+                <span>Delivery ({orderForm.state}):</span>
                 <span className={isFreeDelivery ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
                   {isFreeDelivery
-                    ? 'FREE BORICART DELIVERY (> ₦15,000)'
-                    : 'Customer Arranges Delivery (≤ ₦15,000 — Product Prepared Only)'}
+                    ? `FREE BORICART DELIVERY (> ${formatNaira(deliveryPolicy.threshold)})`
+                    : currentDeliveryFee > 0
+                    ? `${formatNaira(currentDeliveryFee)} (${orderForm.state} Rate)`
+                    : `Customer Arranges Delivery (≤ ${formatNaira(deliveryPolicy.threshold)})`}
                 </span>
               </div>
               <div className="flex justify-between font-black text-base sm:text-lg text-white pt-2.5 border-t border-gray-700">
