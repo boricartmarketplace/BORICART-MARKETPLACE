@@ -150,7 +150,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     phone: '',
     whatsapp: '',
     altPhone: '',
-    state: 'Lagos',
+    state: '',
     city: '',
     address: '',
     deliveryDay: 'As soon as possible (1-2 days)',
@@ -256,13 +256,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   // Subtle social proof notification ticker (Nigerian buyers)
   useEffect(() => {
     const buyers = [
-      { name: 'Chidinma O.', city: 'Lekki, Lagos', timeAgo: '2 minutes ago' },
-      { name: 'Engr. Babatunde A.', city: 'Ikeja, Lagos', timeAgo: '4 minutes ago' },
-      { name: 'Dr. Musa I.', city: 'Gwarinpa, Abuja', timeAgo: '7 minutes ago' },
-      { name: 'Blessing K.', city: 'Port Harcourt, Rivers', timeAgo: '9 minutes ago' },
-      { name: 'Mrs. Funke A.', city: 'Bodija, Ibadan', timeAgo: '11 minutes ago' },
-      { name: 'Emeka U.', city: 'Independence Layout, Enugu', timeAgo: '14 minutes ago' },
-      { name: 'Alhaji Sani M.', city: 'Nasarawa GRA, Kano', timeAgo: '16 minutes ago' },
+      { name: 'Dr. Musa I.', city: 'Gwarinpa, Abuja', timeAgo: '2 minutes ago' },
+      { name: 'Blessing K.', city: 'Port Harcourt, Rivers', timeAgo: '4 minutes ago' },
+      { name: 'Emeka U.', city: 'Independence Layout, Enugu', timeAgo: '7 minutes ago' },
+      { name: 'Mrs. Funke A.', city: 'Bodija, Ibadan', timeAgo: '9 minutes ago' },
+      { name: 'Alhaji Sani M.', city: 'Nasarawa GRA, Kano', timeAgo: '11 minutes ago' },
+      { name: 'Chidinma O.', city: 'Lekki, Lagos', timeAgo: '14 minutes ago' },
+      { name: 'Engr. Babatunde A.', city: 'Ikeja, Lagos', timeAgo: '16 minutes ago' },
     ];
 
     let bIdx = 0;
@@ -580,7 +580,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       id: 'faq-def-3',
       question: 'How long does delivery take to my state?',
       answer:
-        'Orders within Lagos and Abuja arrive in 24 to 48 hours. Orders to all other Nigerian states arrive in 2 to 4 business days via express interstate couriers.',
+        'We operate 100% online and deliver directly to your doorstep across all 36 Nigerian states & FCT Abuja within 1 to 4 business days via express nationwide dispatch.',
     },
     {
       id: 'faq-def-4',
@@ -603,6 +603,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
     if (!orderForm.phone.trim() || orderForm.phone.trim().length < 10) {
       setOrderError('Please enter a valid phone number for the rider to reach you.');
+      return;
+    }
+    if (!orderForm.state.trim()) {
+      setOrderError('Please select your delivery state.');
       return;
     }
     if (!orderForm.city.trim()) {
@@ -1363,8 +1367,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 {heroPolicy.isEligibleForBoricartDelivery
                   ? `🚚 ${heroPolicy.badgeLabel}`
                   : heroPolicy.deliveryFee > 0
-                  ? `🚚 ${orderForm.state} Delivery Fee: ${formatNaira(heroPolicy.deliveryFee)} • Order above ${formatNaira(heroPolicy.threshold)} for FREE Boricart Delivery!`
-                  : `📦 Orders ≤ ${formatNaira(heroPolicy.threshold)}: Customer arranges delivery/pickup. Order above ${formatNaira(heroPolicy.threshold)} for FREE Boricart Delivery!`}
+                  ? `🚚 ${orderForm.state ? `${orderForm.state} Doorstep Delivery` : 'Nationwide Doorstep Delivery'}: ${formatNaira(heroPolicy.deliveryFee)} • Order above ${formatNaira(heroPolicy.threshold)} for FREE Delivery!`
+                  : `🚚 Nationwide Doorstep Delivery • Order above ${formatNaira(heroPolicy.threshold)} for FREE Delivery!`}
               </div>
             );
           })()}
@@ -1821,15 +1825,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             </span>
                             {qualifiesFreeDelivery ? (
                               <span className="text-[10px] font-black text-emerald-400 block uppercase tracking-wide">
-                                + Free Boricart Delivery
+                                + Free Nationwide Doorstep Delivery
                               </span>
                             ) : dealPolicy.deliveryFee > 0 ? (
                               <span className="text-[10px] font-bold text-amber-400 block">
-                                + {formatNaira(dealPolicy.deliveryFee)} ({orderForm.state} Delivery)
+                                + {formatNaira(dealPolicy.deliveryFee)} ({orderForm.state || 'Nationwide'} Doorstep Delivery)
                               </span>
                             ) : (
                               <span className="text-[10px] font-bold text-amber-400 block">
-                                Self-Arranged Delivery (≤ ₦15k)
+                                Nationwide Doorstep Delivery
                               </span>
                             )}
                           </div>
@@ -1910,12 +1914,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-300 mb-1">Delivery State *</label>
+                  <label className="block text-xs font-bold text-gray-300 mb-1">Delivery State (Nationwide) *</label>
                   <select
+                    required
                     value={orderForm.state}
                     onChange={(e) => setOrderForm({ ...orderForm, state: e.target.value })}
                     className="w-full text-xs sm:text-sm bg-[#222222] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#F5A623]"
                   >
+                    <option value="">-- Select Your State (All 36 States + FCT) --</option>
                     {NIGERIAN_STATES.map((st) => (
                       <option key={st} value={st}>
                         {st}
@@ -1929,7 +1935,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Ikeja, Lekki, Gwarinpa, Port Harcourt"
+                    placeholder="e.g. Wuse 2, Port Harcourt, Ikeja, Ibadan, Kano"
                     value={orderForm.city}
                     onChange={(e) => setOrderForm({ ...orderForm, city: e.target.value })}
                     className="w-full text-xs sm:text-sm bg-[#222222] border border-gray-700 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-[#F5A623]"
@@ -1944,7 +1950,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <textarea
                   rows={2}
                   required
-                  placeholder="e.g. Block 4, Flat 2, Admiralty Way, Beside Zenith Bank, Lekki Phase 1"
+                  placeholder="e.g. House 12, Ahmadu Bello Way, Beside Main Plaza (House / Flat No. & Nearest Landmark)"
                   value={orderForm.address}
                   onChange={(e) => setOrderForm({ ...orderForm, address: e.target.value })}
                   className="w-full text-xs sm:text-sm bg-[#222222] border border-gray-700 rounded-xl p-3.5 text-white focus:outline-none focus:border-[#F5A623]"
@@ -1992,13 +1998,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <span>{formatNaira(itemSubtotal)}</span>
               </div>
               <div className="flex justify-between text-gray-400">
-                <span>Delivery ({orderForm.state}):</span>
+                <span>Doorstep Delivery ({orderForm.state || 'Nationwide'}):</span>
                 <span className={isFreeDelivery ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
                   {isFreeDelivery
-                    ? `FREE BORICART DELIVERY (> ${formatNaira(deliveryPolicy.threshold)})`
+                    ? `FREE NATIONWIDE DOORSTEP DELIVERY (> ${formatNaira(deliveryPolicy.threshold)})`
                     : currentDeliveryFee > 0
-                    ? `${formatNaira(currentDeliveryFee)} (${orderForm.state} Rate)`
-                    : `Customer Arranges Delivery (≤ ${formatNaira(deliveryPolicy.threshold)})`}
+                    ? `${formatNaira(currentDeliveryFee)} (${orderForm.state ? `${orderForm.state} Rate` : 'Nationwide Rate'})`
+                    : 'Nationwide Doorstep Delivery'}
                 </span>
               </div>
               <div className="flex justify-between font-black text-base sm:text-lg text-white pt-2.5 border-t border-gray-700">

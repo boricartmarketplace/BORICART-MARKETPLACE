@@ -23,7 +23,7 @@ export const CartPage: React.FC<CartPageProps> = ({
   settings,
 }) => {
   const { items, removeFromCart, updateQuantity, clearCart, subtotal, totalItems } = useCart();
-  const [selectedState, setSelectedState] = useState<string>('Lagos');
+  const [selectedState, setSelectedState] = useState<string>('');
 
   const deliveryPolicy = evaluateDeliveryPolicy(
     subtotal,
@@ -183,6 +183,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                   onChange={(e) => setSelectedState(e.target.value)}
                   className="text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-800 focus:outline-none focus:border-[#F5A623]"
                 >
+                  <option value="">Nationwide (Select State)</option>
                   {NIGERIAN_STATES.map((st) => (
                     <option key={st} value={st}>
                       {st}
@@ -193,16 +194,16 @@ export const CartPage: React.FC<CartPageProps> = ({
 
               <div className="flex justify-between items-center">
                 <span className="flex items-center gap-1">
-                  <span>Delivery ({selectedState})</span>
+                  <span>Doorstep Delivery ({selectedState || 'Nationwide'})</span>
                   <Truck className="w-3.5 h-3.5 text-gray-400" />
                 </span>
                 <span className="font-bold text-right text-[#333333]">
                   {isFreeDelivery ? (
-                    <span className="text-emerald-600 font-bold">FREE Boricart Delivery</span>
+                    <span className="text-emerald-600 font-bold">FREE Nationwide Delivery</span>
                   ) : effectiveDeliveryFee > 0 ? (
                     <span className="font-black text-[#333333]">{formatNaira(effectiveDeliveryFee)}</span>
                   ) : (
-                    <span className="text-amber-700 font-bold text-xs">Customer Arranges (₦0 Boricart Fee)</span>
+                    <span className="text-amber-700 font-bold text-xs">Doorstep Delivery Scheduled</span>
                   )}
                 </span>
               </div>
@@ -211,8 +212,8 @@ export const CartPage: React.FC<CartPageProps> = ({
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 leading-snug space-y-1">
                   <p className="font-bold">
                     {effectiveDeliveryFee > 0
-                      ? `${selectedState} Rate: ${formatNaira(effectiveDeliveryFee)}`
-                      : `Orders ≤ ${formatNaira(deliveryPolicy.threshold)}: Customer handles delivery`}
+                      ? `${selectedState ? `${selectedState} Doorstep` : 'Nationwide Doorstep'} Rate: ${formatNaira(effectiveDeliveryFee)}`
+                      : `Nationwide Online Doorstep Delivery`}
                   </p>
                   <p>
                     {deliveryPolicy.explanation}

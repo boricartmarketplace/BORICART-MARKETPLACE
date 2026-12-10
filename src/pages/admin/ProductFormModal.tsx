@@ -1490,9 +1490,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                             <span className={`font-bold ${policy.isEligibleForBoricartDelivery ? 'text-emerald-700' : 'text-amber-900'}`}>
                               {activeSelling > 0
                                 ? policy.isEligibleForBoricartDelivery
-                                  ? `Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)}: FREE Boricart Delivery applies automatically!`
-                                  : `Orders ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)}: Customer handles their own delivery (Boricart prepares product only).`
-                                : `Delivery Rule: Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)} get FREE Boricart Delivery; ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)} are self-arranged.`}
+                                  ? `Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)}: FREE Nationwide Doorstep Delivery applies automatically!`
+                                  : `Orders ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)}: Uses your customized Nationwide / State doorstep delivery pricing.`
+                                : `Delivery Rule: Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)} get FREE Nationwide Doorstep Delivery; ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)} uses your state delivery rates.`}
                             </span>
                           </div>
                           {activeSelling > 0 && (

@@ -21,12 +21,12 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
   const content = settings?.pagesContent;
   const deliveryFee = settings?.deliveryFee ?? 2500;
   const freeThreshold = settings?.freeDeliveryThreshold ?? 15000;
-  const lagosInfo =
+  const expressCitiesInfo =
     content?.deliveryLagosInfo ||
-    '24 to 48 hours delivery time. Direct riders dispatched from our Lagos central fulfillment hub.';
+    '1 to 2 business days doorstep delivery to major cities & commercial hubs nationwide.';
   const nationwideInfo =
     content?.deliveryNationwideInfo ||
-    '2 to 4 business days to Abuja, Port Harcourt, Ibadan, Kano, Enugu, and all 36 Nigerian states.';
+    '2 to 4 business days doorstep delivery across Abuja, Port Harcourt, Ibadan, Kano, Enugu, Lagos, and all 36 Nigerian states.';
   const returnsText =
     content?.returnsPolicyText ||
     'If any product purchased from Boricart develops a manufacturer fault within our guarantee window, we will replace it free of charge.';
@@ -126,30 +126,32 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
             </div>
 
             <div className="space-y-4">
-              <h3 className="text-base font-bold text-[#333333]">2. Delivery Timelines</h3>
+              <h3 className="text-base font-bold text-[#333333]">2. Nationwide Doorstep Delivery Timelines</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <h4 className="font-bold text-gray-900 text-sm mb-1">Lagos State Express</h4>
-                  <p className="text-gray-600">{lagosInfo}</p>
+                  <h4 className="font-bold text-gray-900 text-sm mb-1">Major Hubs Express Dispatch</h4>
+                  <p className="text-gray-600">{expressCitiesInfo}</p>
                 </div>
                 <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-                  <h4 className="font-bold text-gray-900 text-sm mb-1">Nationwide (All 36 States & FCT)</h4>
+                  <h4 className="font-bold text-gray-900 text-sm mb-1">Nationwide (All 36 States &amp; FCT)</h4>
                   <p className="text-gray-600">{nationwideInfo}</p>
                 </div>
               </div>
             </div>
 
             <div className="space-y-4">
-              <h3 className="text-base font-bold text-[#333333]">3. Delivery Arrangement &amp; Free Delivery Threshold</h3>
+              <h3 className="text-base font-bold text-[#333333]">3. Nationwide Online Doorstep Delivery &amp; Pricing</h3>
               <p>
-                Orders strictly above <strong>{formatNaira(freeThreshold)}</strong> automatically qualify for{' '}
-                <strong>Free Boricart Delivery</strong> to your address across Nigeria.
+                Boricart operates <strong>100% online nationwide</strong> — we bring every order directly to your
+                doorstep across all 36 states &amp; FCT Abuja. Orders strictly above{' '}
+                <strong>{formatNaira(freeThreshold)}</strong> automatically qualify for{' '}
+                <strong>FREE Nationwide Doorstep Delivery</strong>.
               </p>
               <p>
-                For orders of <strong>{formatNaira(freeThreshold)} or less</strong>, Boricart arranges and prepares
-                your product ready for dispatch, while the customer handles delivery or rider pickup themselves. You
-                can combine multiple single items in your cart or pick a bundle offer above{' '}
-                <strong>{formatNaira(freeThreshold)}</strong> to enjoy Free Boricart Delivery.
+                For orders of <strong>{formatNaira(freeThreshold)} or less</strong>, our location-based state
+                doorstep delivery rate applies (starting around {formatNaira(deliveryFee)} depending on your
+                selected state at checkout). You can also combine single items in your cart or pick a bundle
+                offer above <strong>{formatNaira(freeThreshold)}</strong> to enjoy FREE Nationwide Delivery.
               </p>
             </div>
 

@@ -808,6 +808,7 @@ function MainApp() {
         onNavigate={handleNavigate}
         whatsappNumber={settings.whatsappNumber}
         freeDeliveryThreshold={settings.freeDeliveryThreshold}
+        settings={settings}
       />
 
       {/* Floating WhatsApp Support Button (Customer facing) */}

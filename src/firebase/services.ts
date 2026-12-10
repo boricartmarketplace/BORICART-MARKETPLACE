@@ -105,7 +105,7 @@ export interface DeliveryPolicyResult {
  * Resolves the customized delivery fee for a given Nigerian state and/or product override.
  */
 export function resolveLocationDeliveryFee(
-  state: string = 'Lagos',
+  state: string = '',
   settings?: StoreSettings | null,
   product?: Product | null
 ): number {
@@ -118,10 +118,11 @@ export function resolveLocationDeliveryFee(
   }
 
   const effectiveSettings = settings || DEFAULT_SETTINGS;
-  const normalizedState = (state || 'Lagos').trim();
+  const normalizedState = (state || '').trim();
   const stateFees = effectiveSettings.stateDeliveryFees || DEFAULT_STATE_DELIVERY_FEES;
 
   if (
+    normalizedState &&
     stateFees &&
     typeof stateFees[normalizedState] === 'number' &&
     !Number.isNaN(stateFees[normalizedState]) &&
@@ -137,27 +138,32 @@ export function resolveLocationDeliveryFee(
     return effectiveSettings.deliveryFee ?? DEFAULT_STATE_DELIVERY_FEES['Lagos'] ?? 2000;
   }
 
+  if (normalizedState && typeof DEFAULT_STATE_DELIVERY_FEES[normalizedState] === 'number') {
+    return (
+      effectiveSettings.nationwideDeliveryFee ??
+      DEFAULT_STATE_DELIVERY_FEES[normalizedState] ??
+      effectiveSettings.deliveryFee ??
+      2500
+    );
+  }
+
   if (typeof effectiveSettings.nationwideDeliveryFee === 'number' && effectiveSettings.nationwideDeliveryFee >= 0) {
     return effectiveSettings.nationwideDeliveryFee;
   }
 
-  return (
-    DEFAULT_STATE_DELIVERY_FEES[normalizedState] ??
-    effectiveSettings.deliveryFee ??
-    2500
-  );
+  return effectiveSettings.deliveryFee ?? 2500;
 }
 
 /**
- * Evaluates Boricart's delivery arrangement:
- * - Orders strictly above ₦15,000 (or marked Free Delivery) qualify for Free Boricart Nationwide Delivery (₦0).
+ * Evaluates Boricart's nationwide online doorstep delivery arrangement:
+ * - Orders strictly above ₦15,000 (or marked Free Delivery) qualify for Free Boricart Nationwide Doorstep Delivery (₦0).
  * - Otherwise applies the admin-configured location-based delivery fee for the selected Nigerian state (or product override).
  */
 export function evaluateDeliveryPolicy(
   subtotal: number = 0,
   settings?: StoreSettings | null,
   product?: Product | null,
-  state: string = 'Lagos'
+  state: string = ''
 ): DeliveryPolicyResult {
   const effectiveSettings = settings || DEFAULT_SETTINGS;
   const threshold =
@@ -183,19 +189,20 @@ export function evaluateDeliveryPolicy(
       deliveryFee: 0,
       locationDeliveryFee,
       amountNeededForFreeDelivery: 0,
-      shortLabel: 'FREE Boricart Delivery',
+      shortLabel: 'FREE Nationwide Doorstep Delivery',
       badgeLabel: product?.isFreeDelivery
-        ? 'Free Nationwide Delivery'
-        : `Free Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
+        ? 'Free Nationwide Doorstep Delivery'
+        : `Free Nationwide Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
       explanation: product?.isFreeDelivery
-        ? 'This product includes FREE Boricart Nationwide Delivery.'
-        : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for Boricart's Free Nationwide Delivery system.`,
+        ? 'This product includes FREE Boricart Nationwide Doorstep Delivery anywhere in Nigeria.'
+        : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for FREE Boricart Nationwide Doorstep Delivery to your address.`,
     };
   }
 
   const amountNeeded = Math.max(1, threshold + 1 - Math.max(0, subtotal));
   const deliveryFee = locationDeliveryFee;
-  const formattedState = (state || 'Lagos').trim();
+  const formattedState = (state || '').trim();
+  const locationLabel = formattedState ? `${formattedState} Doorstep` : 'Nationwide Doorstep';
 
   return {
     threshold,
@@ -206,22 +213,22 @@ export function evaluateDeliveryPolicy(
     amountNeededForFreeDelivery: amountNeeded,
     shortLabel:
       deliveryFee > 0
-        ? `${formattedState} Delivery Rate (₦${deliveryFee.toLocaleString('en-NG')})`
-        : 'Customer Handles Delivery (Self-Arranged)',
+        ? `${locationLabel} Delivery (₦${deliveryFee.toLocaleString('en-NG')})`
+        : `${locationLabel} Delivery`,
     badgeLabel:
       deliveryFee > 0
-        ? `${formattedState} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
-        : `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: Self-Arranged Delivery`,
+        ? `${locationLabel} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
+        : `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: ${locationLabel} Delivery`,
     explanation:
       deliveryFee > 0
-        ? `${formattedState} delivery rate is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Boricart Delivery!`
-        : `Orders of ₦${threshold.toLocaleString('en-NG')} or less are arranged & packaged by Boricart for you to handle delivery yourself. Order above ₦${threshold.toLocaleString('en-NG')} (add ₦${amountNeeded.toLocaleString('en-NG')} more) to enjoy Free Boricart Delivery!`,
+        ? `${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Nationwide Doorstep Delivery!`
+        : `We bring your order right to your doorstep nationwide! Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to enjoy FREE Nationwide Doorstep Delivery.`,
   };
 }
 
 // Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery and customized state rates
 export function calculateDeliveryFee(
-  state: string = 'Lagos',
+  state: string = '',
   settings?: StoreSettings | null,
   subtotal: number = 0,
   product?: Product | null

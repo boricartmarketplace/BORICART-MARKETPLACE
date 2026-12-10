@@ -589,8 +589,8 @@ export const DEFAULT_PAGES_CONTENT = {
   aboutImage: 'https://images.unsplash.com/photo-1556740758-90de374c12ad?auto=format&fit=crop&w=1200&q=80',
 
   contactHeading: 'We Are Here to Assist You',
-  contactSubheading: 'Have a question about a product, your delivery, or need order support? Connect with our dedicated team in Lagos.',
-  officeAddress: '14 Admiralty Way, Lekki Phase 1, Lagos, Nigeria',
+  contactSubheading: 'Have a question about a product, your doorstep delivery, or order support? Connect with our online team serving all 36 states & FCT.',
+  officeAddress: '100% Online Store • Nationwide Doorstep Delivery (All 36 States + FCT)',
   businessHours: 'Monday – Saturday: 8:00 AM – 7:00 PM | Sunday: 10:00 AM – 4:00 PM',
   contactFaqs: [
     {
@@ -598,8 +598,8 @@ export const DEFAULT_PAGES_CONTENT = {
       a: 'You simply place your order on our website without making any upfront payment. Once our dispatch rider brings your package to your doorstep, you open and inspect your items, and only pay using Cash or POS / Bank Transfer.',
     },
     {
-      q: 'How fast is delivery to Lagos and other Nigerian states?',
-      a: 'Deliveries within Lagos are typically completed within 24 to 48 hours. Deliveries to Abuja, Port Harcourt, Ibadan, and other nationwide locations take 2 to 4 business days via express interstate couriers.',
+      q: 'How fast is nationwide doorstep delivery across Nigeria?',
+      a: 'We operate 100% online and bring your order straight to your doorstep across Abuja, Port Harcourt, Ibadan, Lagos, Kano, Enugu, and all 36 Nigerian states within 1 to 4 business days.',
     },
     {
       q: 'Are Boricart products covered by a warranty?',
@@ -611,10 +611,10 @@ export const DEFAULT_PAGES_CONTENT = {
     },
   ],
 
-  deliveryHeadline: 'Nationwide Pay on Delivery Across Nigeria',
-  deliveryLagosInfo: 'Delivered within 24 to 48 hours via Boricart dispatch riders in Lagos.',
-  deliveryNationwideInfo: 'Delivered within 2 to 4 business days to Abuja, Port Harcourt, Ibadan, Kano, and all 36 states.',
-  returnsPolicyText: 'Inspect your order upon doorstep arrival. If any product arrives damaged or develops a manufacturer defect within 7 days, we arrange a free doorstep pickup and immediate replacement.',
+  deliveryHeadline: 'Nationwide Online Doorstep Delivery Across Nigeria',
+  deliveryLagosInfo: 'Delivered within 1 to 2 business days to major city hubs nationwide.',
+  deliveryNationwideInfo: 'Delivered within 2 to 4 business days to Abuja, Port Harcourt, Ibadan, Kano, Enugu, Lagos, and all 36 states.',
+  returnsPolicyText: 'Inspect your order upon doorstep arrival. If any product arrives damaged or develops a manufacturer defect within 7 days, we arrange a free doorstep swap and immediate replacement.',
   warrantyPeriodDays: 7,
   warrantyText: 'All Boricart electrical and mechanical solutions are backed by our 7-Day Factory Replacement Guarantee. Defective units are swapped with zero stress.',
 
@@ -628,7 +628,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
   storeName: 'BORICART',
   supportEmail: 'support@boricart.com.ng',
   supportPhone: '+234 814 000 8921',
-  officeAddress: '14 Admiralty Way, Lekki Phase 1, Lagos, Nigeria',
+  officeAddress: '100% Online Store • Nationwide Doorstep Delivery Across Nigeria',
   deliveryFee: 2500,
   freeDeliveryThreshold: 15000,
   lagosDeliveryFee: 2000,
@@ -672,7 +672,7 @@ export const DEFAULT_SETTINGS: StoreSettings = {
     'Zamfara': 4000,
     'Ebonyi': 3500,
   },
-  deliveryEstimatedDays: '24-48 hours within Lagos; 2-4 days nationwide',
+  deliveryEstimatedDays: '1–4 business days nationwide doorstep delivery (all 36 states + FCT)',
   announcementMessages: [
     'Free Delivery on Orders Above ₦15,000',
     'Nationwide Cash on Delivery • Inspect Before Payment',

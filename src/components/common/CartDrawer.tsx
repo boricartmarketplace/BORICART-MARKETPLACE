@@ -4,22 +4,29 @@ import { useCart } from '../../context/CartContext';
 import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 import { WhatsAppButton } from './WhatsAppButton';
 
+import { StoreSettings } from '../../types';
+
 interface CartDrawerProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
   whatsappNumber?: string;
   freeDeliveryThreshold?: number;
+  settings?: StoreSettings;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   onNavigate,
   whatsappNumber = '+2348140008921',
   freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
+  settings,
 }) => {
   const { items, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, subtotal, totalItems } = useCart();
 
   if (!isCartOpen) return null;
 
-  const policy = evaluateDeliveryPolicy(subtotal, { freeDeliveryThreshold } as any);
+  const policy = evaluateDeliveryPolicy(
+    subtotal,
+    settings || ({ freeDeliveryThreshold } as any)
+  );
   const progressPercent = Math.min(100, Math.round((subtotal / (policy.threshold + 1)) * 100));
 
   return (
@@ -55,13 +62,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <Truck className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5" />
               {policy.isEligibleForBoricartDelivery ? (
                 <span className="text-emerald-700 font-semibold">
-                  🎉 Order above {formatNaira(policy.threshold)} — <strong>FREE Boricart Delivery</strong> unlocked!
+                  🎉 Order above {formatNaira(policy.threshold)} — <strong>FREE Nationwide Doorstep Delivery</strong> unlocked!
                 </span>
               ) : (
                 <span>
-                  Orders ≤ {formatNaira(policy.threshold)}: you handle delivery yourself (we arrange the product). Add{' '}
+                  Nationwide doorstep delivery on every online order! Add{' '}
                   <strong className="text-[#D98200]">{formatNaira(policy.amountNeededForFreeDelivery)}</strong> more (above{' '}
-                  {formatNaira(policy.threshold)}) for <strong>Free Delivery</strong>!
+                  {formatNaira(policy.threshold)}) for <strong>FREE Doorstep Delivery</strong>!
                 </span>
               )}
             </div>

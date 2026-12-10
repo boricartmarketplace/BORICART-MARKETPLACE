@@ -18,10 +18,10 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   const whatsappNumber = settings?.whatsappNumber || propWhatsapp || '+2348140008921';
   const supportEmail = settings?.supportEmail || propEmail || 'support@boricart.com';
   const supportPhone = settings?.supportPhone || '+234 814 000 8921';
-  const officeAddress = settings?.officeAddress || settings?.pagesContent?.officeAddress || '14 Admiralty Way, Lekki Phase 1, Lagos, Nigeria';
+  const officeAddress = settings?.officeAddress || settings?.pagesContent?.officeAddress || '100% Online Store • Nationwide Dispatch Across All 36 States & FCT Abuja';
   const businessHours = settings?.pagesContent?.businessHours || 'Monday – Saturday: 8:00 AM – 7:00 PM | Sunday: 10:00 AM – 4:00 PM';
   const heading = settings?.pagesContent?.contactHeading || 'We Are Here to Assist You';
-  const subheading = settings?.pagesContent?.contactSubheading || 'Have a question about a product, your delivery, or bulk orders? Connect with our dedicated team in Lagos.';
+  const subheading = settings?.pagesContent?.contactSubheading || 'Have a question about a product, your doorstep delivery, or bulk orders? Connect with our online support team anywhere in Nigeria.';
 
   const [formData, setFormData] = useState({
     name: '',
@@ -47,8 +47,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       a: 'You simply place your order on our website without making any upfront payment. Once our dispatch rider brings your package to your doorstep, you open and inspect your items, and only pay using Cash or POS / Bank Transfer.',
     },
     {
-      q: 'How fast is delivery to Lagos and other Nigerian states?',
-      a: 'Deliveries within Lagos are typically completed within 24 to 48 hours. Deliveries to Abuja, Port Harcourt, Ibadan, and other nationwide locations take 2 to 4 business days via express interstate couriers.',
+      q: 'How fast is nationwide doorstep delivery across Nigeria?',
+      a: 'We operate 100% online and deliver directly to your doorstep across all 36 states & FCT Abuja. Deliveries to major cities arrive within 1 to 2 business days, and other locations nationwide arrive within 2 to 4 business days.',
     },
     {
       q: 'Are Boricart products covered by a warranty?',
@@ -105,7 +105,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 <MapPin className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-[#333333]">Headquarters</h4>
+                <h4 className="text-sm font-bold text-[#333333]">Online Fulfillment Network</h4>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {officeAddress}
                 </p>

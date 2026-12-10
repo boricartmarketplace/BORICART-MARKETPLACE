@@ -198,10 +198,10 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
             <div className="flex items-start gap-2">
               <MapPin className="w-3.5 h-3.5 text-[#F5A623] shrink-0 mt-0.5" />
-              <span>Lagos State, Nigeria</span>
+              <span>100% Online Store • Nationwide Nigeria</span>
             </div>
             <div className="pt-2 text-[11px] text-gray-500">
-              Dispatches active Mon - Sat across all 36 States + FCT.
+              Doorstep delivery active Mon - Sat across all 36 States + FCT.
             </div>
           </div>
         </div>

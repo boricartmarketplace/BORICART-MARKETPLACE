@@ -132,8 +132,8 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               </div>
               <h3 className="font-bold text-base text-[#333333] mb-2">Nationwide Express Dispatch</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Speed matters. Next-day delivery in Lagos and 2 to 4 days across all 36 states with
-                active dispatch notifications.
+                Speed matters. Everything is 100% online — we bring your order directly to your doorstep
+                across all 36 states &amp; FCT Abuja within 1 to 4 business days with active dispatch updates.
               </p>
             </div>
 

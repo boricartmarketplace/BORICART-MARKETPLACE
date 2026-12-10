@@ -40,7 +40,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     fullName: '',
     phone: '',
     email: '',
-    state: 'Lagos',
+    state: '',
     city: '',
     address: '',
     notes: '',
@@ -96,6 +96,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
     const cleanPhone = formData.phone.trim();
     if (!cleanPhone || cleanPhone.length < 10) {
       setErrorMessage('Please provide a valid Nigerian phone number for our delivery rider.');
+      return;
+    }
+
+    if (!formData.state.trim()) {
+      setErrorMessage('Please select your delivery state.');
       return;
     }
 
@@ -203,11 +208,11 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span>Cash on Delivery Checkout</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-[#333333] mt-1">
-                {isFreeDelivery ? 'Where should we deliver?' : 'Contact & Pickup / Rider Details'}
+                {isFreeDelivery ? 'Where should we deliver?' : 'Where should we bring your order?'}
               </h1>
               <p className="text-xs text-gray-500 mt-1">
                 {isFreeDelivery
-                  ? `Your order is above ${formatNaira(deliveryPolicy.threshold)} and qualifies for FREE Boricart Delivery right to your address.`
+                  ? `Your order is above ${formatNaira(deliveryPolicy.threshold)} and qualifies for FREE Nationwide Doorstep Delivery right to your address.`
                   : deliveryPolicy.explanation}
               </p>
             </div>
@@ -277,13 +282,15 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                    Delivery State <span className="text-red-500">*</span>
+                    Delivery State (Nationwide) <span className="text-red-500">*</span>
                   </label>
                   <select
+                    required
                     value={formData.state}
                     onChange={(e) => setFormData({ ...formData, state: e.target.value })}
                     className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 focus:bg-white focus:outline-none focus:border-[#F5A623] font-medium"
                   >
+                    <option value="">-- Select Your State (All 36 States + FCT) --</option>
                     {NIGERIAN_STATES.map((state) => (
                       <option key={state} value={state}>
                         {state}
@@ -300,7 +307,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Ikeja, Lekki, Wuse 2"
+                      placeholder="e.g. Wuse 2, Port Harcourt, Ikeja, Ibadan"
                       value={formData.city}
                       onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                       className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl pl-10 pr-4 py-3 focus:bg-white focus:outline-none focus:border-[#F5A623] transition-all"
@@ -319,7 +326,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                   <textarea
                     required
                     rows={3}
-                    placeholder="e.g. Flat 4B, 15 Admiralty Way, opposite Hubmart Supermarket, Lekki Phase 1"
+                    placeholder="e.g. Flat 4B, House 15 Ahmadu Bello Way, opposite Main Plaza"
                     value={formData.address}
                     onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                     className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl p-3 focus:bg-white focus:outline-none focus:border-[#F5A623] transition-all"
@@ -417,14 +424,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span className="font-bold text-gray-800">{formatNaira(subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Delivery ({formData.state})</span>
+                <span>Doorstep Delivery ({formData.state || 'Nationwide'})</span>
                 <span className="font-bold text-right text-gray-800">
                   {isFreeDelivery ? (
-                    <span className="text-emerald-600 font-bold">FREE BORICART DELIVERY (&gt; ₦15k)</span>
+                    <span className="text-emerald-600 font-bold">FREE NATIONWIDE DELIVERY (&gt; ₦15k)</span>
                   ) : effectiveDeliveryFee > 0 ? (
                     <span className="text-[#333333] font-black">{formatNaira(effectiveDeliveryFee)}</span>
                   ) : (
-                    <span className="text-amber-700 font-bold">Customer Arranges Delivery (≤ ₦15k)</span>
+                    <span className="text-amber-700 font-bold">Nationwide Doorstep Delivery</span>
                   )}
                 </span>
               </div>

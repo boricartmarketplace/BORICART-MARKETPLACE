@@ -174,11 +174,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
             <div className="text-xs sm:text-sm leading-snug">
               <p className="font-black text-white">
-                Orders above <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
-                <span className="text-emerald-400">FREE Boricart Delivery</span>
+                Nationwide Online Doorstep Delivery • Orders above{' '}
+                <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
+                <span className="text-emerald-400">FREE Delivery</span>
               </p>
               <p className="text-[11px] sm:text-xs text-gray-300 mt-0.5">
-                Orders of {formatNaira(thresholdAmount)} or less: you handle delivery/pickup yourself — we prepare &amp; arrange your product ready for pickup, or add more single items to your cart above {formatNaira(thresholdAmount)}!
+                Everything is 100% online — we bring your order directly to your doorstep across all 36 Nigerian states &amp; FCT Abuja at your state delivery rate, or FREE above {formatNaira(thresholdAmount)}!
               </p>
             </div>
           </div>

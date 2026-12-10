@@ -68,14 +68,10 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
           Thank You, {order.customerName.split(' ')[0]}!
         </h1>
         <p className="text-sm text-gray-600 max-w-lg mx-auto">
-          Your Boricart order has been registered.{' '}
-          {order.deliveryFee === 0 &&
-          (order.deliveryMode === 'self_arranged' ||
-            (!order.deliveryMode && order.subtotal <= 15000))
-            ? 'Our team is arranging & preparing your product now — we will contact you as soon as it is ready for your dispatch rider or pickup.'
-            : order.deliveryFee > 0
-            ? 'Our dispatch team is preparing your package for delivery at your selected state rate. You only pay when you receive and inspect your items!'
-            : 'Our dispatch team is preparing your FREE Boricart Delivery package. You only pay when you receive and inspect your items!'}
+          Your online Boricart order has been registered.{' '}
+          {order.deliveryFee > 0
+            ? `Our nationwide dispatch team is preparing your package for doorstep delivery to ${order.state || 'your state'}. You only pay when you receive and inspect your items!`
+            : 'Our nationwide dispatch team is preparing your package for FREE doorstep delivery straight to your address. You only pay when you receive and inspect your items!'}
         </p>
       </div>
 
@@ -203,14 +199,14 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
             <span className="font-bold text-gray-800">{formatNaira(order.subtotal)}</span>
           </div>
           <div className="flex justify-between">
-            <span>Delivery ({order.state})</span>
+            <span>Doorstep Delivery ({order.state || 'Nationwide'})</span>
             <span className="font-bold text-gray-800">
               {order.deliveryFee > 0
                 ? formatNaira(order.deliveryFee)
                 : order.deliveryMode === 'self_arranged' ||
                   (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
-                ? 'Customer Self-Arranged (Product Prepared Only)'
-                : 'FREE Boricart Delivery (> ₦15,000)'}
+                ? 'Nationwide Doorstep Delivery'
+                : 'FREE Nationwide Doorstep Delivery (> ₦15,000)'}
             </span>
           </div>
           <div className="pt-3 border-t border-gray-100 flex justify-between items-baseline">

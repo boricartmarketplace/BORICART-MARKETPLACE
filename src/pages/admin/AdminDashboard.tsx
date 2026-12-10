@@ -2355,13 +2355,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                     />
                     <span className="text-[11px] text-emerald-700 font-semibold mt-1 block">
-                      Policy Active: Orders strictly above {formatNaira(freeDeliveryThreshold)} get FREE Boricart Delivery. Orders of {formatNaira(freeDeliveryThreshold)} or less are customer self-arranged delivery / pickup (Boricart prepares the product only).
+                      Policy Active: Orders strictly above {formatNaira(freeDeliveryThreshold)} get FREE Nationwide Doorstep Delivery. Orders of {formatNaira(freeDeliveryThreshold)} or less use your location-based doorstep delivery pricing below.
                     </span>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
-                      Lagos State Express Delivery Fee (NGN)
+                      Lagos Express Hub Fee (NGN)
                     </label>
                     <input
                       type="number"
@@ -2395,7 +2395,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="text"
                       value={deliveryEstimatedDays}
                       onChange={(e) => setDeliveryEstimatedDays(e.target.value)}
-                      placeholder="1–2 Days Lagos, 2–4 Days Nationwide"
+                      placeholder="1–4 business days nationwide doorstep delivery"
                       className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                     />
                   </div>
@@ -2448,7 +2448,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-2.5" />
                     <input
                       type="text"
-                      placeholder="Search state (e.g. Lagos, Rivers, Abuja, Kano, Ogun)..."
+                      placeholder="Search any of 36 states + FCT (e.g. Abuja, Rivers, Kano, Enugu, Lagos)..."
                       value={stateSearchFilter}
                       onChange={(e) => setStateSearchFilter(e.target.value)}
                       className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl pl-9 pr-3 py-2 focus:bg-white focus:outline-none focus:border-[#F5A623]"
