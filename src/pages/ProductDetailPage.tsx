@@ -921,7 +921,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <div className="text-center space-y-3">
           <div className="inline-flex items-center gap-1.5 text-[#B45309] font-black text-[11px] sm:text-xs uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5 text-[#D98200]" />
-            <span>{cfg.heroEyebrow || 'Problem-Solving Everyday Innovation'}</span>
+            <span>{cfg.heroEyebrow || product.categoryName || 'Verified Everyday Essential'}</span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black text-[#111111] leading-[1.2] tracking-tight">
@@ -1432,7 +1432,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="bg-emerald-50/80 rounded-2xl p-5 border border-emerald-200 space-y-2">
                 <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs uppercase">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{cfg.solutionHeading || 'The Boricart Solution'}</span>
+                  <span>{cfg.solutionHeading || `How ${product.name} Helps`}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
                   {product.solution}

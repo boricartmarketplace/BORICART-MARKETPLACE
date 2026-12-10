@@ -1,4 +1,5 @@
 import { Product, Category, CollectionItem, StoreSettings, AdminUser, Order } from '../types';
+import { PRE_WRITTEN_PRODUCT_COPY_BY_ID } from './upgradedCatalogCopy';
 
 export const INITIAL_CATEGORIES: Category[] = [
   {
@@ -150,7 +151,7 @@ export const BORICART_COLLECTIONS: CollectionItem[] = [
   },
 ];
 
-export const INITIAL_PRODUCTS: Product[] = [
+const RAW_INITIAL_PRODUCTS: Product[] = [
   // 1. Mold Remover Gel (Featured in Reference Screenshot!)
   {
     id: 'bori-mold-remover-gel',
@@ -573,6 +574,15 @@ export const INITIAL_PRODUCTS: Product[] = [
     updatedAt: new Date().toISOString(),
   },
 ];
+
+export const INITIAL_PRODUCTS: Product[] = RAW_INITIAL_PRODUCTS.map((product) => {
+  const tailoredCopy = PRE_WRITTEN_PRODUCT_COPY_BY_ID[product.id];
+  if (!tailoredCopy) return product;
+  return {
+    ...product,
+    ...tailoredCopy,
+  };
+});
 
 export const DEFAULT_PAGES_CONTENT = {
   aboutTitle: 'Everyday Solutions. Better Living.',

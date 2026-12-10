@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Save,
   Plus,
@@ -23,6 +23,7 @@ import {
   Clock,
   Tag,
   Zap,
+  RefreshCw,
 } from 'lucide-react';
 import {
   Product,
@@ -43,6 +44,9 @@ import {
 } from '../../firebase/services';
 import { parseVideoUrl } from '../../utils/videoEmbed';
 import { sanitizePagePixelOverride } from '../../services/pixelService';
+import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
+import { auditProductSalesCopy } from '../../utils/salesCopyAudit';
+import { PRE_WRITTEN_PRODUCT_ID_SET } from '../../data/upgradedCatalogCopy';
 import { SalesPageEditorPanel } from './SalesPageEditorPanel';
 import { CustomSectionsBuilder } from './CustomSectionsBuilder';
 import { PixelCodeInput } from './PixelCodeInput';
@@ -182,6 +186,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
 
   // Save state
   const [isSaving, setIsSaving] = useState(false);
+  const [isGeneratingCopy, setIsGeneratingCopy] = useState(false);
   const [saveMessage, setSaveMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Sync external product selection jump
@@ -194,6 +199,40 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   }, [initialProductId, products]);
 
   const activeProduct = products.find((p) => p.id === selectedProductId) || products[0] || null;
+
+  const copyAudit = useMemo(() => {
+    if (!activeProduct) return null;
+    return auditProductSalesCopy(
+      {
+        ...activeProduct,
+        name: name || activeProduct.name,
+        headline,
+        shortDescription,
+        description,
+        storyHeadline,
+        storyText,
+        problem,
+        solution,
+        benefits: benefitsList,
+        specifications,
+        usageInstructions,
+      },
+      PRE_WRITTEN_PRODUCT_ID_SET
+    );
+  }, [
+    activeProduct,
+    name,
+    headline,
+    shortDescription,
+    description,
+    storyHeadline,
+    storyText,
+    problem,
+    solution,
+    benefitsList,
+    specifications,
+    usageInstructions,
+  ]);
 
   // Hydrate editor ONLY when switching to a different product so background refreshes never wipe unsaved photo/video edits
   useEffect(() => {
@@ -504,6 +543,76 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
     ]);
   };
 
+  // AI product-specific Nigerian English copy rewriter (preserves images, video, prices, cost, delivery & pixels)
+  const handleRewriteCopyWithAI = async () => {
+    if (!activeProduct) return;
+    const targetName = (name || activeProduct.name).trim();
+    if (!targetName) {
+      setSaveMessage({ type: 'error', text: 'Please enter the Product Name before generating AI copy.' });
+      return;
+    }
+
+    setIsGeneratingCopy(true);
+    setSaveMessage(null);
+    try {
+      const bundleSummary =
+        offerMode === 'bundle' && bundleItems.length > 0
+          ? bundleItems.map((b) => `${b.quantity}x ${b.productName}`).join(', ')
+          : undefined;
+
+      const generated = await generateSalesPageWithAI({
+        productName: targetName,
+        categoryName: activeProduct.categoryName,
+        existingDescription: description || shortDescription,
+        specifications,
+        offerMode,
+        bundleItemsSummary: bundleSummary,
+        price: Number(promotionalPrice) || Number(regularPrice) || activeProduct.regularPrice,
+        tags: activeProduct.tags,
+      });
+
+      if (generated.headline) setHeadline(generated.headline);
+      if (generated.shortDescription) setShortDescription(generated.shortDescription);
+      if (generated.description) setDescription(generated.description);
+      if (generated.storyHeadline) setStoryHeadline(generated.storyHeadline);
+      if (generated.storyText) setStoryText(generated.storyText);
+      if (generated.problem) setProblem(generated.problem);
+      if (generated.solution) setSolution(generated.solution);
+      if (Array.isArray(generated.benefits) && generated.benefits.length > 0) {
+        setBenefitsList(generated.benefits);
+      }
+      if (generated.urgencyNotice) setUrgencyNotice(generated.urgencyNotice);
+      if (generated.timerHeadline) setTimerHeadline(generated.timerHeadline);
+      if (generated.timerHours) setTimerHours(generated.timerHours);
+      if (generated.guaranteeText) setGuaranteeText(generated.guaranteeText);
+      if (generated.specifications) setSpecifications(generated.specifications);
+      if (generated.usageInstructions) setUsageInstructions(generated.usageInstructions);
+      if (Array.isArray(generated.faqsList) && generated.faqsList.length > 0) {
+        setFaqsList(generated.faqsList);
+      }
+      if (
+        !salesPageConfig?.customReviewsManaged &&
+        Array.isArray(generated.reviewsList) &&
+        generated.reviewsList.length > 0
+      ) {
+        setReviewsList(generated.reviewsList);
+      }
+
+      setSubTab('copy_texts');
+      setSaveMessage({
+        type: 'success',
+        text: `AI rewrote tailored sales copy for "${targetName}" in natural Nigerian English. Review below and click "Save & Publish All Changes".`,
+      });
+    } catch (err: any) {
+      setSaveMessage({
+        type: 'error',
+        text: err?.message || 'Failed to generate product-specific sales copy. Please try again.',
+      });
+    } finally {
+      setIsGeneratingCopy(false);
+    }
+  };
+
   // Save everything directly to Firestore
   const handleSaveAll = async () => {
     if (!name.trim()) {
@@ -655,8 +764,8 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
           </div>
         </div>
 
-        {/* Product Selector Dropdown */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-3 border-t border-gray-100">
+        {/* Product Selector Dropdown & Copy Health */}
+        <div className="flex flex-col lg:flex-row lg:items-end gap-3 pt-3 border-t border-gray-100">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <img
               src={mainImage || activeProduct.mainImage}
@@ -687,6 +796,39 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 })}
               </select>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {copyAudit && (
+              <span
+                title={copyAudit.reasons.join(' • ') || 'Copy matches this product'}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-extrabold border ${
+                  copyAudit.needsRewrite
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
+              >
+                {copyAudit.needsRewrite ? (
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>Copy Status: {copyAudit.label}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={isGeneratingCopy}
+              onClick={handleRewriteCopyWithAI}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1F1F1F] hover:bg-black disabled:opacity-60 text-[#F5A623] rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            >
+              {isGeneratingCopy ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{isGeneratingCopy ? 'Writing Product Copy...' : 'Rewrite Copy with AI'}</span>
+            </button>
           </div>
         </div>
 
@@ -1642,12 +1784,48 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
       {subTab === 'copy_texts' && (
         <div className="space-y-6">
           <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-5">
-            <div className="flex items-center gap-2">
-              <Flame className="w-4 h-4 text-[#F5A623]" />
-              <h4 className="text-sm font-black text-gray-900">
-                Main Headline, Urgency Strip, Countdown, Story &amp; Benefits
-              </h4>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#F5A623]" />
+                <h4 className="text-sm font-black text-gray-900">
+                  Main Headline, Urgency Strip, Countdown, Story &amp; Benefits
+                </h4>
+              </div>
+              <button
+                type="button"
+                disabled={isGeneratingCopy}
+                onClick={handleRewriteCopyWithAI}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-[#B45309] border border-amber-300 rounded-xl text-xs font-extrabold transition-colors cursor-pointer"
+              >
+                {isGeneratingCopy ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isGeneratingCopy
+                    ? 'Generating Product-Specific Copy...'
+                    : `Generate / Rewrite "${name || activeProduct.name}" Copy with AI`}
+                </span>
+              </button>
             </div>
+
+            {copyAudit?.needsRewrite && (
+              <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <strong className="font-extrabold">Copy Issue Detected ({copyAudit.label}):</strong>{' '}
+                  <span>{copyAudit.reasons.join(' • ')}</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={isGeneratingCopy}
+                  onClick={handleRewriteCopyWithAI}
+                  className="px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                >
+                  Fix With AI Now
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">

@@ -74,6 +74,12 @@ import { ProductReviewsTab } from './ProductReviewsTab';
 import { OfflineSalesTab } from './OfflineSalesTab';
 import { generateShareUrl, initPixels } from '../../services/pixelService';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
+import { auditProductSalesCopy, SalesCopyAuditResult } from '../../utils/salesCopyAudit';
+import {
+  PRE_WRITTEN_PRODUCT_ID_SET,
+  upgradeUnmodifiedGenericProduct,
+} from '../../data/upgradedCatalogCopy';
+import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 
 interface AdminDashboardProps {
   products: Product[];
@@ -202,6 +208,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [localCostDrafts, setLocalCostDrafts] = useState<Record<string, string>>({});
   const [offlineSoldDrafts, setOfflineSoldDrafts] = useState<Record<string, string>>({});
   const [savingProductRowId, setSavingProductRowId] = useState<string | null>(null);
+
+  // Sales copy scanner & AI rewriter state (overall_admin only)
+  const [showCopyScannerDetails, setShowCopyScannerDetails] = useState(false);
+  const [isBatchRewritingCopy, setIsBatchRewritingCopy] = useState(false);
+  const [batchCopyProgress, setBatchCopyProgress] = useState<{
+    current: number;
+    total: number;
+    productName: string;
+  } | null>(null);
+  const [rewritingCopyProductId, setRewritingCopyProductId] = useState<string | null>(null);
   const [stateSearchFilter, setStateSearchFilter] = useState('');
   const [deliveryEstimatedDays, setDeliveryEstimatedDays] = useState<string>(
     settings.deliveryEstimatedDays || '1–2 Days Lagos, 2–4 Days Nationwide'
@@ -441,12 +457,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     };
   }, [orders, products]);
 
+  // Catalog Sales Copy Audit (Scans all products for generic, stiff, mismatched, or incomplete copy)
+  const productCopyAuditMap = useMemo(() => {
+    const map = new Map<string, SalesCopyAuditResult>();
+    products.forEach((p) => {
+      map.set(p.id, auditProductSalesCopy(p, PRE_WRITTEN_PRODUCT_ID_SET));
+    });
+    return map;
+  }, [products]);
+
+  const flaggedCopyProducts = useMemo(() => {
+    return products.filter((p) => productCopyAuditMap.get(p.id)?.needsRewrite);
+  }, [products, productCopyAuditMap]);
+
   // Filtered Products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (productFilterStatus === 'published' && p.status !== 'published') return false;
       if (productFilterStatus === 'draft' && p.status !== 'draft') return false;
       if (productFilterStatus === 'low_stock' && p.stockQuantity > 5) return false;
+      if (productFilterStatus === 'generic_copy' && !productCopyAuditMap.get(p.id)?.needsRewrite) {
+        return false;
+      }
 
       if (productSearch.trim()) {
         const q = productSearch.toLowerCase();
@@ -458,7 +490,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       return true;
     });
-  }, [products, productFilterStatus, productSearch]);
+  }, [products, productFilterStatus, productSearch, productCopyAuditMap]);
 
   // Filtered Orders
   const filteredOrders = useMemo(() => {
@@ -605,6 +637,145 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       showActionNotice('error', err?.message || 'Failed to update cost / offline metrics.');
     } finally {
       setSavingProductRowId(null);
+    }
+  };
+
+  // Rewrite a single product's sales copy specifically for that item (preserves images, video, prices, stock, cost & pixels)
+  const buildRewrittenProductPayload = async (prod: Product, preferAi = false): Promise<Product> => {
+    if (!preferAi) {
+      const preUpgraded = upgradeUnmodifiedGenericProduct(prod);
+      const postAudit = auditProductSalesCopy(preUpgraded, PRE_WRITTEN_PRODUCT_ID_SET);
+      if (!postAudit.needsRewrite) {
+        return preUpgraded;
+      }
+    }
+
+    const bundleSummary =
+      prod.offerMode === 'bundle' && prod.bundleItems && prod.bundleItems.length > 0
+        ? prod.bundleItems.map((b) => `${b.quantity}x ${b.productName}`).join(', ')
+        : undefined;
+
+    const generated = await generateSalesPageWithAI({
+      productName: prod.name,
+      categoryName: prod.categoryName,
+      existingDescription: prod.description || prod.shortDescription,
+      specifications: prod.specifications,
+      offerMode: prod.offerMode,
+      bundleItemsSummary: bundleSummary,
+      price: prod.promotionalPrice || prod.regularPrice,
+      tags: prod.tags,
+    });
+
+    const keepCustomReviews =
+      Boolean(prod.salesPageConfig?.customReviewsManaged) &&
+      Array.isArray(prod.reviewsList) &&
+      prod.reviewsList.length > 0;
+
+    return {
+      ...prod,
+      headline: generated.headline || prod.headline,
+      shortDescription: generated.shortDescription || prod.shortDescription,
+      description: generated.description || prod.description,
+      storyHeadline: generated.storyHeadline || prod.storyHeadline,
+      storyText: generated.storyText || prod.storyText,
+      problem: generated.problem || prod.problem,
+      solution: generated.solution || prod.solution,
+      benefits:
+        Array.isArray(generated.benefits) && generated.benefits.length > 0
+          ? generated.benefits
+          : prod.benefits,
+      urgencyNotice: generated.urgencyNotice || prod.urgencyNotice,
+      timerHeadline: generated.timerHeadline || prod.timerHeadline,
+      timerHours: generated.timerHours || prod.timerHours,
+      guaranteeText: generated.guaranteeText || prod.guaranteeText,
+      specifications: generated.specifications || prod.specifications,
+      usageInstructions: generated.usageInstructions || prod.usageInstructions,
+      reviewsList: keepCustomReviews
+        ? prod.reviewsList
+        : Array.isArray(generated.reviewsList) && generated.reviewsList.length > 0
+        ? generated.reviewsList
+        : prod.reviewsList,
+      faqsList:
+        Array.isArray(generated.faqsList) && generated.faqsList.length > 0
+          ? generated.faqsList
+          : prod.faqsList,
+    };
+  };
+
+  const handleRewriteSingleProductCopy = async (prod: Product, preferAi = true) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers cannot update existing products.');
+      return;
+    }
+    setRewritingCopyProductId(prod.id);
+    try {
+      const updated = await buildRewrittenProductPayload(prod, preferAi);
+      await saveProduct(updated);
+      await onRefreshData();
+      showActionNotice(
+        'success',
+        `Rewrote tailored Nigerian-English sales copy specifically for "${prod.name}".`
+      );
+    } catch (err: any) {
+      showActionNotice(
+        'error',
+        err?.message || `Could not rewrite copy for "${prod.name}".`
+      );
+    } finally {
+      setRewritingCopyProductId(null);
+    }
+  };
+
+  const handleBatchRewriteFlaggedProducts = async () => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers cannot update existing products.');
+      return;
+    }
+    const targets = flaggedCopyProducts;
+    if (targets.length === 0) {
+      showActionNotice('success', 'All products already have tailored, product-specific sales copy.');
+      return;
+    }
+
+    setIsBatchRewritingCopy(true);
+    let fixedCount = 0;
+    const failedNames: string[] = [];
+    let lastError = '';
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const prod = targets[i];
+        setBatchCopyProgress({
+          current: i + 1,
+          total: targets.length,
+          productName: prod.name,
+        });
+        try {
+          const updated = await buildRewrittenProductPayload(prod, false);
+          await saveProduct(updated);
+          fixedCount++;
+        } catch (err: any) {
+          failedNames.push(prod.name);
+          lastError = err?.message || 'AI error';
+        }
+      }
+
+      await onRefreshData();
+
+      if (failedNames.length === 0) {
+        showActionNotice(
+          'success',
+          `Successfully updated ${fixedCount} product${fixedCount === 1 ? '' : 's'} with tailored Nigerian-English sales copy!`
+        );
+      } else {
+        showActionNotice(
+          'error',
+          `Updated ${fixedCount}/${targets.length} products. Could not rewrite: ${failedNames.join(', ')} (${lastError}).`
+        );
+      }
+    } finally {
+      setIsBatchRewritingCopy(false);
+      setBatchCopyProgress(null);
     }
   };
 
@@ -1637,6 +1808,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <option value="published">Published</option>
                   <option value="draft">Drafts</option>
                   <option value="low_stock">Low Stock (≤ 5)</option>
+                  {!isStoreKeeper && (
+                    <option value="generic_copy">
+                      Needs Tailored Copy ({flaggedCopyProducts.length})
+                    </option>
+                  )}
                 </select>
               </div>
 
@@ -1676,6 +1852,112 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Product Sales Copy Scanner (Overall Admin Only) */}
+            {!isStoreKeeper && products.length > 0 && (
+              <div
+                className={`rounded-3xl border p-4 sm:p-5 transition-colors ${
+                  flaggedCopyProducts.length > 0
+                    ? 'bg-amber-50/90 border-amber-300'
+                    : 'bg-emerald-50/70 border-emerald-200'
+                }`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        flaggedCopyProducts.length > 0
+                          ? 'bg-amber-500 text-black'
+                          : 'bg-emerald-600 text-white'
+                      }`}
+                    >
+                      {flaggedCopyProducts.length > 0 ? (
+                        <AlertTriangle className="w-4 h-4" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div>
+                      <h4 className="text-xs sm:text-sm font-black text-gray-900">
+                        {flaggedCopyProducts.length > 0
+                          ? `Catalog Scan: ${flaggedCopyProducts.length} of ${products.length} Product${
+                              flaggedCopyProducts.length === 1 ? '' : 's'
+                            } Still Have Generic or Incomplete Sales Copy`
+                          : `Catalog Scan Complete: All ${products.length} Products Have Tailored Product-Specific Copy`}
+                      </h4>
+                      <p className="text-[11px] text-gray-700 mt-0.5">
+                        {flaggedCopyProducts.length > 0
+                          ? 'Rewrites headline, story, problem, solution, benefits, specs, and usage steps strictly around each product in simple Nigerian English — without changing your photos, prices, stock, or pixels.'
+                          : 'Every product page uses clear everyday Nigerian English written around its exact category and benefits.'}
+                      </p>
+                      {isBatchRewritingCopy && batchCopyProgress && (
+                        <p className="text-[11px] font-extrabold text-[#B45309] mt-1">
+                          Rewriting {batchCopyProgress.current}/{batchCopyProgress.total}: {batchCopyProgress.productName}...
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {flaggedCopyProducts.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowCopyScannerDetails((prev) => !prev)}
+                          className="px-3 py-2 bg-white hover:bg-gray-50 border border-amber-300 text-gray-800 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          {showCopyScannerDetails ? 'Hide Flagged List' : `Inspect Flagged (${flaggedCopyProducts.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBatchRewritingCopy}
+                          onClick={handleBatchRewriteFlaggedProducts}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1F1F1F] hover:bg-black disabled:opacity-60 text-[#F5A623] rounded-xl text-xs font-black cursor-pointer"
+                        >
+                          <Sparkles className={`w-3.5 h-3.5 ${isBatchRewritingCopy ? 'animate-spin' : ''}`} />
+                          <span>
+                            {isBatchRewritingCopy && batchCopyProgress
+                              ? `Rewriting ${batchCopyProgress.current}/${batchCopyProgress.total}...`
+                              : `Rewrite All Flagged (${flaggedCopyProducts.length})`}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {flaggedCopyProducts.length > 0 && showCopyScannerDetails && (
+                  <div className="mt-4 pt-3 border-t border-amber-200/80 grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {flaggedCopyProducts.map((fp) => {
+                      const audit = productCopyAuditMap.get(fp.id);
+                      const isRowBusy = rewritingCopyProductId === fp.id;
+                      return (
+                        <div
+                          key={fp.id}
+                          className="bg-white rounded-2xl p-3 border border-amber-200 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-gray-900 truncate">{fp.name}</p>
+                            <p className="text-[11px] text-red-700 font-semibold mt-0.5 line-clamp-1">
+                              {audit?.label}: {audit?.reasons[0] || 'Needs product-specific copy'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isRowBusy || isBatchRewritingCopy}
+                            onClick={() => handleRewriteSingleProductCopy(fp, true)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 bg-amber-100 hover:bg-amber-200 disabled:opacity-50 text-[#B45309] rounded-lg text-[11px] font-bold shrink-0 cursor-pointer"
+                          >
+                            <Sparkles className={`w-3 h-3 ${isRowBusy ? 'animate-spin' : ''}`} />
+                            <span>{isRowBusy ? 'Rewriting...' : 'AI Rewrite'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Products Table */}
             <div className="bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-xs">
@@ -1799,6 +2081,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       Best Seller
                                     </span>
                                   )}
+                                  {!isStoreKeeper && (() => {
+                                    const copyAudit = productCopyAuditMap.get(prod.id);
+                                    if (!copyAudit) return null;
+                                    return copyAudit.needsRewrite ? (
+                                      <span
+                                        title={copyAudit.reasons.join(' • ')}
+                                        className="bg-red-50 text-red-700 border border-red-200 text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                      >
+                                        {copyAudit.label} Copy
+                                      </span>
+                                    ) : (
+                                      <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                        Tailored Copy
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             </div>
@@ -2051,6 +2349,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <Sliders className="w-3.5 h-3.5" />
                                   <span>Sales Page</span>
                                 </button>
+
+                                {productCopyAuditMap.get(prod.id)?.needsRewrite && (
+                                  <button
+                                    type="button"
+                                    disabled={rewritingCopyProductId === prod.id || isBatchRewritingCopy}
+                                    onClick={() => handleRewriteSingleProductCopy(prod, true)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                    title="Rewrite generic or incomplete copy with AI specifically for this product"
+                                  >
+                                    <Sparkles className={`w-3 h-3 ${rewritingCopyProductId === prod.id ? 'animate-spin' : ''}`} />
+                                    <span>{rewritingCopyProductId === prod.id ? 'Writing...' : 'AI Copy'}</span>
+                                  </button>
+                                )}
 
                                 <button
                                   onClick={() => {

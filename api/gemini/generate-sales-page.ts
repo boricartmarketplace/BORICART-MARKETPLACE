@@ -1,83 +1,40 @@
 import { GoogleGenAI, Type } from '@google/genai';
 
-function generateFallbackSalesPage(productName: string, categoryName: string = 'General') {
-  const cleanName = productName.trim() || 'Everyday Living Innovation';
-  const cleanCat = categoryName.trim() || 'Home Essentials';
-
-  return {
-    headline: `Experience the Ultimate Ease with ${cleanName} — Built for Nigerian Homes`,
-    shortDescription: `Upgrade your daily routine with ${cleanName}. Premium durability, maximum convenience, and 100% Cash on Delivery across Nigeria.`,
-    storyHeadline: `The Story: How Nigerian Families Are Finally Taking Control`,
-    storyText: `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of wasting hours and hard-earned money on everyday hassles that never seemed to get solved. Every weekend felt like a struggle with low-quality alternatives that broke down after just two weeks.\n\nEverything changed when she gave Boricart’s ${cleanName} a try. Within minutes of taking it out of the box, she noticed the superior craftsmanship. No complicated setup, no fragile plastic, and no stress.\n\n"I honestly didn't believe it until the courier handed it to me and I inspected it right at my gate before paying," Blessing shared. "Now I recommend it to all my family and friends."`,
-    problem: `Most regular products on the market are built with cheap materials that disappoint when you need them most, leaving you frustrated and spending double on replacements.`,
-    solution: `Boricart ${cleanName} is engineered specifically for reliability and heavy-duty daily use. Designed with modern ergonomics, it delivers effortless results every single time.`,
-    benefits: [
-      `Save Hours Every Week: Spend less time on exhausting tasks and more time relaxing with family.`,
-      `Engineered for Durability: High-grade materials tested to withstand continuous daily use in Nigerian environments.`,
-      `Zero Risk Guarantee: Pay Cash on Delivery after inspecting your order right at your doorstep.`,
-      `Energy & Cost Efficient: Designed to deliver maximum results with zero complicated maintenance or ongoing bills.`,
-    ],
-    urgencyNotice: `⚡ SPECIAL PROMOTION: Up to 35% OFF Today + Pay on Delivery! Only 9 units remaining in our Lagos warehouse.`,
-    timerHeadline: `🔥 PROMOTIONAL OFFER EXPIRES IN:`,
-    timerHours: 24,
-    guaranteeText: `100% Inspection Guarantee: Check your package with the courier before paying. Includes our 7-Day Replacement Warranty.`,
-    reviewsList: [
-      {
-        id: `rev-${Date.now()}-1`,
-        author: 'Mrs. Chidinma Okafor',
-        location: 'Lekki Phase 1, Lagos',
-        rating: 5,
-        comment: `Received mine in Lagos within 24 hours. The rider let me open the carton and verify everything before I transferred the money. The quality of this ${cleanName} is 100% top-notch!`,
-        date: 'Yesterday',
-        verifiedBuyer: true,
-      },
-      {
-        id: `rev-${Date.now()}-2`,
-        author: 'Alhaji Ibrahim Danladi',
-        location: 'Gwarinpa, Abuja',
-        rating: 5,
-        comment: `Excellent product and very easy to use. I was skeptical about ordering online, but paying on delivery gave me complete peace of mind. Highly recommended!`,
-        date: '3 days ago',
-        verifiedBuyer: true,
-      },
-    ],
-    faqsList: [
-      {
-        id: `faq-1`,
-        question: `How does Cash on Delivery work?`,
-        answer: `You do not pay a single Naira upfront! When our dispatch courier arrives at your address, you inspect the parcel to confirm everything is in pristine condition before paying with cash or instant bank transfer.`,
-      },
-      {
-        id: `faq-2`,
-        question: `How fast is delivery?`,
-        answer: `Lagos and Abuja orders are delivered within 24 to 48 hours. Deliveries to other Nigerian states take 2 to 4 business days.`,
-      },
-    ],
-    specifications: `Category: ${cleanCat} | Material: Commercial-grade ABS & Stainless Steel | Compatibility: Universal Nigerian Home Standards | Warranty: 7-Day Replacement Guarantee`,
-    usageInstructions: `1. Unbox your ${cleanName} and check all included accessories.\n2. Follow the quick-start diagram included in the box.\n3. Enjoy effortless, reliable everyday results!`,
-  };
-}
-
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
 
-  const { productName, categoryName, existingDescription, specifications } = req.body || {};
+  const {
+    productName,
+    categoryName,
+    existingDescription,
+    specifications,
+    offerMode,
+    bundleItemsSummary,
+    price,
+    tags,
+  } = req.body || {};
 
   if (!productName || typeof productName !== 'string' || !productName.trim()) {
     res.status(400).json({ error: 'Product name is required.' });
     return;
   }
 
-  const cleanName = productName.trim();
-  const cleanCat = (categoryName || 'Home & Everyday Living').trim();
-
   if (!process.env.GEMINI_API_KEY) {
-    res.json(generateFallbackSalesPage(cleanName, cleanCat));
+    res.status(503).json({
+      error: 'AI sales copy generator is not configured on this server (GEMINI_API_KEY missing).',
+    });
     return;
   }
+
+  const cleanName = productName.trim();
+  const cleanCat = (categoryName || 'Everyday Products').trim();
+  const normalizedOfferMode: 'single' | 'bundle' | 'tiered' =
+    offerMode === 'bundle' ? 'bundle' : offerMode === 'tiered' ? 'tiered' : 'single';
+  const cleanPrice = Number(price) > 0 ? `₦${Number(price).toLocaleString('en-NG')}` : 'Not specified';
+  const cleanTags = Array.isArray(tags) && tags.length > 0 ? tags.join(', ') : 'None';
 
   try {
     const ai = new GoogleGenAI({
@@ -89,32 +46,151 @@ export default async function handler(req: any, res: any) {
       },
     });
 
-    const prompt = `You are an expert direct-response copywriter for Nigerian ecommerce specializing in high-converting, irresistible single-product sales pages.
+    const bundleContext =
+      normalizedOfferMode === 'bundle' && bundleItemsSummary
+        ? `Offer Type: MULTI-PRODUCT BUNDLE PACK combining: ${bundleItemsSummary}`
+        : `Offer Type: SINGLE PRODUCT (${normalizedOfferMode === 'tiered' ? 'with multi-unit pack options' : 'single item order'})`;
+
+    const prompt = `Write complete sales page copy for THIS EXACT product in SIMPLE, NATURAL, CLEAR ENGLISH that everyday Nigerians easily understand.
+
 Product Name: "${cleanName}"
 Category: "${cleanCat}"
-Existing Info: "${existingDescription || 'None'}"
-Specifications Hint: "${specifications || 'None'}"
+Selling Price: ${cleanPrice}
+Product Tags: ${cleanTags}
+${bundleContext}
+Existing Product Notes: "${existingDescription || 'None provided — infer accurately from Product Name & Category'}"
+Specifications Hint: "${specifications || 'None provided — write realistic specs strictly matching this exact product type'}"
+Store Policy: We operate 100% online and deliver straight to customers' doorsteps across all 36 states in Nigeria and FCT Abuja. Orders strictly above ₦15,000 get FREE Nationwide Doorstep Delivery; orders of ₦15,000 or less pay the customer's state doorstep delivery fee. Customers inspect their order at their gate/doorstep and pay on delivery, with a 7-day free swap guarantee for faults.
 
-Generate a complete, high-converting direct-response sales landing page tailored for Nigerian consumers (Lagos, Abuja, Port Harcourt, Ibadan, etc.). Return structured JSON.`;
+CRITICAL SPECIFICITY & ANTI-GENERIC RULES (MUST FOLLOW):
+1. EVERY SINGLE FIELD (headline, shortDescription, description, storyHeadline, storyText, problem, solution, benefits, specifications, usageInstructions, reviewsList, faqsList) MUST be written 100% specifically around "${cleanName}" (${cleanCat}) and what this exact item actually does in real life!
+2. NEVER write reusable one-size-fits-all template copy! BANNED phrases include: "Many cheap products in the market spoil too fast", "Built for Nigerian Homes", "Experience the Ultimate Ease", "Blessing in Ikeja", "Blessing in Abuja", "Universal Nigerian Home Standards", "Commercial-grade ABS & Stainless Steel" (unless this product is actually steel/ABS hardware), or generic "check all parts / follow the diagram in the box" filler.
+3. STAY STRICTLY IN TOPIC FOR "${cleanName}":
+   - If it is skincare, cream, soap, beauty, eye roller, or personal care: talk accurately about skin/face/eye/body care, how it feels on the skin, spot fading / soothing / gentle ingredients, and actual beauty/personal-care usage steps. Never talk about plumbing, kitchens, steel, or electronics!
+   - If it is electronics/lighting/power: talk accurately about charging, brightness, NEPA blackouts, battery time, voltage/ports.
+   - If it is cleaning/home repair: talk accurately about the exact dirt, tiles, sink, walls, or surface it fixes.
+   - If it is a bundle pack (${normalizedOfferMode === 'bundle' ? 'YES' : 'NO'}): mention each included item clearly and explain how getting all of them together saves money.
+4. NATURAL EVERYDAY NIGERIAN ENGLISH:
+   - Write warmly and clearly like a real, helpful Nigerian seller explaining a good product to a neighbour.
+   - ZERO complex dictionary words or stiff AI buzzwords (never use "ergonomics", "craftsmanship", "unparalleled", "transformative", "pristine", "curated", "meticulously", "cutting-edge", "synergy", "revolutionary", "unsightly", "abrasive", "corrode", "caustic", "shear strength", "substrates", "omnidirectional").
+
+Generate JSON matching these fields:
+1. headline: Short, clear, catchy title showing the main real benefit of "${cleanName}" in plain English.
+2. shortDescription: 1-2 short, plain sentences explaining exactly what "${cleanName}" does and who it helps.
+3. description: 2 rich paragraphs in simple everyday English explaining how "${cleanName}" works, what comes with it / what it targets, and why buyers love it.
+4. storyHeadline: Specific real-life story title about "${cleanName}".
+5. storyText: 2-3 short, believable paragraphs about an everyday Nigerian buyer across cities like Abuja, Port Harcourt, Ibadan, Kano, Enugu, or Lagos solving the exact real problem that "${cleanName}" solves. Simple words only!
+6. problem: Plain 1-2 sentences describing the exact everyday trouble people face before using "${cleanName}".
+7. solution: Plain 1-2 sentences explaining how "${cleanName}" solves that exact trouble cleanly.
+8. benefits: Array of 5 clear bullet points specific to "${cleanName}", each starting with a short bold-friendly phrase and plain explanation.
+9. urgencyNotice: Friendly promo alert mentioning "${cleanName}", pay on delivery, and FREE Nationwide Doorstep Delivery above ₦15,000.
+10. timerHeadline: Simple countdown heading (e.g., "🔥 TODAY'S OFFER ENDS IN:").
+11. timerHours: Number (24).
+12. guaranteeText: Clear promise about checking "${cleanName}" at the doorstep before paying, 7-day free swap for faults, and nationwide doorstep delivery.
+13. reviewsList: Array of 4 realistic Nigerian buyer reviews from different cities/states commenting specifically on using "${cleanName}" in simple everyday English.
+14. faqsList: Array of 4 helpful FAQs — 2 specific to using/buying "${cleanName}" itself plus 2 covering Cash on Delivery inspection and nationwide doorstep delivery (free above ₦15,000).
+15. specifications: Clear Key: Value | Key: Value string strictly accurate for "${cleanName}".
+16. usageInstructions: 3-4 short numbered steps (1., 2., 3.) specifically explaining how to use "${cleanName}".`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         systemInstruction:
-          'You are an elite ecommerce conversion copywriter for the Nigerian market. Return only structured JSON matching the requested schema.',
+          'You write product sales pages for everyday Nigerians using clear, natural, simple everyday English tailored 100% to each specific product. Never output generic filler templates or cross-category mistakes. Return only structured JSON matching the requested schema.',
         responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            shortDescription: { type: Type.STRING },
+            description: { type: Type.STRING },
+            storyHeadline: { type: Type.STRING },
+            storyText: { type: Type.STRING },
+            problem: { type: Type.STRING },
+            solution: { type: Type.STRING },
+            benefits: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+            urgencyNotice: { type: Type.STRING },
+            timerHeadline: { type: Type.STRING },
+            timerHours: { type: Type.NUMBER },
+            guaranteeText: { type: Type.STRING },
+            reviewsList: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  author: { type: Type.STRING },
+                  location: { type: Type.STRING },
+                  rating: { type: Type.NUMBER },
+                  comment: { type: Type.STRING },
+                  date: { type: Type.STRING },
+                },
+                required: ['author', 'location', 'rating', 'comment', 'date'],
+              },
+            },
+            faqsList: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  question: { type: Type.STRING },
+                  answer: { type: Type.STRING },
+                },
+                required: ['question', 'answer'],
+              },
+            },
+            specifications: { type: Type.STRING },
+            usageInstructions: { type: Type.STRING },
+          },
+          required: [
+            'headline',
+            'shortDescription',
+            'description',
+            'storyHeadline',
+            'storyText',
+            'problem',
+            'solution',
+            'benefits',
+            'urgencyNotice',
+            'timerHeadline',
+            'reviewsList',
+            'faqsList',
+            'specifications',
+            'usageInstructions',
+          ],
+        },
       },
     });
 
     const text = response.text;
-    if (text) {
-      res.json(JSON.parse(text));
+    if (!text) {
+      res.status(502).json({ error: 'Gemini returned an empty response. Please try again.' });
       return;
     }
 
-    res.json(generateFallbackSalesPage(cleanName, cleanCat));
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed.reviewsList)) {
+      parsed.reviewsList = parsed.reviewsList.map((rev: any, idx: number) => ({
+        ...rev,
+        id: rev.id || `ai-rev-${Date.now()}-${idx}`,
+        verifiedBuyer: true,
+      }));
+    }
+    if (Array.isArray(parsed.faqsList)) {
+      parsed.faqsList = parsed.faqsList.map((faq: any, idx: number) => ({
+        ...faq,
+        id: faq.id || `ai-faq-${Date.now()}-${idx}`,
+      }));
+    }
+
+    res.json(parsed);
   } catch (error: any) {
-    res.json(generateFallbackSalesPage(cleanName, cleanCat));
+    console.error('Gemini sales page generation error:', error);
+    res.status(502).json({
+      error: error?.message || 'Failed to generate product-specific sales copy from Gemini API.',
+    });
   }
 }

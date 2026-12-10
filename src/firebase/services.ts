@@ -16,6 +16,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from './config';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminUser, AdminRole, PageVisit } from '../types';
 import { INITIAL_CATEGORIES, INITIAL_PRODUCTS, DEFAULT_SETTINGS, INITIAL_STAFF, INITIAL_ORDERS, DEFAULT_STATE_DELIVERY_FEES } from '../data/initialCatalog';
+import { upgradeUnmodifiedGenericProduct } from '../data/upgradedCatalogCopy';
 
 // Collection references
 const PRODUCTS_COLLECTION = 'products';
@@ -459,7 +460,7 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
 
       // Database was already initialized; an empty snapshot means products were intentionally deleted.
       // Do NOT re-seed deleted products!
-      const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+      const cached = (getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || []).map(upgradeUnmodifiedGenericProduct);
       const cleanCached = cached.filter((p) => !deletedIds.has(p.id) && !deletedIds.has(p.slug));
       return onlyPublished ? cleanCached.filter((p) => p.status === 'published') : cleanCached;
     }
@@ -468,12 +469,12 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
     snapshot.forEach((docSnap) => {
       const data = docSnap.data() as Omit<Product, 'id'>;
       if (!deletedIds.has(docSnap.id) && (!data.slug || !deletedIds.has(data.slug))) {
-        products.push({ id: docSnap.id, ...data });
+        products.push(upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data }));
       }
     });
 
     // Merge any locally created uncommitted products from cache so new items appear immediately
-    const localCached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+    const localCached = (getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || []).map(upgradeUnmodifiedGenericProduct);
     localCached.forEach((lp) => {
       if (
         !products.some((p) => p.id === lp.id || (lp.slug && p.slug === lp.slug)) &&
@@ -495,7 +496,7 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
     if (!onlyPublished) {
       setLocalCache(STORAGE_KEY_PRODUCTS, products);
     } else {
-      const existingCache = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+      const existingCache = (getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || []).map(upgradeUnmodifiedGenericProduct);
       const mergedCache = [...products];
       existingCache.forEach((cachedItem) => {
         const existsInFresh = mergedCache.some(
@@ -518,7 +519,9 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
     console.warn('Network notice when loading products from Firestore, using local cache:', error);
     const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS);
     const isSeeded = isDatabaseAlreadySeeded();
-    const baseList = cached !== null ? cached : (isSeeded ? [] : INITIAL_PRODUCTS);
+    const baseList = (cached !== null ? cached : (isSeeded ? [] : INITIAL_PRODUCTS)).map(
+      upgradeUnmodifiedGenericProduct
+    );
     const cleanList = baseList.filter((p) => !deletedIds.has(p.id) && !deletedIds.has(p.slug));
     return onlyPublished ? cleanList.filter((p) => p.status === 'published') : cleanList;
   }
@@ -536,19 +539,21 @@ export async function getProductById(id: string): Promise<Product | null> {
       if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
         return null;
       }
-      return { id: docSnap.id, ...data };
+      return upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
     }
     const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
     const found = cached.find((p) => p.id === id || p.slug === id);
     if (found && !deletedIds.has(found.id) && !deletedIds.has(found.slug)) {
-      return found;
+      return upgradeUnmodifiedGenericProduct(found);
     }
     return null;
   } catch (error) {
     console.warn('Error fetching product by id, using cache:', error);
     const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
     const found = cached.find((p) => p.id === id || p.slug === id);
-    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug) ? found : null;
+    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug)
+      ? upgradeUnmodifiedGenericProduct(found)
+      : null;
   }
 }
 
@@ -565,16 +570,20 @@ export async function getProductBySlug(slug: string): Promise<Product | null> {
       if (deletedIds.has(docSnap.id) || deletedIds.has(data.slug)) {
         return null;
       }
-      return { id: docSnap.id, ...data };
+      return upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
     }
     const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
     const found = cached.find((p) => p.slug === slug || p.id === slug);
-    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug) ? found : null;
+    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug)
+      ? upgradeUnmodifiedGenericProduct(found)
+      : null;
   } catch (error) {
     console.warn('Error fetching product by slug, using cache:', error);
     const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
     const found = cached.find((p) => p.slug === slug || p.id === slug);
-    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug) ? found : null;
+    return found && !deletedIds.has(found.id) && !deletedIds.has(found.slug)
+      ? upgradeUnmodifiedGenericProduct(found)
+      : null;
   }
 }
 
@@ -616,7 +625,7 @@ export function subscribeToProduct(
             onUpdate(null);
             return;
           }
-          const freshProduct: Product = { id: docSnap.id, ...data };
+          const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
           syncSingleToCache(freshProduct);
           onUpdate(freshProduct);
         }
@@ -637,7 +646,7 @@ export function subscribeToProduct(
             onUpdate(null);
             return;
           }
-          const freshProduct: Product = { id: docSnap.id, ...data };
+          const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
           syncSingleToCache(freshProduct);
           onUpdate(freshProduct);
         }

@@ -524,6 +524,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           ? bundleItems.map((b) => `${b.quantity}x ${b.productName}`).join(', ')
           : undefined;
 
+      const parsedTags = tagsInput
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+
       const generated = await generateSalesPageWithAI({
         productName: targetName,
         categoryName,
@@ -531,33 +536,77 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         specifications,
         offerMode,
         bundleItemsSummary: bundleSummary,
+        price: Number(promotionalPrice) || Number(regularPrice) || undefined,
+        tags: parsedTags,
       });
 
-      // Populate sales landing page fields
-      if (generated.headline) setHeadline(generated.headline);
-      if (generated.shortDescription && !shortDescription) setShortDescription(generated.shortDescription);
-      if (generated.storyHeadline) setStoryHeadline(generated.storyHeadline);
-      if (generated.storyText) setStoryText(generated.storyText);
-      if (generated.problem) setProblem(generated.problem);
-      if (generated.solution) setSolution(generated.solution);
-      if (generated.benefits && generated.benefits.length > 0) setBenefitsList(generated.benefits);
-      if (generated.urgencyNotice) setUrgencyNotice(generated.urgencyNotice);
-      if (generated.timerHeadline) setTimerHeadline(generated.timerHeadline);
-      if (generated.timerHours) setTimerHours(generated.timerHours);
-      if (generated.guaranteeText) setGuaranteeText(generated.guaranteeText);
-      if (generated.reviewsList && generated.reviewsList.length > 0) setReviewsList(generated.reviewsList);
-      if (generated.faqsList && generated.faqsList.length > 0) setFaqsList(generated.faqsList);
-      if (generated.specifications && !specifications) setSpecifications(generated.specifications);
-      if (generated.usageInstructions && !usageInstructions) setUsageInstructions(generated.usageInstructions);
+      const forceOverwrite = switchToSalesTab;
 
-      setAiSuccessMessage(`✨ AI has generated a compelling sales story, urgency hooks, ${generated.reviewsList?.length || 4} verified customer reviews, and FAQs for "${targetName}"!`);
+      // Populate sales landing page fields (manual click refreshes all fields cleanly; onBlur preserves user-typed fields)
+      if (generated.headline && (forceOverwrite || !headline.trim())) {
+        setHeadline(generated.headline);
+      }
+      if (generated.shortDescription && (forceOverwrite || !shortDescription.trim())) {
+        setShortDescription(generated.shortDescription);
+      }
+      if (generated.description && (forceOverwrite || !description.trim())) {
+        setDescription(generated.description);
+      }
+      if (generated.storyHeadline && (forceOverwrite || !storyHeadline.trim())) {
+        setStoryHeadline(generated.storyHeadline);
+      }
+      if (generated.storyText && (forceOverwrite || !storyText.trim())) {
+        setStoryText(generated.storyText);
+      }
+      if (generated.problem && (forceOverwrite || !problem.trim())) {
+        setProblem(generated.problem);
+      }
+      if (generated.solution && (forceOverwrite || !solution.trim())) {
+        setSolution(generated.solution);
+      }
+      if (generated.benefits && generated.benefits.length > 0 && (forceOverwrite || benefitsList.length === 0)) {
+        setBenefitsList(generated.benefits);
+      }
+      if (generated.urgencyNotice && (forceOverwrite || !urgencyNotice.trim())) {
+        setUrgencyNotice(generated.urgencyNotice);
+      }
+      if (generated.timerHeadline && (forceOverwrite || !timerHeadline.trim())) {
+        setTimerHeadline(generated.timerHeadline);
+      }
+      if (generated.timerHours && (forceOverwrite || !timerHours)) {
+        setTimerHours(generated.timerHours);
+      }
+      if (generated.guaranteeText && (forceOverwrite || !guaranteeText.trim())) {
+        setGuaranteeText(generated.guaranteeText);
+      }
+      if (
+        generated.reviewsList &&
+        generated.reviewsList.length > 0 &&
+        !salesPageConfig?.customReviewsManaged &&
+        (forceOverwrite || reviewsList.length === 0)
+      ) {
+        setReviewsList(generated.reviewsList);
+      }
+      if (generated.faqsList && generated.faqsList.length > 0 && (forceOverwrite || faqsList.length === 0)) {
+        setFaqsList(generated.faqsList);
+      }
+      if (generated.specifications && (forceOverwrite || !specifications.trim())) {
+        setSpecifications(generated.specifications);
+      }
+      if (generated.usageInstructions && (forceOverwrite || !usageInstructions.trim())) {
+        setUsageInstructions(generated.usageInstructions);
+      }
+
+      setAiSuccessMessage(`✨ AI wrote tailored Nigerian-English sales copy, description, story, specs, ${generated.reviewsList?.length || 4} reviews, and FAQs specifically for "${targetName}"!`);
       // Switch to Sales Page tab only when explicitly clicked (never yank user away during onBlur)
       if (switchToSalesTab) {
         setActiveTab('sales_page');
       }
     } catch (err: any) {
       console.error('AI generation error:', err);
-      setErrorMessage('Failed to connect to AI generator. You can still fill out the sales page fields manually.');
+      setErrorMessage(
+        err?.message || 'Failed to connect to AI generator. You can still fill out the sales page fields manually.'
+      );
     } finally {
       setIsGeneratingAI(false);
     }
