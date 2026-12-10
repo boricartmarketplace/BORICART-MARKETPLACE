@@ -68,8 +68,11 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
           Thank You, {order.customerName.split(' ')[0]}!
         </h1>
         <p className="text-sm text-gray-600 max-w-lg mx-auto">
-          Your Boricart order has been registered. Our dispatch team is preparing your package.
-          Remember: <strong>You only pay when you receive and inspect your items!</strong>
+          Your Boricart order has been registered.{' '}
+          {order.deliveryMode === 'self_arranged' ||
+          (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+            ? 'Our team is arranging & preparing your product now — we will contact you as soon as it is ready for your dispatch rider or pickup.'
+            : 'Our dispatch team is preparing your FREE Boricart Delivery package. You only pay when you receive and inspect your items!'}
         </p>
       </div>
 
@@ -193,13 +196,18 @@ export const OrderConfirmationPage: React.FC<OrderConfirmationPageProps> = ({
             <span className="font-bold text-gray-800">{formatNaira(order.subtotal)}</span>
           </div>
           <div className="flex justify-between">
-            <span>Nationwide Delivery Fee</span>
+            <span>Delivery Arrangement</span>
             <span className="font-bold text-gray-800">
-              {order.deliveryFee === 0 ? 'FREE' : formatNaira(order.deliveryFee)}
+              {order.deliveryMode === 'self_arranged' ||
+              (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+                ? 'Customer Self-Arranged (Product Prepared Only)'
+                : order.deliveryFee === 0
+                ? 'FREE Boricart Delivery (> ₦15,000)'
+                : formatNaira(order.deliveryFee)}
             </span>
           </div>
           <div className="pt-3 border-t border-gray-100 flex justify-between items-baseline">
-            <span className="text-base font-black text-[#333333]">Total Amount to Pay on Delivery</span>
+            <span className="text-base font-black text-[#333333]">Total Order Amount</span>
             <span className="text-2xl font-black text-[#F5A623]">
               {formatNaira(order.totalAmount)}
             </span>

@@ -15,11 +15,11 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
-import { formatNaira, createOrder } from '../firebase/services';
+import { formatNaira, createOrder, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { Order, StoreSettings } from '../types';
 import { trackInitiateCheckout, trackPurchase, getAdAttribution } from '../services/pixelService';
-import { calculateDeliveryFee } from '../firebase/services';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
 interface CheckoutPageProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
@@ -30,8 +30,8 @@ interface CheckoutPageProps {
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   onNavigate,
-  deliveryFee = 2500,
-  freeDeliveryThreshold = 50000,
+  deliveryFee: _deliveryFee = 2500,
+  freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
   settings,
 }) => {
   const { items, subtotal, clearCart } = useCart();
@@ -49,12 +49,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const effectiveDeliveryFee = calculateDeliveryFee(
-    formData.state,
-    settings,
-    subtotal
+  const deliveryPolicy = evaluateDeliveryPolicy(
+    subtotal,
+    settings || ({ freeDeliveryThreshold } as StoreSettings)
   );
-  const isFreeDelivery = effectiveDeliveryFee === 0;
+  const effectiveDeliveryFee = deliveryPolicy.deliveryFee;
+  const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
   const grandTotal = subtotal + effectiveDeliveryFee;
 
   // Track InitiateCheckout on mount if cart has items
@@ -128,8 +128,14 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
         })),
         subtotal,
         deliveryFee: effectiveDeliveryFee,
+        deliveryMode: deliveryPolicy.deliveryMode,
         totalAmount: grandTotal,
-        notes: formData.notes.trim() || undefined,
+        notes: [
+          `Delivery Arrangement: ${deliveryPolicy.shortLabel}`,
+          formData.notes.trim(),
+        ]
+          .filter(Boolean)
+          .join(' | '),
         utmSource: attribution?.utmSource,
         utmMedium: attribution?.utmMedium,
         utmCampaign: attribution?.utmCampaign,
@@ -195,10 +201,12 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span>Cash on Delivery Checkout</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-[#333333] mt-1">
-                Where should we deliver?
+                {isFreeDelivery ? 'Where should we deliver?' : 'Contact & Pickup / Rider Details'}
               </h1>
               <p className="text-xs text-gray-500 mt-1">
-                Enter your exact details so our dispatch riders can reach you seamlessly.
+                {isFreeDelivery
+                  ? 'Your order is above ₦15,000 and qualifies for FREE Boricart Delivery right to your address.'
+                  : `Your order is ${formatNaira(subtotal)} (≤ ${formatNaira(deliveryPolicy.threshold)}). We prepare & arrange your product; you handle your own rider/pickup delivery.`}
               </p>
             </div>
 
@@ -403,18 +411,23 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span className="font-bold text-gray-800">{formatNaira(subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Delivery Fee ({formData.state})</span>
-                <span className="font-bold text-gray-800">
+                <span>Delivery Arrangement ({formData.state})</span>
+                <span className="font-bold text-right text-gray-800">
                   {isFreeDelivery ? (
-                    <span className="text-emerald-600 font-bold">FREE</span>
+                    <span className="text-emerald-600 font-bold">FREE BORICART DELIVERY (&gt; ₦15k)</span>
                   ) : (
-                    formatNaira(effectiveDeliveryFee)
+                    <span className="text-amber-700 font-bold">Customer Arranges Delivery (≤ ₦15k)</span>
                   )}
                 </span>
               </div>
+              {!isFreeDelivery && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 leading-relaxed">
+                  {deliveryPolicy.explanation}
+                </div>
+              )}
               <div className="pt-3 border-t border-gray-100 flex justify-between items-baseline text-sm">
                 <div>
-                  <span className="font-black text-[#333333]">Total Due on Delivery</span>
+                  <span className="font-black text-[#333333]">Total Payable</span>
                   <span className="block text-[10px] text-gray-400">No hidden fees</span>
                 </div>
                 <span className="text-2xl font-black text-[#F5A623]">{formatNaira(grandTotal)}</span>
@@ -442,6 +455,9 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Verified Customer Reviews */}
+      <CustomerReviewsSection />
     </div>
   );
 };

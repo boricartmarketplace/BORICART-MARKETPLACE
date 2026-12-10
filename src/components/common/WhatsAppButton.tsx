@@ -38,7 +38,12 @@ export function generateWhatsAppUrl({
 
   if (!text) {
     if (order) {
-      text = `Hello Boricart! 👋 I just placed an order:\n\n📦 *Order Number:* ${order.orderNumber}\n👤 *Name:* ${order.customerName}\n💰 *Total:* ${formatNaira(order.totalAmount)} (Cash on Delivery)\n📍 *Delivery:* ${order.city}, ${order.state}\n\nPlease confirm my order shipment details. Thank you!`;
+      const arrangementText =
+        order.deliveryMode === 'self_arranged' ||
+        (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+          ? 'Self-Arranged Delivery / Pickup (Order ≤ ₦15,000 — Arrange Product Only)'
+          : 'Free Boricart Delivery (Order > ₦15,000)';
+      text = `Hello Boricart! 👋 I just placed an order:\n\n📦 *Order Number:* ${order.orderNumber}\n👤 *Name:* ${order.customerName}\n💰 *Total:* ${formatNaira(order.totalAmount)}\n🚚 *Delivery:* ${arrangementText}\n📍 *Location:* ${order.city}, ${order.state}\n\nPlease confirm my order arrangement details. Thank you!`;
     } else if (product) {
       const price = product.promotionalPrice || product.regularPrice;
       text = `Hello Boricart! 👋 I am interested in:\n\n*${product.name}*\nPrice: ${formatNaira(price)}\nSKU: ${product.sku}\n\nIs this product currently in stock for delivery to my location?`;
@@ -46,9 +51,14 @@ export function generateWhatsAppUrl({
       const itemList = cartItems
         .map((item) => `• ${item.quantity}x ${item.product.name} (${formatNaira(item.product.promotionalPrice || item.product.regularPrice)})`)
         .join('\n');
-      text = `Hello Boricart! 👋 I have a question about my cart:\n\n${itemList}\n\n*Estimated Subtotal:* ${formatNaira(subtotal || 0)}\n\nCan I pay Cash on Delivery for this order?`;
+      const estSubtotal = subtotal || 0;
+      const deliveryNote =
+        estSubtotal > 15000
+          ? 'Free Boricart Delivery (> ₦15,000)'
+          : 'Self-Arranged Delivery (≤ ₦15,000 — product prepared only)';
+      text = `Hello Boricart! 👋 I have a question about my cart:\n\n${itemList}\n\n*Estimated Subtotal:* ${formatNaira(estSubtotal)}\n*Delivery Rule:* ${deliveryNote}\n\nCan you confirm availability?`;
     } else {
-      text = `Hello Boricart! 👋 I have an inquiry about your products and Cash on Delivery options.`;
+      text = `Hello Boricart! 👋 I have an inquiry about your products and delivery options.`;
     }
   }
 

@@ -3,6 +3,7 @@ import { Filter, SlidersHorizontal, Search, RotateCcw, ChevronDown, Check, Flame
 import { Product, Category } from '../types';
 import { ProductCard } from '../components/common/ProductCard';
 import { formatNaira } from '../firebase/services';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
 interface ShopPageProps {
   products: Product[];
@@ -30,14 +31,43 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   const [sortBy, setSortBy] = useState<'newest' | 'price-asc' | 'price-desc' | 'popular'>('popular');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [dealsOnly, setDealsOnly] = useState<boolean>(initialFilter === 'deals');
-  const [maxPrice, setMaxPrice] = useState<number>(60000);
+  const [offerFilter, setOfferFilter] = useState<'all' | 'single' | 'bundle'>(
+    initialFilter === 'bundle' ? 'bundle' : initialFilter === 'single' ? 'single' : 'all'
+  );
+
+  // Compute generous dynamic price ceiling so bundles of 3-4 items are always visible by default
+  const catalogPriceCeiling = useMemo(() => {
+    const highest = products.reduce((max, p) => {
+      const val = Number(p.promotionalPrice || p.regularPrice || 0);
+      return val > max ? val : max;
+    }, 0);
+    return Math.max(200000, Math.ceil(highest / 10000) * 10000);
+  }, [products]);
+
+  const [maxPrice, setMaxPrice] = useState<number>(200000);
   const [selectedCollection, setSelectedCollection] = useState<string | undefined>(initialCollection);
+
+  useEffect(() => {
+    setMaxPrice((prev) => (prev < catalogPriceCeiling ? catalogPriceCeiling : prev));
+  }, [catalogPriceCeiling]);
 
   useEffect(() => {
     if (initialCategory) setSelectedCategory(initialCategory);
     if (initialSearch) setSearchQuery(initialSearch);
     if (initialCollection) setSelectedCollection(initialCollection);
-    if (initialFilter === 'deals') setDealsOnly(true);
+    if (initialFilter === 'deals') {
+      setDealsOnly(true);
+      setOfferFilter('all');
+    } else if (initialFilter === 'bundle') {
+      setOfferFilter('bundle');
+      setDealsOnly(false);
+    } else if (initialFilter === 'single') {
+      setOfferFilter('single');
+      setDealsOnly(false);
+    } else {
+      setOfferFilter('all');
+      setDealsOnly(false);
+    }
   }, [initialCategory, initialSearch, initialCollection, initialFilter]);
 
   // Filter published products only
@@ -69,6 +99,14 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         if (selectedCollection) {
           if (p.collectionId !== selectedCollection) return false;
         }
+        // Offer format filter (Single vs Bundle)
+        const isBundle =
+          p.offerMode === 'bundle' ||
+          p.productType === 'bundle' ||
+          Boolean(p.bundleItems && p.bundleItems.length > 0);
+        if (offerFilter === 'bundle' && !isBundle) return false;
+        if (offerFilter === 'single' && isBundle) return false;
+
         // Deals only
         if (dealsOnly) {
           if (!p.promotionalPrice || p.promotionalPrice >= p.regularPrice) return false;
@@ -110,6 +148,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     selectedCategory,
     activeCategoryObj,
     selectedCollection,
+    offerFilter,
     dealsOnly,
     searchQuery,
     inStockOnly,
@@ -121,10 +160,11 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     setSelectedCategory('all');
     setSelectedCollection(undefined);
     setDealsOnly(false);
+    setOfferFilter('all');
     setSearchQuery('');
     setSortBy('popular');
     setInStockOnly(false);
-    setMaxPrice(60000);
+    setMaxPrice(catalogPriceCeiling);
   };
 
   return (
@@ -167,16 +207,17 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         </div>
       )}
 
-      {/* Horizontal Category Filter Pills */}
+      {/* Horizontal Category & Offer Type Filter Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none border-b border-gray-100">
         <button
           onClick={() => {
             setSelectedCategory('all');
             setSelectedCollection(undefined);
             setDealsOnly(false);
+            setOfferFilter('all');
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-            selectedCategory === 'all' && !dealsOnly && !selectedCollection
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            selectedCategory === 'all' && !dealsOnly && !selectedCollection && offerFilter === 'all'
               ? 'bg-[#111111] text-white shadow-xs'
               : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
           }`}
@@ -186,17 +227,45 @@ export const ShopPage: React.FC<ShopPageProps> = ({
 
         <button
           onClick={() => {
+            setOfferFilter(offerFilter === 'single' ? 'all' : 'single');
+            setSelectedCategory('all');
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            offerFilter === 'single'
+              ? 'bg-sky-700 text-white shadow-xs'
+              : 'bg-sky-50 text-sky-800 hover:bg-sky-100'
+          }`}
+        >
+          Single Offers
+        </button>
+
+        <button
+          onClick={() => {
+            setOfferFilter(offerFilter === 'bundle' ? 'all' : 'bundle');
+            setSelectedCategory('all');
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            offerFilter === 'bundle'
+              ? 'bg-purple-700 text-white shadow-xs'
+              : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
+          }`}
+        >
+          Bundle Offers
+        </button>
+
+        <button
+          onClick={() => {
             setDealsOnly(!dealsOnly);
             setSelectedCategory('all');
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
             dealsOnly
               ? 'bg-[#F5A623] text-black shadow-xs font-black'
               : 'bg-amber-50 text-[#D98200] hover:bg-amber-100'
           }`}
         >
           <Flame className="w-3.5 h-3.5 fill-current" />
-          <span>Deals & Discounts</span>
+          <span>Deals &amp; Discounts</span>
         </button>
 
         {categories.map((cat) => (
@@ -207,7 +276,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
               setSelectedCollection(undefined);
               setDealsOnly(false);
             }}
-            className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
               selectedCategory === cat.id && !dealsOnly
                 ? 'bg-[#F5A623] text-black shadow-xs'
                 : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
@@ -260,7 +329,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             <input
               type="range"
               min="2000"
-              max="60000"
+              max={catalogPriceCeiling}
               step="1000"
               value={maxPrice}
               onChange={(e) => setMaxPrice(Number(e.target.value))}
@@ -268,7 +337,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             />
             <div className="flex justify-between text-[10px] text-gray-400 mt-1">
               <span>₦2,000</span>
-              <span>₦60,000</span>
+              <span>{formatNaira(catalogPriceCeiling)}</span>
             </div>
           </div>
 
@@ -335,6 +404,8 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           )}
         </div>
       </div>
+      {/* Verified Customer Reviews */}
+      <CustomerReviewsSection />
     </div>
   );
 };

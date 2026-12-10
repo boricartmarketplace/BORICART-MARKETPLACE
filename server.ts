@@ -202,27 +202,57 @@ const ai = new GoogleGenAI({
 });
 
 // Fallback high-converting sales page generator (for resilient operation)
-function generateFallbackSalesPage(productName: string, categoryName: string = 'General') {
+function generateFallbackSalesPage(
+  productName: string,
+  categoryName: string = 'General',
+  offerMode: 'single' | 'bundle' | 'tiered' = 'single',
+  bundleItemsSummary?: string
+) {
   const cleanName = productName.trim() || 'Everyday Living Innovation';
   const cleanCat = categoryName.trim() || 'Home Essentials';
+  const isBundle = offerMode === 'bundle' && Boolean(bundleItemsSummary?.trim());
+  const bundleNote = isBundle
+    ? `This all-in-one bundle combines ${bundleItemsSummary!.trim()} into one complete, money-saving package.`
+    : '';
 
   return {
-    headline: `Experience the Ultimate Ease with ${cleanName} — Built for Nigerian Homes`,
-    shortDescription: `Upgrade your daily routine with ${cleanName}. Premium durability, maximum convenience, and 100% Cash on Delivery across Nigeria.`,
-    storyHeadline: `The Story: How Nigerian Families Are Finally Taking Control`,
-    storyText: `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of wasting hours and hard-earned money on everyday hassles that never seemed to get solved. Every weekend felt like a struggle with low-quality alternatives that broke down after just two weeks.\n\nEverything changed when she gave Boricart’s ${cleanName} a try. Within minutes of taking it out of the box, she noticed the superior craftsmanship. No complicated setup, no fragile plastic, and no stress.\n\n"I honestly didn't believe it until the courier handed it to me and I inspected it right at my gate before paying," Blessing shared. "Now I recommend it to all my family and friends."`,
-    problem: `Most regular products on the market are built with cheap materials that disappoint when you need them most, leaving you frustrated and spending double on replacements.`,
-    solution: `Boricart ${cleanName} is engineered specifically for reliability and heavy-duty daily use. Designed with modern ergonomics, it delivers effortless results every single time.`,
-    benefits: [
-      `Save Hours Every Week: Spend less time on exhausting tasks and more time relaxing with family.`,
-      `Engineered for Durability: High-grade materials tested to withstand continuous daily use in Nigerian environments.`,
-      `Zero Risk Guarantee: Pay Cash on Delivery after inspecting your order right at your doorstep.`,
-      `Energy & Cost Efficient: Designed to deliver maximum results with zero complicated maintenance or ongoing bills.`,
-    ],
-    urgencyNotice: `⚡ SPECIAL PROMOTION: Up to 35% OFF Today + Pay on Delivery! Only 9 units remaining in our Lagos warehouse.`,
+    headline: isBundle
+      ? `Complete ${cleanName} Bundle — Everything You Need in One Smart Pack`
+      : `Experience the Ultimate Ease with ${cleanName} — Built for Nigerian Homes`,
+    shortDescription: isBundle
+      ? `${bundleNote} Save more together and enjoy Free Boricart Delivery on orders above ₦15,000.`
+      : `Upgrade your daily routine with ${cleanName}. Reliable quality, everyday convenience, and easy ordering across Nigeria.`,
+    storyHeadline: isBundle
+      ? `Why Buying This Complete Bundle Saves Nigerian Families Time & Extra Delivery Costs`
+      : `The Story: How Nigerian Families Are Finally Taking Control`,
+    storyText: isBundle
+      ? `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of ordering separate items from different places and paying multiple dispatch fees only to wait days for incomplete tools.\n\nEverything changed when she picked Boricart’s ${cleanName} bundle. ${bundleNote} Right out of the box, she had all the essentials working together seamlessly — and because the bundle is above ₦15,000, Boricart delivered it free right to her doorstep.\n\n"Getting all the items together at once saved me money and stress," Blessing shared. "Now I recommend this complete combo to all my family and friends."`
+      : `Like many busy Nigerians, Blessing in Ikeja, Lagos was tired of wasting hours and hard-earned money on everyday hassles that never seemed to get solved. Every weekend felt like a struggle with low-quality alternatives that broke down after just two weeks.\n\nEverything changed when she gave Boricart’s ${cleanName} a try. Within minutes of taking it out of the box, she noticed the superior craftsmanship. No complicated setup, no fragile plastic, and no stress.\n\n"I honestly didn't believe it until I inspected it and tested it at home," Blessing shared. "Now I recommend it to all my family and friends."`,
+    problem: isBundle
+      ? `Buying essentials one by one costs far more, wastes extra delivery runs, and leaves you missing key complementary tools when you need them most.`
+      : `Most regular products on the market are built with cheap materials that disappoint when you need them most, leaving you frustrated and spending double on replacements.`,
+    solution: isBundle
+      ? `Boricart ${cleanName} brings ${bundleItemsSummary || 'your essential products'} together in one curated bundle at a special combined discount — saving you money upfront.`
+      : `Boricart ${cleanName} is engineered specifically for reliability and heavy-duty daily use. Designed with modern ergonomics, it delivers effortless results every single time.`,
+    benefits: isBundle
+      ? [
+          `Complete Combined Set: Includes ${bundleItemsSummary || 'multiple matching essentials'} in one convenient box.`,
+          `Big Bundle Savings: Spend noticeably less than buying each individual product separately.`,
+          `Free Boricart Delivery Eligibility: Bundle orders above ₦15,000 enjoy Free Boricart Nationwide Delivery.`,
+          `7-Day Replacement Guarantee: Inspect your parcel and enjoy complete peace of mind.`,
+        ]
+      : [
+          `Save Hours Every Week: Spend less time on exhausting tasks and more time relaxing with family.`,
+          `Engineered for Durability: High-grade materials tested to withstand continuous daily use in Nigerian environments.`,
+          `Order Only What You Need: Get this single item at a clear price, or combine multiple items above ₦15,000 for Free Boricart Delivery.`,
+          `Energy & Cost Efficient: Designed to deliver maximum results with zero complicated maintenance or ongoing bills.`,
+        ],
+    urgencyNotice: isBundle
+      ? `⚡ SPECIAL BUNDLE OFFER: Save Big on This Combined Pack! Orders above ₦15,000 qualify for FREE Boricart Delivery.`
+      : `⚡ SPECIAL PROMOTION: Order Your ${cleanName} Today! Orders above ₦15,000 unlock FREE Boricart Delivery.`,
     timerHeadline: `🔥 PROMOTIONAL OFFER EXPIRES IN:`,
     timerHours: 24,
-    guaranteeText: `100% Inspection Guarantee: Check your package with the courier before paying. Includes our 7-Day Replacement Warranty.`,
+    guaranteeText: `Quality Inspection & 7-Day Replacement Warranty. Note: Orders above ₦15,000 qualify for Free Boricart Delivery; orders ≤ ₦15,000 are prepared for customer pickup / self-arranged dispatch.`,
     reviewsList: [
       {
         id: `rev-${Date.now()}-1`,
@@ -290,7 +320,14 @@ function generateFallbackSalesPage(productName: string, categoryName: string = '
 
 // API Route: AI-Powered Sales Page Generator
 app.post('/api/gemini/generate-sales-page', async (req, res) => {
-  const { productName, categoryName, existingDescription, specifications } = req.body || {};
+  const {
+    productName,
+    categoryName,
+    existingDescription,
+    specifications,
+    offerMode,
+    bundleItemsSummary,
+  } = req.body || {};
 
   if (!productName || typeof productName !== 'string' || !productName.trim()) {
     res.status(400).json({ error: 'Product name is required.' });
@@ -299,36 +336,49 @@ app.post('/api/gemini/generate-sales-page', async (req, res) => {
 
   const cleanName = productName.trim();
   const cleanCat = (categoryName || 'Home & Everyday Living').trim();
+  const normalizedOfferMode: 'single' | 'bundle' | 'tiered' =
+    offerMode === 'bundle' ? 'bundle' : offerMode === 'tiered' ? 'tiered' : 'single';
 
   // If no API key configured, use our tailored fallback
   if (!process.env.GEMINI_API_KEY) {
-    const fallback = generateFallbackSalesPage(cleanName, cleanCat);
+    const fallback = generateFallbackSalesPage(cleanName, cleanCat, normalizedOfferMode, bundleItemsSummary);
     res.json(fallback);
     return;
   }
 
   try {
-    const prompt = `You are an expert direct-response copywriter for Nigerian ecommerce specializing in high-converting, irresistible single-product sales pages.
+    const bundleContext =
+      normalizedOfferMode === 'bundle' && bundleItemsSummary
+        ? `Offer Type: MULTI-PRODUCT BUNDLE OFFER combining: ${bundleItemsSummary}`
+        : `Offer Type: SINGLE PRODUCT (${normalizedOfferMode === 'tiered' ? 'with multi-unit pack options' : 'individual unit purchase'})`;
+
+    const prompt = `You are an expert direct-response copywriter for Nigerian ecommerce specializing in high-converting product sales pages.
 Product Name: "${cleanName}"
 Category: "${cleanCat}"
+${bundleContext}
 Existing Info: "${existingDescription || 'None'}"
 Specifications Hint: "${specifications || 'None'}"
+Store Delivery Policy: Orders strictly above ₦15,000 qualify for Free Boricart Delivery; orders of ₦15,000 or less require the customer to handle/arrange their own delivery (Boricart arranges the product for pickup/dispatch).
 
-Generate a complete, high-converting direct-response sales landing page tailored for Nigerian consumers (Lagos, Abuja, Port Harcourt, Ibadan, etc.).
+Generate a complete, high-converting direct-response sales landing page tailored for Nigerian consumers (Lagos, Abuja, Port Harcourt, Ibadan, etc.).${
+      normalizedOfferMode === 'bundle'
+        ? ' Highlight all the combined items included in this bundle and the extra savings compared to buying separately.'
+        : ''
+    }
 Requirements:
 1. headline: High-impact, benefit-driven, catchy sales headline.
 2. shortDescription: 1-2 punchy sentences summarizing the core transformation.
 3. storyHeadline: An engaging title for the relatable story (e.g. "The Story: How Amaka Saved ₦85,000 on Repairs").
-4. storyText: A 2-3 paragraph simple, deeply relatable story featuring everyday Nigerian struggles (e.g., busy schedules, traffic, household chores, light/generator issues, stubborn dirt, saving money) where the character discovers this product and experiences relief.
+4. storyText: A 2-3 paragraph simple, deeply relatable story featuring everyday Nigerian struggles where the character discovers this product/bundle and experiences relief.
 5. problem: The frustrating, exhausting everyday struggle customers experience without this.
 6. solution: The Boricart breakthrough solution and why it works effortlessly.
 7. benefits: An array of 4-5 bullet points, each starting with a strong bold benefit followed by the payoff.
-8. urgencyNotice: An urgent scarcity banner (e.g., "⚡ Special Flash Promo: 35% OFF Today Only + Pay on Delivery! Only 8 units left in Lagos warehouse.").
+8. urgencyNotice: An urgent scarcity banner mentioning today's promo and that orders above ₦15,000 enjoy Free Boricart Delivery.
 9. timerHeadline: Urgency countdown headline (e.g., "🔥 LIMITED PROMOTIONAL SALE ENDS IN:").
 10. timerHours: Number (e.g. 24).
-11. guaranteeText: Reassuring statement about inspecting upon delivery before paying and 7-day warranty.
+11. guaranteeText: Reassuring statement about quality inspection and 7-day warranty (plus the ₦15,000 free delivery rule).
 12. reviewsList: Array of 4 realistic reviews from verified Nigerian buyers with Nigerian names, locations (e.g., Lekki, Gwarinpa, Ikeja, Port Harcourt), 5-star rating, review text, and recent date.
-13. faqsList: Array of 4 FAQs handling delivery speed, Cash on Delivery inspection, warranty, and ease of use.
+13. faqsList: Array of 4 FAQs handling delivery (including Free Delivery above ₦15,000 vs self-arranged delivery below ₦15,000), inspection, warranty, and ease of use.
 14. specifications: Key: Value | Key: Value formatted string.
 15. usageInstructions: Clear 1-2-3 step instructions.`;
 
@@ -423,11 +473,11 @@ Requirements:
       return;
     }
 
-    res.json(generateFallbackSalesPage(cleanName, cleanCat));
+    res.json(generateFallbackSalesPage(cleanName, cleanCat, normalizedOfferMode, bundleItemsSummary));
   } catch (error: any) {
     console.error('Gemini sales page generation error:', error);
     // Graceful fallback to guarantee zero frontend disruption
-    const fallback = generateFallbackSalesPage(cleanName, cleanCat);
+    const fallback = generateFallbackSalesPage(cleanName, cleanCat, normalizedOfferMode, bundleItemsSummary);
     res.json(fallback);
   }
 });

@@ -140,11 +140,16 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
             </div>
 
             <div className="space-y-4">
-              <h3 className="text-base font-bold text-[#333333]">3. Delivery Fees & Free Delivery</h3>
+              <h3 className="text-base font-bold text-[#333333]">3. Delivery Arrangement &amp; Free Delivery Threshold</h3>
               <p>
-                Standard delivery fee is <strong>{formatNaira(deliveryFee)}</strong> across Nigeria. Orders totaling{' '}
-                <strong>{formatNaira(freeThreshold)}</strong> or above automatically qualify for{' '}
-                <strong>Free Delivery</strong>.
+                Orders strictly above <strong>{formatNaira(freeThreshold)}</strong> automatically qualify for{' '}
+                <strong>Free Boricart Delivery</strong> to your address across Nigeria.
+              </p>
+              <p>
+                For orders of <strong>{formatNaira(freeThreshold)} or less</strong>, Boricart arranges and prepares
+                your product ready for dispatch, while the customer handles delivery or rider pickup themselves. You
+                can combine multiple single items in your cart or pick a bundle offer above{' '}
+                <strong>{formatNaira(freeThreshold)}</strong> to enjoy Free Boricart Delivery.
               </p>
             </div>
 

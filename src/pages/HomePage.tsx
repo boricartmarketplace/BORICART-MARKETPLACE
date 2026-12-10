@@ -20,13 +20,15 @@ import {
   CheckCircle2,
   Flame,
   Crown,
+  Package,
 } from 'lucide-react';
 import { Product, Category, CollectionItem, StoreSettings } from '../types';
 import { ProductCard } from '../components/common/ProductCard';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { BORICART_COLLECTIONS } from '../data/initialCatalog';
-import { formatNaira } from '../firebase/services';
+import { formatNaira, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
 import { HeroAdsSlider } from '../components/home/HeroAdsSlider';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
 interface HomePageProps {
   products: Product[];
@@ -61,6 +63,30 @@ export const HomePage: React.FC<HomePageProps> = ({
     const sellers = publishedProducts.filter((p) => p.isBestSeller);
     return sellers.length > 0 ? sellers : publishedProducts.slice(0, 8);
   }, [publishedProducts]);
+
+  // Bundle Offers (multi-product combos of 3-4+ items or productType === 'bundle')
+  const bundleOffers = React.useMemo(() => {
+    return publishedProducts.filter(
+      (p) =>
+        p.offerMode === 'bundle' ||
+        p.productType === 'bundle' ||
+        Boolean(p.bundleItems && p.bundleItems.length > 0)
+    );
+  }, [publishedProducts]);
+
+  // Single Product Offers (direct single products or standard individual items)
+  const singleOffers = React.useMemo(() => {
+    const explicitSingles = publishedProducts.filter((p) => p.offerMode === 'single');
+    if (explicitSingles.length > 0) return explicitSingles;
+    return publishedProducts.filter(
+      (p) =>
+        p.offerMode !== 'bundle' &&
+        p.productType !== 'bundle' &&
+        !(p.bundleItems && p.bundleItems.length > 0)
+    );
+  }, [publishedProducts]);
+
+  const thresholdAmount = settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD;
 
   // Category Icon Resolver matching the screenshot icons
   const getCategoryIcon = (slug: string, name: string) => {
@@ -134,6 +160,43 @@ export const HomePage: React.FC<HomePageProps> = ({
               </button>
             );
           })}
+        </div>
+      </section>
+
+      {/* =========================================================================
+          2B. DELIVERY ARRANGEMENT POLICY STRIP (> ₦15,000 FREE DELIVERY)
+         ========================================================================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="rounded-2xl bg-gradient-to-r from-emerald-950 via-[#16271F] to-[#111111] text-white p-4 sm:p-5 border border-emerald-800/60 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div className="text-xs sm:text-sm leading-snug">
+              <p className="font-black text-white">
+                Orders above <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
+                <span className="text-emerald-400">FREE Boricart Delivery</span>
+              </p>
+              <p className="text-[11px] sm:text-xs text-gray-300 mt-0.5">
+                Orders of {formatNaira(thresholdAmount)} or less: you handle delivery/pickup yourself — we prepare &amp; arrange your product ready for pickup, or add more single items to your cart above {formatNaira(thresholdAmount)}!
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              onClick={() => onNavigate('shop', { filter: 'single' })}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
+            >
+              Single Offers
+            </button>
+            <button
+              onClick={() => onNavigate('shop', { filter: 'bundle' })}
+              className="px-3.5 py-2 rounded-xl bg-[#F5A623] hover:bg-[#D98200] text-black text-xs font-black transition-colors cursor-pointer"
+            >
+              Bundle Offers
+            </button>
+          </div>
         </div>
       </section>
 
@@ -291,6 +354,93 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* =========================================================================
+          5B. BUNDLE OFFERS (3–4+ PRODUCTS COMBINED AT DISCOUNTED BUNDLE VALUE)
+         ========================================================================= */}
+      {bundleOffers.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                <Package className="w-4 h-4" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
+                    Bundle Offers &amp; Value Combos
+                  </h2>
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">
+                    Multi-Item Packs
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500">
+                  Combine 3–4+ essentials in one discounted pack — easily qualifies above {formatNaira(thresholdAmount)} for Free Delivery
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => onNavigate('shop', { filter: 'bundle' })}
+              className="text-xs sm:text-sm font-bold text-purple-700 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <span>All Bundles ({bundleOffers.length})</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+            {bundleOffers.slice(0, 8).map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onNavigate={onNavigate}
+                whatsappNumber={whatsappNumber}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* =========================================================================
+          5C. SINGLE PRODUCT OFFERS (PICK INDIVIDUAL ITEMS & COMBINE IN CART)
+         ========================================================================= */}
+      {singleOffers.length > 0 && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
+                <ShoppingBag className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
+                  Single Product Offers
+                </h2>
+                <p className="text-xs text-gray-500">
+                  Buy any item individually or combine in your cart above {formatNaira(thresholdAmount)} for free Boricart delivery
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => onNavigate('shop', { filter: 'single' })}
+              className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <span>Browse Singles</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
+            {singleOffers.slice(0, 8).map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onNavigate={onNavigate}
+                whatsappNumber={whatsappNumber}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* =========================================================================
           6. ALL EVERYDAY ESSENTIALS & PRACTICAL SOLUTIONS (Complete Storefront Grid)
          ========================================================================= */}
       {publishedProducts.length > 4 && (
@@ -426,6 +576,13 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* =========================================================================
+          6B. VERIFIED CUSTOMER REVIEWS ACROSS NIGERIA
+         ========================================================================= */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <CustomerReviewsSection />
+      </div>
 
       {/* =========================================================================
           7. WHATSAPP COMMUNITY & UPDATES (Section 12)

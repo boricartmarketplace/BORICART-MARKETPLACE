@@ -22,6 +22,9 @@ import {
   Columns,
   ExternalLink,
   Zap,
+  Layers,
+  Package,
+  Truck,
 } from 'lucide-react';
 import {
   Product,
@@ -29,11 +32,19 @@ import {
   ProductReview,
   ProductFaq,
   ProductPackageOffer,
+  BundleProductItem,
   SalesPageConfig,
   SalesPageCustomSection,
   PagePixelOverride,
 } from '../../types';
-import { slugify, uploadProductImage, uploadProductVideo } from '../../firebase/services';
+import {
+  slugify,
+  uploadProductImage,
+  uploadProductVideo,
+  formatNaira,
+  evaluateDeliveryPolicy,
+  FREE_DELIVERY_THRESHOLD,
+} from '../../firebase/services';
 import { generateSalesPageWithAI } from '../../services/aiSalesPageService';
 import { BORICART_COLLECTIONS } from '../../data/initialCatalog';
 import { parseVideoUrl } from '../../utils/videoEmbed';
@@ -41,9 +52,12 @@ import { sanitizePagePixelOverride } from '../../services/pixelService';
 import { SalesPageEditorPanel } from './SalesPageEditorPanel';
 import { CustomSectionsBuilder } from './CustomSectionsBuilder';
 import { PixelCodeInput } from './PixelCodeInput';
+import { BundleItemsBuilder } from './BundleItemsBuilder';
 
 interface ProductFormModalProps {
   product?: Product | null;
+  allProducts?: Product[];
+  initialOfferMode?: 'single' | 'bundle' | 'tiered';
   categories: Category[];
   isOpen: boolean;
   onClose: () => void;
@@ -52,6 +66,8 @@ interface ProductFormModalProps {
 
 export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   product,
+  allProducts = [],
+  initialOfferMode,
   categories,
   isOpen,
   onClose,
@@ -121,9 +137,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     enabled: true,
   });
 
+  // Product Offer Mode & Multi-Product Bundle Items
+  const [offerMode, setOfferMode] = useState<'single' | 'bundle' | 'tiered'>('single');
+  const [bundleItems, setBundleItems] = useState<BundleProductItem[]>([]);
+
   // Package Offers & Bundle Deals State (Buy 1, Buy 2, Buy 3 + Free Gifts)
   const [packageOffers, setPackageOffers] = useState<ProductPackageOffer[]>([]);
-  const [autoSyncPackagePrices, setAutoSyncPackagePrices] = useState<boolean>(true);
+  const [autoSyncPackagePrices, setAutoSyncPackagePrices] = useState<boolean>(false);
 
   const buildSyncedPackageOffers = (
     regPrice: number | '',
@@ -308,13 +328,27 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         customEventName: product.productPixels?.customEventName || '',
         enabled: product.productPixels?.enabled !== false,
       });
+      const inferredMode: 'single' | 'bundle' | 'tiered' =
+        product.offerMode ||
+        (product.productType === 'bundle' || (product.bundleItems && product.bundleItems.length > 0)
+          ? 'bundle'
+          : product.packageOffers && product.packageOffers.length > 0
+          ? 'tiered'
+          : 'single');
+      setOfferMode(inferredMode);
+      setBundleItems(Array.isArray(product.bundleItems) ? product.bundleItems : []);
+
       if (product.packageOffers && product.packageOffers.length > 0) {
         setPackageOffers(product.packageOffers);
-      } else {
+      } else if (inferredMode === 'tiered') {
         const base = product.promotionalPrice || product.regularPrice || 35000;
         setPackageOffers(createDefaultPackageOffers(base));
+      } else {
+        setPackageOffers([]);
       }
+      setAutoSyncPackagePrices(inferredMode === 'tiered');
     } else {
+      const startMode: 'single' | 'bundle' | 'tiered' = initialOfferMode || 'single';
       // Defaults for new product
       setName('');
       setSlug('');
@@ -326,7 +360,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setCostPrice('');
       setAdSpend('');
       setOfflinePrice('');
-      setProductType('physical');
+      setOfferMode(startMode);
+      setBundleItems([]);
+      setProductType(startMode === 'bundle' ? 'bundle' : 'physical');
       setStockQuantity(20);
       setStockStatus('in_stock');
       setShortDescription('');
@@ -354,11 +390,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setProblem('');
       setSolution('');
       setBenefitsList([]);
-      setUrgencyNotice('⚡ Special Flash Sale: Up to 35% OFF Today + Pay on Delivery!');
+      setUrgencyNotice('⚡ Special Promo Offer Today • Free Boricart Delivery on orders above ₦15,000!');
       setEnableTimer(true);
       setTimerHeadline('🔥 LIMITED PROMOTIONAL SALE ENDS IN:');
       setTimerHours(24);
-      setGuaranteeText('100% Cash on Delivery: Inspect your package with the courier before paying.');
+      setGuaranteeText('Quality inspection & 7-Day Replacement Warranty. Free Boricart Delivery on orders above ₦15,000.');
       setReviewsList([]);
       setFaqsList([]);
       setSalesPageConfig({});
@@ -371,13 +407,13 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         customEventName: '',
         enabled: true,
       });
-      setPackageOffers(createDefaultPackageOffers(35000));
+      setPackageOffers(startMode === 'tiered' ? createDefaultPackageOffers(35000) : []);
+      setAutoSyncPackagePrices(startMode === 'tiered');
     }
-    setAutoSyncPackagePrices(true);
     setErrorMessage(null);
     setAiSuccessMessage(null);
     setActiveTab('basics');
-  }, [product?.id, isOpen]);
+  }, [product?.id, isOpen, initialOfferMode]);
 
   if (!isOpen) return null;
 
@@ -396,6 +432,24 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     }
   };
 
+  const handleSwitchOfferMode = (nextMode: 'single' | 'bundle' | 'tiered') => {
+    setOfferMode(nextMode);
+    if (nextMode === 'bundle') {
+      setProductType('bundle');
+      setAutoSyncPackagePrices(false);
+    } else if (nextMode === 'single') {
+      if (productType === 'bundle') setProductType('physical');
+      setAutoSyncPackagePrices(false);
+    } else if (nextMode === 'tiered') {
+      if (productType === 'bundle') setProductType('physical');
+      if (packageOffers.length === 0) {
+        const base = Number(promotionalPrice) || Number(regularPrice) || 35000;
+        setPackageOffers(createDefaultPackageOffers(base));
+      }
+      setAutoSyncPackagePrices(true);
+    }
+  };
+
   // AI-Powered Sales Page Auto-Generation
   const handleGenerateSalesPage = async (forceName?: string) => {
     const targetName = (forceName || name).trim();
@@ -409,11 +463,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setAiSuccessMessage(null);
 
     try {
+      const bundleSummary =
+        offerMode === 'bundle' && bundleItems.length > 0
+          ? bundleItems.map((b) => `${b.quantity}x ${b.productName}`).join(', ')
+          : undefined;
+
       const generated = await generateSalesPageWithAI({
         productName: targetName,
         categoryName,
         existingDescription: description || shortDescription,
         specifications,
+        offerMode,
+        bundleItemsSummary: bundleSummary,
       });
 
       // Populate sales landing page fields
@@ -571,10 +632,6 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   };
 
   const handleRemovePackageOffer = (id: string) => {
-    if (packageOffers.length <= 1) {
-      setErrorMessage('You must keep at least one package offer (e.g. Buy 1).');
-      return;
-    }
     setPackageOffers(packageOffers.filter((o) => o.id !== id));
   };
 
@@ -782,7 +839,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         showInHeroAds,
         heroAdBadge: heroAdBadge.trim() || undefined,
         heroAdHeadline: heroAdHeadline.trim() || undefined,
-        productType,
+        productType: offerMode === 'bundle' ? 'bundle' : productType,
+        offerMode,
+        bundleItems: offerMode === 'bundle' && bundleItems.length > 0 ? bundleItems : undefined,
         costPrice: costPrice !== '' ? Number(costPrice) : 0,
         adSpend: adSpend !== '' ? Number(adSpend) : 0,
         offlinePrice: offlinePrice !== '' ? Number(offlinePrice) : undefined,
@@ -806,7 +865,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         guaranteeText: guaranteeText.trim() || undefined,
         reviewsList: reviewsList.length > 0 ? reviewsList : undefined,
         faqsList: faqsList.length > 0 ? faqsList : undefined,
-        packageOffers: packageOffers.length > 0 ? packageOffers : undefined,
+        packageOffers:
+          offerMode === 'single'
+            ? []
+            : packageOffers.length > 0
+            ? packageOffers
+            : [],
         salesPageConfig: Object.keys(salesPageConfig).length > 0 ? salesPageConfig : undefined,
         customSections: customSections.length > 0 ? customSections : undefined,
         productPixels: sanitizePagePixelOverride(productPixels),
@@ -979,6 +1043,98 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             {/* TAB 1: BASICS & MEDIA */}
             {activeTab === 'basics' && (
               <div className="space-y-6">
+                {/* PRODUCT MODE SELECTOR: SINGLE PRODUCT vs MULTI-PRODUCT BUNDLE vs TIERED OFFER */}
+                <div className="p-4 sm:p-5 bg-white rounded-2xl border-2 border-gray-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-wider">
+                        Choose Product Listing Format
+                      </h3>
+                      <p className="text-[11px] text-gray-500">
+                        Create a standalone Single Product with its own price, OR combine 3–4+ products into a Bundle Offer.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOfferMode('single')}
+                      className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                        offerMode === 'single'
+                          ? 'bg-amber-50 border-[#F5A623] ring-2 ring-[#F5A623]/30 shadow-xs'
+                          : 'bg-gray-50 border-gray-200 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Package className={`w-4 h-4 ${offerMode === 'single' ? 'text-[#D98200]' : 'text-gray-500'}`} />
+                        <span className="text-xs font-black text-gray-900">Single Product</span>
+                      </div>
+                      <p className="text-[11px] text-gray-600 leading-snug">
+                        Individual product with your direct price + auto-generated sales page (no forced pack tiers).
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOfferMode('bundle')}
+                      className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                        offerMode === 'bundle'
+                          ? 'bg-purple-50 border-purple-600 ring-2 ring-purple-400/30 shadow-xs'
+                          : 'bg-gray-50 border-gray-200 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Layers className={`w-4 h-4 ${offerMode === 'bundle' ? 'text-purple-700' : 'text-gray-500'}`} />
+                        <span className="text-xs font-black text-gray-900">Bundle Offer (3–4+ Items)</span>
+                      </div>
+                      <p className="text-[11px] text-gray-600 leading-snug">
+                        Pick 3, 4 or more products from your catalog and bundle them together at a special bundle price.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchOfferMode('tiered')}
+                      className={`p-3.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
+                        offerMode === 'tiered'
+                          ? 'bg-emerald-50 border-emerald-600 ring-2 ring-emerald-400/30 shadow-xs'
+                          : 'bg-gray-50 border-gray-200 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 mb-1">
+                        <Gift className={`w-4 h-4 ${offerMode === 'tiered' ? 'text-emerald-700' : 'text-gray-500'}`} />
+                        <span className="text-xs font-black text-gray-900">Buy 1 / 2 / 3 Pack Tiers</span>
+                      </div>
+                      <p className="text-[11px] text-gray-600 leading-snug">
+                        Classic multi-quantity package offers with gifts on the order form.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* MULTI-PRODUCT BUNDLE BUILDER (WHEN BUNDLE MODE IS SELECTED) */}
+                {offerMode === 'bundle' && (
+                  <BundleItemsBuilder
+                    allProducts={allProducts}
+                    excludeProductId={product?.id}
+                    bundleItems={bundleItems}
+                    onChange={setBundleItems}
+                    onApplyCombinedValue={(combinedVal) => {
+                      setRegularPrice(combinedVal);
+                    }}
+                    onImportBundlePhotos={(imgs) => {
+                      const nextSlots: [string, string, string, string] = [
+                        imgs[0] || photoSlots[0] || '',
+                        imgs[1] || photoSlots[1] || '',
+                        imgs[2] || photoSlots[2] || '',
+                        imgs[3] || photoSlots[3] || '',
+                      ];
+                      syncSlotsToImages(nextSlots, nextSlots[0]);
+                    }}
+                  />
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-gray-700 mb-1">
@@ -1272,36 +1428,59 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Direct-to-Consumer Live Price Sync Indicator */}
-                  <div className="p-3 bg-white rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <label className="flex items-center gap-2 font-bold text-gray-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={autoSyncPackagePrices}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setAutoSyncPackagePrices(checked);
-                          if (checked) {
-                            setPackageOffers((prev) => buildSyncedPackageOffers(regularPrice, promotionalPrice, prev));
-                          }
-                        }}
-                        className="w-4 h-4 accent-[#F5A623] rounded"
-                      />
-                      <span>Auto-sync Direct-to-Consumer Offer Prices (Buy 1, 2, 3) when selling price changes</span>
-                    </label>
-                    {(Number(promotionalPrice) > 0 || Number(regularPrice) > 0) && (
-                      <span className="text-[11px] font-bold text-emerald-700 tabular-nums whitespace-nowrap">
-                        Live DTC Price: ₦{(Number(promotionalPrice) || Number(regularPrice)).toLocaleString('en-NG')}
-                      </span>
+                  {/* Direct-to-Consumer Live Price & ₦15,000 Delivery Policy Preview */}
+                  <div className="p-3.5 bg-white rounded-xl border border-amber-200 space-y-2 text-xs">
+                    {offerMode === 'tiered' && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-100">
+                        <label className="flex items-center gap-2 font-bold text-gray-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={autoSyncPackagePrices}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setAutoSyncPackagePrices(checked);
+                              if (checked) {
+                                setPackageOffers((prev) => buildSyncedPackageOffers(regularPrice, promotionalPrice, prev));
+                              }
+                            }}
+                            className="w-4 h-4 accent-[#F5A623] rounded"
+                          />
+                          <span>Auto-sync Offer Prices (Buy 1, 2, 3) when selling price changes</span>
+                        </label>
+                      </div>
                     )}
+
+                    {(() => {
+                      const activeSelling = Number(promotionalPrice) || Number(regularPrice) || 0;
+                      const policy = evaluateDeliveryPolicy(activeSelling);
+                      return (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Truck className={`w-4 h-4 shrink-0 ${policy.isEligibleForBoricartDelivery ? 'text-emerald-600' : 'text-amber-600'}`} />
+                            <span className={`font-bold ${policy.isEligibleForBoricartDelivery ? 'text-emerald-700' : 'text-amber-900'}`}>
+                              {activeSelling > 0
+                                ? policy.isEligibleForBoricartDelivery
+                                  ? `Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)}: FREE Boricart Delivery applies automatically!`
+                                  : `Orders ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)}: Customer handles their own delivery (Boricart prepares product only).`
+                                : `Delivery Rule: Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)} get FREE Boricart Delivery; ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)} are self-arranged.`}
+                            </span>
+                          </div>
+                          {activeSelling > 0 && (
+                            <span className="text-[11px] font-black text-gray-900 tabular-nums whitespace-nowrap">
+                              Selling Price: {formatNaira(activeSelling)}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Delivery Rules for this Product */}
                   <div className="pt-3 border-t border-amber-200/70">
                     <label className="block text-xs font-bold text-gray-900 mb-2">
-                      Delivery Money & Shipping Setting for this Product:
+                      Delivery System Rule:
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <label
                         className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
                           deliveryOption === 'standard'
@@ -1317,9 +1496,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           className="mt-0.5 text-[#F5A623] focus:ring-[#F5A623]"
                         />
                         <div>
-                          <span className="font-bold text-gray-900 block">Location-Based Rates</span>
+                          <span className="font-bold text-gray-900 block">Boricart ₦15,000 Rule (Automatic)</span>
                           <span className="text-[10px] text-gray-500 block leading-tight">
-                            Calculates automatically by buyer's State (Lagos ₦2k, Abuja ₦2.5k, Rivers ₦3k, etc.)
+                            Free Boricart delivery for orders strictly above ₦15,000. Customer arranges delivery if ≤ ₦15,000.
                           </span>
                         </div>
                       </label>
@@ -1339,163 +1518,128 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                           className="mt-0.5 text-emerald-600 focus:ring-emerald-500"
                         />
                         <div>
-                          <span className="font-bold text-emerald-900 block">100% Free Delivery</span>
+                          <span className="font-bold text-emerald-900 block">Marked Free Delivery Product</span>
                           <span className="text-[10px] text-emerald-700 block leading-tight">
-                            Zero shipping fee for customer anywhere across Nigeria
-                          </span>
-                        </div>
-                      </label>
-
-                      <label
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                          deliveryOption === 'custom'
-                            ? 'bg-white border-blue-500 shadow-xs ring-1 ring-blue-500'
-                            : 'bg-white/80 border-gray-200 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryOption"
-                          checked={deliveryOption === 'custom'}
-                          onChange={() => setDeliveryOption('custom')}
-                          className="mt-0.5 text-blue-600 focus:ring-blue-500"
-                        />
-                        <div>
-                          <span className="font-bold text-gray-900 block">Custom Product Flat Fee</span>
-                          <span className="text-[10px] text-gray-500 block leading-tight">
-                            Fixed shipping price override for this heavy/bulky item
+                            Displays Free Delivery badge (recommended for products/bundles above ₦15,000).
                           </span>
                         </div>
                       </label>
                     </div>
-
-                    {deliveryOption === 'custom' && (
-                      <div className="mt-3 p-3 bg-white rounded-xl border border-blue-200 flex flex-col sm:flex-row sm:items-center gap-3">
-                        <label className="text-xs font-bold text-gray-800 whitespace-nowrap">
-                          Custom Flat Delivery Fee (₦):
-                        </label>
-                        <div className="relative max-w-xs flex-1">
-                          <span className="absolute left-3 top-2 text-xs font-bold text-gray-400">₦</span>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="e.g. 4000"
-                            value={deliveryFeeOverride}
-                            onChange={(e) => setDeliveryFeeOverride(e.target.value ? Number(e.target.value) : '')}
-                            className="w-full text-xs font-bold bg-gray-50 border border-gray-300 rounded-lg pl-7 pr-3 py-1.5 focus:outline-none focus:border-blue-500"
-                          />
-                        </div>
-                        <span className="text-[11px] text-gray-500">Overrides location rates for this product.</span>
-                      </div>
-                    )}
                   </div>
                 </div>
 
-                {/* Package Offers & Bundle Deals Configurator (Buy 1, Buy 2, Buy 3 + Free Gifts) */}
-                <div className="space-y-4 p-5 bg-gradient-to-br from-amber-50/70 via-white to-orange-50/40 rounded-2xl border-2 border-amber-300 shadow-xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-amber-200">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-[#F5A623] text-black font-black flex items-center justify-center shadow-xs">
-                        <Gift className="w-4 h-4 text-gray-950" />
-                      </div>
-                      <div>
-                        <h4 className="font-black text-sm text-gray-900 flex items-center gap-2">
-                          <span>Set Offer Deals & Free Gifts (Buy 1, Buy 2, Buy 3)</span>
-                          <span className="text-[10px] font-black bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full uppercase">
-                            Alloh Brands Style
-                          </span>
-                        </h4>
-                        <p className="text-[11px] text-gray-600">
-                          Set bundle prices for 1, 2, or 3 items, and use the <strong>Gift Column</strong> to specify free gifts included with each package.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAutoCalculateOffers}
-                        className="inline-flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black px-3 py-2 rounded-xl border border-amber-300 transition-colors shadow-2xs"
-                        title="Auto-calculate Buy 1, Buy 2, Buy 3 pricing and discounts based on current selling price"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Auto-Calculate Buy 1, 2, 3</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAddPackageOffer}
-                        className="inline-flex items-center gap-1 bg-gray-900 hover:bg-black text-white text-xs font-black px-3 py-2 rounded-xl transition-colors shadow-2xs"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add Package</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* List of Offers */}
-                  <div className="space-y-3.5">
-                    {packageOffers.map((offer, index) => (
-                      <div
-                        key={offer.id || index}
-                        className={`p-4 rounded-xl border-2 transition-all ${
-                          offer.isPopular
-                            ? 'bg-amber-50/60 border-amber-400 ring-2 ring-amber-300/40 shadow-xs'
-                            : 'bg-white border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        {/* Header bar of package card */}
-                        <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-100">
-                          <div className="flex items-center gap-2">
-                            <span className="w-6 h-6 rounded-lg bg-gray-900 text-white text-xs font-black flex items-center justify-center">
-                              #{index + 1}
-                            </span>
-                            <span className="text-xs font-black text-gray-900">
-                              Package Tier {index + 1}: {offer.units} {offer.units === 1 ? 'Piece' : 'Pieces'}
-                            </span>
-                            {offer.isPopular && (
-                              <span className="text-[10px] font-black bg-[#F5A623] text-black px-2 py-0.5 rounded-full uppercase">
-                                🔥 Most Popular
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <label className="flex items-center gap-1.5 text-[11px] font-bold text-gray-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(offer.isPopular)}
-                                onChange={(e) =>
-                                  handleUpdatePackageOffer(offer.id, 'isPopular', e.target.checked)
-                                }
-                                className="w-3.5 h-3.5 text-[#F5A623] rounded focus:ring-[#F5A623]"
-                              />
-                              <span>Most Popular</span>
-                            </label>
-
-                            <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(offer.isFreeDelivery)}
-                                onChange={(e) =>
-                                  handleUpdatePackageOffer(offer.id, 'isFreeDelivery', e.target.checked)
-                                }
-                                className="w-3.5 h-3.5 text-emerald-600 rounded focus:ring-emerald-500"
-                              />
-                              <span>Free Shipping</span>
-                            </label>
-
-                            {packageOffers.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemovePackageOffer(offer.id)}
-                                className="p-1 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
-                                title="Delete offer tier"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                {/* Package Offers & Bundle Deals Configurator (Only shown when not pure single product, OR toggleable) */}
+                {offerMode !== 'single' ? (
+                  <div className="space-y-4 p-5 bg-gradient-to-br from-amber-50/70 via-white to-orange-50/40 rounded-2xl border-2 border-amber-300 shadow-xs">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-amber-200">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-[#F5A623] text-black font-black flex items-center justify-center shadow-xs">
+                          <Gift className="w-4 h-4 text-gray-950" />
                         </div>
+                        <div>
+                          <h4 className="font-black text-sm text-gray-900 flex items-center gap-2">
+                            <span>
+                              {offerMode === 'bundle'
+                                ? 'Optional Bundle Package Tiers (Or Leave Empty for Direct Bundle Price)'
+                                : 'Set Offer Deals & Free Gifts (Buy 1, Buy 2, Buy 3)'}
+                            </span>
+                          </h4>
+                          <p className="text-[11px] text-gray-600">
+                            {offerMode === 'bundle'
+                              ? 'Leave empty to sell this multi-product bundle at its direct price above, or add optional bundle tier options.'
+                              : 'Set bundle prices for 1, 2, or 3 items, and use the Gift Column to specify free gifts included with each package.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleAutoCalculateOffers}
+                          className="inline-flex items-center gap-1.5 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-black px-3 py-2 rounded-xl border border-amber-300 transition-colors shadow-2xs"
+                          title="Auto-calculate Buy 1, Buy 2, Buy 3 pricing and discounts based on current selling price"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Auto-Calculate Buy 1, 2, 3</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleAddPackageOffer}
+                          className="inline-flex items-center gap-1 bg-gray-900 hover:bg-black text-white text-xs font-black px-3 py-2 rounded-xl transition-colors shadow-2xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Package</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* List of Offers */}
+                    {packageOffers.length === 0 ? (
+                      <div className="p-4 bg-white rounded-xl border border-dashed border-amber-300 text-center text-xs text-gray-600">
+                        No extra package tiers added — this bundle will display cleanly at its single Bundle Price ({promotionalPrice || regularPrice ? formatNaira(Number(promotionalPrice || regularPrice)) : 'set price above'}).
+                      </div>
+                    ) : (
+                      <div className="space-y-3.5">
+                        {packageOffers.map((offer, index) => (
+                          <div
+                            key={offer.id || index}
+                            className={`p-4 rounded-xl border-2 transition-all ${
+                              offer.isPopular
+                                ? 'bg-amber-50/60 border-amber-400 ring-2 ring-amber-300/40 shadow-xs'
+                                : 'bg-white border-gray-200 hover:border-gray-300'
+                            }`}
+                          >
+                            {/* Header bar of package card */}
+                            <div className="flex items-center justify-between pb-2 mb-3 border-b border-gray-100">
+                              <div className="flex items-center gap-2">
+                                <span className="w-6 h-6 rounded-lg bg-gray-900 text-white text-xs font-black flex items-center justify-center">
+                                  #{index + 1}
+                                </span>
+                                <span className="text-xs font-black text-gray-900">
+                                  Package Tier {index + 1}: {offer.units} {offer.units === 1 ? 'Piece' : 'Pieces'}
+                                </span>
+                                {offer.isPopular && (
+                                  <span className="text-[10px] font-black bg-[#F5A623] text-black px-2 py-0.5 rounded-full uppercase">
+                                    🔥 Most Popular
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <label className="flex items-center gap-1.5 text-[11px] font-bold text-gray-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(offer.isPopular)}
+                                    onChange={(e) =>
+                                      handleUpdatePackageOffer(offer.id, 'isPopular', e.target.checked)
+                                    }
+                                    className="w-3.5 h-3.5 text-[#F5A623] rounded focus:ring-[#F5A623]"
+                                  />
+                                  <span>Most Popular</span>
+                                </label>
+
+                                <label className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(offer.isFreeDelivery)}
+                                    onChange={(e) =>
+                                      handleUpdatePackageOffer(offer.id, 'isFreeDelivery', e.target.checked)
+                                    }
+                                    className="w-3.5 h-3.5 text-emerald-600 rounded focus:ring-emerald-500"
+                                  />
+                                  <span>Free Shipping</span>
+                                </label>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePackageOffer(offer.id)}
+                                  className="p-1 text-gray-400 hover:text-red-500 rounded-lg hover:bg-red-50 transition-colors"
+                                  title="Delete offer tier"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
 
                         {/* Top row: Title, Units, Selling Price, Struck Price */}
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -1642,8 +1786,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         </div>
                       </div>
                     ))}
+                      </div>
+                    )}
                   </div>
-                </div>
+                ) : null}
 
                 {/* ================= 4 PRODUCT PICTURES & YOUTUBE VIDEO SECTION ================= */}
                 <div className="space-y-5 p-5 bg-gray-50/80 rounded-2xl border border-gray-200">

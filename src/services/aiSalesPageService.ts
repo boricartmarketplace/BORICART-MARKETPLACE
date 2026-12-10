@@ -27,6 +27,8 @@ export async function generateSalesPageWithAI(params: {
   categoryName?: string;
   existingDescription?: string;
   specifications?: string;
+  offerMode?: 'single' | 'bundle' | 'tiered';
+  bundleItemsSummary?: string;
 }): Promise<GeneratedSalesPageData> {
   const response = await fetch('/api/gemini/generate-sales-page', {
     method: 'POST',

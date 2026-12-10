@@ -174,11 +174,23 @@ export const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <h4 className="font-bold text-gray-400 uppercase tracking-wider">Delivery Destination</h4>
+                <h4 className="font-bold text-gray-400 uppercase tracking-wider">Delivery Destination &amp; Arrangement</h4>
                 <p className="text-gray-900 font-semibold">{order.deliveryAddress}</p>
                 <p className="text-gray-700">
                   {order.city}, {order.state} State
                 </p>
+                {order.deliveryMode === 'self_arranged' ||
+                (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000) ? (
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg mt-1">
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Self-Arranged Delivery / Pickup (Order ≤ ₦15,000 — Arrange Product Only)</span>
+                  </p>
+                ) : (
+                  <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg mt-1">
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Free Boricart Delivery (&gt; ₦15,000)</span>
+                  </p>
+                )}
                 {order.notes && (
                   <p className="text-amber-800 bg-amber-100/60 p-2 rounded-lg mt-1">
                     <strong>Note:</strong> {order.notes}
@@ -248,9 +260,14 @@ export const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
                 <span className="font-bold text-gray-800">{formatNaira(order.subtotal)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Delivery Fee</span>
+                <span>Delivery Arrangement</span>
                 <span className="font-bold text-gray-800">
-                  {order.deliveryFee === 0 ? 'FREE' : formatNaira(order.deliveryFee)}
+                  {order.deliveryMode === 'self_arranged' ||
+                  (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+                    ? 'Customer Self-Arranged (₦0 Boricart Fee)'
+                    : order.deliveryFee === 0
+                    ? 'FREE Boricart Delivery (> ₦15,000)'
+                    : formatNaira(order.deliveryFee)}
                 </span>
               </div>
               <div className="flex justify-between text-sm pt-2 border-t border-gray-100 items-baseline">

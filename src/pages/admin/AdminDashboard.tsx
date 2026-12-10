@@ -39,6 +39,7 @@ import {
   Copy,
   Zap,
   Activity,
+  Star,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminRole, PixelSettings, HeroAdSlide } from '../../types';
@@ -67,6 +68,7 @@ import { ProfitReportsTab } from './ProfitReportsTab';
 import { AdLinksCampaignTab } from './AdLinksCampaignTab';
 import { TrafficAnalyticsTab } from './TrafficAnalyticsTab';
 import { SalesPageManagerTab } from './SalesPageManagerTab';
+import { ProductReviewsTab } from './ProductReviewsTab';
 import { generateShareUrl, initPixels } from '../../services/pixelService';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
 
@@ -83,6 +85,7 @@ type TabType =
   | 'overview'
   | 'products'
   | 'sales-editor'
+  | 'reviews'
   | 'categories'
   | 'orders'
   | 'traffic'
@@ -123,7 +126,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // - order_dispatcher: overview, orders
   const allowedTabs = useMemo(() => {
     if (adminRole === 'store_keeper') {
-      return ['overview', 'products', 'sales-editor', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
+      return ['overview', 'products', 'sales-editor', 'reviews', 'categories', 'traffic', 'pixels', 'profit-reports', 'ad-links'] as TabType[];
     }
     if (adminRole === 'order_dispatcher') {
       return ['overview', 'orders'] as TabType[];
@@ -132,6 +135,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       'overview',
       'products',
       'sales-editor',
+      'reviews',
       'categories',
       'orders',
       'traffic',
@@ -157,6 +161,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Product modals state
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productModalOfferMode, setProductModalOfferMode] = useState<'single' | 'bundle' | 'tiered'>('single');
   const [salesEditorProductId, setSalesEditorProductId] = useState<string | null>(null);
   const [productSearch, setProductSearch] = useState('');
   const [productFilterStatus, setProductFilterStatus] = useState<string>('all');
@@ -821,6 +826,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           )}
 
+          {allowedTabs.includes('reviews') && (
+            <button
+              onClick={() => setActiveTab('reviews')}
+              className={`py-3 px-3 text-xs sm:text-sm font-bold border-b-2 whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'border-[#F5A623] text-[#F5A623]'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5 text-[#F5A623]" />
+              <span>Reviews</span>
+            </button>
+          )}
+
           {allowedTabs.includes('categories') && (
             <button
               onClick={() => setActiveTab('categories')}
@@ -1288,16 +1307,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </select>
               </div>
 
-              <button
-                onClick={() => {
-                  setEditingProduct(null);
-                  setIsProductModalOpen(true);
-                }}
-                className="bg-[#F5A623] hover:bg-[#D98200] text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Product</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setProductModalOfferMode('single');
+                    setIsProductModalOpen(true);
+                  }}
+                  className="bg-[#F5A623] hover:bg-[#D98200] text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Single Product</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setProductModalOfferMode('bundle');
+                    setIsProductModalOpen(true);
+                  }}
+                  className="bg-purple-700 hover:bg-purple-800 text-white font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Bundle Offer</span>
+                </button>
+              </div>
             </div>
 
             {/* Products Table */}
@@ -1336,7 +1369,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <p className="font-bold text-gray-900 line-clamp-1 max-w-xs">
                                   {prod.name}
                                 </p>
-                                <div className="flex items-center gap-1.5 mt-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {prod.offerMode === 'bundle' || prod.productType === 'bundle' || (prod.bundleItems && prod.bundleItems.length > 0) ? (
+                                    <span className="bg-purple-100 text-purple-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      Bundle{prod.bundleItems?.length ? ` • ${prod.bundleItems.length} Items` : ''}
+                                    </span>
+                                  ) : prod.offerMode === 'single' ? (
+                                    <span className="bg-sky-100 text-sky-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      Single Product
+                                    </span>
+                                  ) : (
+                                    <span className="bg-gray-100 text-gray-600 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      Multi-Pack Tiers
+                                    </span>
+                                  )}
                                   {(prod.showInHeroAds || heroSelectedProductIds.includes(prod.id)) && (
                                     <span className="bg-orange-100 text-[#D98200] text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
                                       <Flame className="w-2.5 h-2.5 fill-[#D98200]" />
@@ -1708,6 +1754,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <SalesPageManagerTab
             products={products}
             initialProductId={salesEditorProductId}
+            onSaveProduct={handleSaveProduct}
+            onOpenLiveProduct={(slug) => onNavigate('product', { slug })}
+          />
+        )}
+
+        {/* TAB: DEDICATED PRODUCT REVIEWS MANAGER */}
+        {activeTab === 'reviews' && (
+          <ProductReviewsTab
+            products={products}
             onSaveProduct={handleSaveProduct}
             onOpenLiveProduct={(slug) => onNavigate('product', { slug })}
           />
@@ -2294,8 +2349,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       onChange={(e) => setFreeDeliveryThreshold(Number(e.target.value))}
                       className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                     />
-                    <span className="text-[11px] text-gray-400 mt-1 block">
-                      Orders equal to or above this amount receive 100% Free Shipping.
+                    <span className="text-[11px] text-emerald-700 font-semibold mt-1 block">
+                      Policy Active: Orders strictly above {formatNaira(freeDeliveryThreshold)} get FREE Boricart Delivery. Orders of {formatNaira(freeDeliveryThreshold)} or less are customer self-arranged delivery / pickup (Boricart prepares the product only).
                     </span>
                   </div>
 
@@ -2620,6 +2675,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         isOpen={isProductModalOpen}
         product={editingProduct}
         categories={categories}
+        allProducts={products}
+        initialOfferMode={productModalOfferMode}
         onClose={() => setIsProductModalOpen(false)}
         onSave={handleSaveProduct}
       />

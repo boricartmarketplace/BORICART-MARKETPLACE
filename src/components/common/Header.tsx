@@ -115,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex items-center gap-1.5 text-gray-200">
               <Truck className="w-3.5 h-3.5 text-[#F5A623]" />
               <span className="font-medium whitespace-nowrap">
-                Free Delivery on Orders Above {formatNaira(settings?.freeDeliveryThreshold ?? 15000)}
+                Free Delivery Above {formatNaira(settings?.freeDeliveryThreshold ?? 15000)} • ≤ {formatNaira(settings?.freeDeliveryThreshold ?? 15000)} Self-Arranged
               </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 text-gray-200">

@@ -27,6 +27,14 @@ export interface ProductPackageOffer {
   isPopular?: boolean; // Highlight badge
 }
 
+export interface BundleProductItem {
+  productId: string;
+  productName: string;
+  productImage: string;
+  regularPrice: number;
+  quantity: number;
+}
+
 export interface SalesPageCustomColumnItem {
   id: string;
   title: string;
@@ -113,6 +121,7 @@ export interface SalesPageConfig {
 
   // Reviews, Guarantee, FAQs
   showReviews?: boolean;
+  customReviewsManaged?: boolean;
   reviewsEyebrow?: string;
   reviewsHeading?: string;
   showGuarantee?: boolean;
@@ -163,6 +172,8 @@ export interface Product {
   benefits?: string[];
   videoUrl?: string;
   productType?: 'physical' | 'digital' | 'bundle' | 'service';
+  offerMode?: 'single' | 'bundle' | 'tiered'; // 'single' = single product & price, 'bundle' = multi-product bundle (3-4+ items), 'tiered' = Buy 1/2/3 quantity tiers
+  bundleItems?: BundleProductItem[]; // Existing products combined together when creating a bundle offer
   costPrice?: number; // Cost of Goods Sold (COGS) in NGN
   adSpend?: number; // Marketing / Ad cost per unit in NGN
   offlinePrice?: number; // In-store / Walk-in selling price in NGN
@@ -264,6 +275,7 @@ export interface Order {
   paymentMethod: 'cash_on_delivery' | 'cash' | 'pos_terminal' | 'bank_transfer' | 'split';
   paymentStatus: PaymentStatus;
   status: OrderStatus;
+  deliveryMode?: 'free_delivery' | 'self_arranged'; // > ₦15,000 qualifies for Boricart free delivery; <= ₦15,000 customer arranges delivery
   channel?: 'online' | 'offline';
   salesChannel?: 'online_store' | 'walk_in' | 'offline_pos' | 'direct_whatsapp' | 'exhibition';
   cashierName?: string;

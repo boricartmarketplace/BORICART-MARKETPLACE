@@ -1,8 +1,9 @@
 import React from 'react';
 import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { formatNaira } from '../firebase/services';
+import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
 interface CartPageProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
@@ -14,13 +15,14 @@ interface CartPageProps {
 export const CartPage: React.FC<CartPageProps> = ({
   onNavigate,
   whatsappNumber = '+2348140008921',
-  deliveryFee = 2500,
-  freeDeliveryThreshold = 50000,
+  deliveryFee: _deliveryFee = 2500,
+  freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
 }) => {
   const { items, removeFromCart, updateQuantity, clearCart, subtotal, totalItems } = useCart();
 
-  const isFreeDelivery = subtotal >= freeDeliveryThreshold;
-  const effectiveDeliveryFee = isFreeDelivery ? 0 : deliveryFee;
+  const deliveryPolicy = evaluateDeliveryPolicy(subtotal, { freeDeliveryThreshold } as any);
+  const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
+  const effectiveDeliveryFee = deliveryPolicy.deliveryFee;
   const grandTotal = subtotal + effectiveDeliveryFee;
 
   if (items.length === 0) {
@@ -162,22 +164,26 @@ export const CartPage: React.FC<CartPageProps> = ({
 
               <div className="flex justify-between items-center">
                 <span className="flex items-center gap-1">
-                  <span>Nationwide Delivery</span>
+                  <span>Delivery Arrangement</span>
                   <Truck className="w-3.5 h-3.5 text-gray-400" />
                 </span>
-                <span className="font-bold text-[#333333]">
+                <span className="font-bold text-right text-[#333333]">
                   {isFreeDelivery ? (
-                    <span className="text-emerald-600 font-bold">FREE</span>
+                    <span className="text-emerald-600 font-bold">FREE Boricart Delivery</span>
                   ) : (
-                    formatNaira(deliveryFee)
+                    <span className="text-amber-700 font-bold text-xs">Customer Arranges (₦0 Boricart Fee)</span>
                   )}
                 </span>
               </div>
 
-              {subtotal < freeDeliveryThreshold && (
-                <div className="p-2.5 bg-amber-50 rounded-xl text-xs text-[#D98200] leading-snug">
-                  Add <strong>{formatNaira(freeDeliveryThreshold - subtotal)}</strong> more to unlock{' '}
-                  <strong>Free Nationwide Delivery</strong>.
+              {!isFreeDelivery && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 leading-snug space-y-1">
+                  <p className="font-bold">Orders ≤ {formatNaira(deliveryPolicy.threshold)}: Customer handles delivery</p>
+                  <p>
+                    We arrange &amp; prepare your items; you arrange pickup or rider. Add{' '}
+                    <strong>{formatNaira(deliveryPolicy.amountNeededForFreeDelivery)}</strong> more (above{' '}
+                    {formatNaira(deliveryPolicy.threshold)}) to unlock <strong>Free Boricart Delivery</strong>!
+                  </p>
                 </div>
               )}
             </div>
@@ -220,6 +226,9 @@ export const CartPage: React.FC<CartPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Verified Customer Reviews */}
+      <CustomerReviewsSection />
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Phone, MapPin, Clock, MessageCircle, Send, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 import { StoreSettings } from '../types';
 
 interface ContactPageProps {
@@ -288,6 +289,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({
           })}
         </div>
       </div>
+      {/* Verified Customer Reviews */}
+      <CustomerReviewsSection />
     </div>
   );
 };

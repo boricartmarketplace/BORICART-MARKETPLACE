@@ -87,40 +87,76 @@ export async function checkRemoteSeededStatus(): Promise<boolean> {
   return false;
 }
 
-// Calculate location-based dynamic delivery fee
+export const FREE_DELIVERY_THRESHOLD = 15000;
+
+export interface DeliveryPolicyResult {
+  threshold: number;
+  deliveryMode: 'free_delivery' | 'self_arranged';
+  isEligibleForBoricartDelivery: boolean;
+  deliveryFee: number;
+  amountNeededForFreeDelivery: number;
+  shortLabel: string;
+  badgeLabel: string;
+  explanation: string;
+}
+
+/**
+ * Evaluates Boricart's delivery arrangement:
+ * - Orders strictly above ₦15,000 qualify for Free Boricart Nationwide Delivery.
+ * - Orders of ₦15,000 or less are arranged/packaged by Boricart for customer pickup / self-arranged delivery.
+ */
+export function evaluateDeliveryPolicy(
+  subtotal: number = 0,
+  settings?: StoreSettings | null,
+  product?: Product | null
+): DeliveryPolicyResult {
+  const effectiveSettings = settings || DEFAULT_SETTINGS;
+  const threshold =
+    effectiveSettings.freeDeliveryThreshold && effectiveSettings.freeDeliveryThreshold > 0
+      ? effectiveSettings.freeDeliveryThreshold
+      : FREE_DELIVERY_THRESHOLD;
+
+  const isAboveThreshold = subtotal > threshold;
+
+  if (isAboveThreshold) {
+    return {
+      threshold,
+      deliveryMode: 'free_delivery',
+      isEligibleForBoricartDelivery: true,
+      deliveryFee: 0,
+      amountNeededForFreeDelivery: 0,
+      shortLabel: 'FREE Boricart Delivery',
+      badgeLabel: `Free Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
+      explanation: `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for Boricart's Free Nationwide Delivery system.`,
+    };
+  }
+
+  const amountNeeded = Math.max(1, threshold + 1 - Math.max(0, subtotal));
+  return {
+    threshold,
+    deliveryMode: 'self_arranged',
+    isEligibleForBoricartDelivery: false,
+    deliveryFee: 0,
+    amountNeededForFreeDelivery: amountNeeded,
+    shortLabel: 'Customer Handles Delivery (Self-Arranged)',
+    badgeLabel: `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: Self-Arranged Delivery`,
+    explanation: `Orders of ₦${threshold.toLocaleString('en-NG')} or less are arranged & packaged by Boricart for you to handle delivery yourself. Order above ₦${threshold.toLocaleString('en-NG')} (add ₦${amountNeeded.toLocaleString('en-NG')} more) to enjoy Free Boricart Delivery!`,
+  };
+}
+
+// Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery vs <= ₦15,000 Self-Arranged Delivery
 export function calculateDeliveryFee(
-  state: string,
+  _state: string,
   settings?: StoreSettings | null,
   subtotal: number = 0,
   product?: Product | null
 ): number {
-  if (product?.isFreeDelivery) return 0;
-  if (product?.deliveryFeeOverride !== undefined && product.deliveryFeeOverride !== null && product.deliveryFeeOverride >= 0) {
-    return product.deliveryFeeOverride;
-  }
-  const effectiveSettings = settings || DEFAULT_SETTINGS;
-  if (effectiveSettings.freeDeliveryThreshold && subtotal >= effectiveSettings.freeDeliveryThreshold) {
+  const policy = evaluateDeliveryPolicy(subtotal, settings, product);
+  if (policy.isEligibleForBoricartDelivery) {
     return 0;
   }
-
-  const cleanState = (state || '').trim();
-  if (!cleanState) {
-    return effectiveSettings.deliveryFee || 2500;
-  }
-
-  if (cleanState.toLowerCase() === 'lagos') {
-    return effectiveSettings.lagosDeliveryFee ?? 2000;
-  }
-
-  if (effectiveSettings.stateDeliveryFees && effectiveSettings.stateDeliveryFees[cleanState] !== undefined) {
-    return effectiveSettings.stateDeliveryFees[cleanState];
-  }
-
-  if (DEFAULT_STATE_DELIVERY_FEES && DEFAULT_STATE_DELIVERY_FEES[cleanState] !== undefined) {
-    return DEFAULT_STATE_DELIVERY_FEES[cleanState];
-  }
-
-  return effectiveSettings.nationwideDeliveryFee ?? (effectiveSettings.deliveryFee || 3500);
+  // Below/up to threshold (₦15,000): Boricart only arranges the product; customer handles delivery themselves (₦0 Boricart delivery fee).
+  return 0;
 }
 
 // Format Nigerian Naira currency
@@ -478,6 +514,11 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     deliveryFeeOverride: productData.deliveryFeeOverride !== undefined && productData.deliveryFeeOverride !== null ? Number(productData.deliveryFeeOverride) : undefined,
     isFreeDelivery: Boolean(productData.isFreeDelivery),
     productType: productData.productType || 'physical',
+    offerMode: productData.offerMode,
+    bundleItems:
+      Array.isArray(productData.bundleItems) && productData.bundleItems.length > 0
+        ? productData.bundleItems
+        : undefined,
     categoryId: productData.categoryId || 'cat-lifestyle',
     categoryName: productData.categoryName || 'Lifestyle',
     tags: productData.tags || [],
@@ -877,6 +918,9 @@ export async function createOrder(
     paymentMethod: orderData.paymentMethod || 'cash_on_delivery',
     paymentStatus: orderData.paymentStatus || 'unpaid',
     status: orderData.status || 'pending',
+    deliveryMode:
+      orderData.deliveryMode ||
+      (orderData.subtotal > FREE_DELIVERY_THRESHOLD ? 'free_delivery' : 'self_arranged'),
     channel: orderData.channel || 'online',
     salesChannel: orderData.salesChannel || (orderData.channel === 'offline' ? 'offline_pos' : 'online_store'),
     cashierName: orderData.cashierName,

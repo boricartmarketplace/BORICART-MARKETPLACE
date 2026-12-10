@@ -28,11 +28,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     : 0;
 
   const isOutOfStock = product.stockStatus === 'out_of_stock' || product.stockQuantity === 0;
+  const isBundle =
+    product.offerMode === 'bundle' ||
+    product.productType === 'bundle' ||
+    Boolean(product.bundleItems && product.bundleItems.length > 0);
+  const isSingleOffer = product.offerMode === 'single' && !isBundle;
 
   return (
     <div className="group bg-white rounded-2xl border border-gray-100 hover:border-amber-300/80 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col overflow-hidden relative">
-      {/* Top Left: Discount Badge (Exact match from screenshot: orange pill) */}
-      <div className="absolute top-2.5 left-2.5 z-10">
+      {/* Top Left: Type & Discount Badges */}
+      <div className="absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-1">
+        {isBundle && (
+          <span className="bg-purple-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-2xs">
+            Bundle{product.bundleItems?.length ? ` • ${product.bundleItems.length} Items` : ' Offer'}
+          </span>
+        )}
+        {isSingleOffer && (
+          <span className="bg-sky-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-2xs">
+            Single Offer
+          </span>
+        )}
         {isDiscounted && (
           <span className="bg-[#F5A623] text-black text-[11px] font-black px-2 py-0.5 rounded-full shadow-2xs">
             -{discountPercent}%
@@ -80,6 +95,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           >
             {product.name}
           </h3>
+
+          {isBundle && product.bundleItems && product.bundleItems.length > 0 && (
+            <p className="text-[11px] text-purple-700 font-semibold line-clamp-1 mb-1">
+              Includes{' '}
+              {product.bundleItems
+                .slice(0, 2)
+                .map((b) => b.productName)
+                .join(', ')}
+              {product.bundleItems.length > 2 ? ` +${product.bundleItems.length - 2} more` : ''}
+            </p>
+          )}
 
           {/* Pricing (Bold orange, exactly as in screenshot: ₦4,500) */}
           <div className="flex items-baseline gap-2 mb-1">

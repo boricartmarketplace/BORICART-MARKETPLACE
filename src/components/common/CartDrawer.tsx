@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD } from '../../firebase/services';
 import { WhatsAppButton } from './WhatsAppButton';
 
 interface CartDrawerProps {
@@ -13,14 +13,14 @@ interface CartDrawerProps {
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   onNavigate,
   whatsappNumber = '+2348140008921',
-  freeDeliveryThreshold = 50000,
+  freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
 }) => {
   const { items, isCartOpen, setIsCartOpen, removeFromCart, updateQuantity, subtotal, totalItems } = useCart();
 
   if (!isCartOpen) return null;
 
-  const progressPercent = Math.min(100, Math.round((subtotal / freeDeliveryThreshold) * 100));
-  const diffToFree = freeDeliveryThreshold - subtotal;
+  const policy = evaluateDeliveryPolicy(subtotal, { freeDeliveryThreshold } as any);
+  const progressPercent = Math.min(100, Math.round((subtotal / (policy.threshold + 1)) * 100));
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -49,21 +49,27 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </button>
           </div>
 
-          {/* Free delivery bar */}
+          {/* Free delivery / self-arranged bar */}
           <div className="bg-amber-50/70 border-b border-amber-100/60 p-3.5 px-5">
-            <div className="flex items-center gap-2 text-xs text-[#333333] font-medium mb-1.5">
-              <Truck className="w-4 h-4 text-[#F5A623]" />
-              {subtotal >= freeDeliveryThreshold ? (
-                <span className="text-green-700 font-semibold">🎉 You have unlocked Free Nationwide Delivery!</span>
+            <div className="flex items-start gap-2 text-xs text-[#333333] font-medium mb-1.5">
+              <Truck className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5" />
+              {policy.isEligibleForBoricartDelivery ? (
+                <span className="text-emerald-700 font-semibold">
+                  🎉 Order above {formatNaira(policy.threshold)} — <strong>FREE Boricart Delivery</strong> unlocked!
+                </span>
               ) : (
                 <span>
-                  Add <strong className="text-[#D98200]">{formatNaira(diffToFree)}</strong> more for <strong>Free Delivery</strong>
+                  Orders ≤ {formatNaira(policy.threshold)}: you handle delivery yourself (we arrange the product). Add{' '}
+                  <strong className="text-[#D98200]">{formatNaira(policy.amountNeededForFreeDelivery)}</strong> more (above{' '}
+                  {formatNaira(policy.threshold)}) for <strong>Free Delivery</strong>!
                 </span>
               )}
             </div>
             <div className="w-full bg-amber-200/60 rounded-full h-1.5 overflow-hidden">
               <div
-                className="bg-[#F5A623] h-1.5 rounded-full transition-all duration-300"
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  policy.isEligibleForBoricartDelivery ? 'bg-emerald-600' : 'bg-[#F5A623]'
+                }`}
                 style={{ width: `${progressPercent}%` }}
               />
             </div>

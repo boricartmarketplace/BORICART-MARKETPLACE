@@ -32,13 +32,20 @@ import {
   SalesPageConfig,
   SalesPageCustomSection,
   PagePixelOverride,
+  BundleProductItem,
 } from '../../types';
-import { formatNaira, uploadProductImage, uploadProductVideo } from '../../firebase/services';
+import {
+  formatNaira,
+  uploadProductImage,
+  uploadProductVideo,
+  FREE_DELIVERY_THRESHOLD,
+} from '../../firebase/services';
 import { parseVideoUrl } from '../../utils/videoEmbed';
 import { sanitizePagePixelOverride } from '../../services/pixelService';
 import { SalesPageEditorPanel } from './SalesPageEditorPanel';
 import { CustomSectionsBuilder } from './CustomSectionsBuilder';
 import { PixelCodeInput } from './PixelCodeInput';
+import { BundleItemsBuilder } from './BundleItemsBuilder';
 
 interface SalesPageManagerTabProps {
   products: Product[];
@@ -118,6 +125,8 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   const [stockStatus, setStockStatus] = useState<'in_stock' | 'low_stock' | 'out_of_stock'>('in_stock');
   const [deliveryOption, setDeliveryOption] = useState<'standard' | 'free' | 'custom'>('standard');
   const [deliveryFeeOverride, setDeliveryFeeOverride] = useState<number | ''>('');
+  const [offerMode, setOfferMode] = useState<'single' | 'bundle' | 'tiered'>('tiered');
+  const [bundleItems, setBundleItems] = useState<BundleProductItem[]>([]);
   const [packageOffers, setPackageOffers] = useState<ProductPackageOffer[]>([]);
 
   // Media & Video
@@ -204,11 +213,24 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
       setDeliveryFeeOverride('');
     }
 
+    const detectedMode: 'single' | 'bundle' | 'tiered' =
+      activeProduct.offerMode ||
+      (activeProduct.productType === 'bundle' ||
+      (activeProduct.bundleItems && activeProduct.bundleItems.length > 0)
+        ? 'bundle'
+        : Array.isArray(activeProduct.packageOffers) && activeProduct.packageOffers.length === 0
+        ? 'single'
+        : 'tiered');
+    setOfferMode(detectedMode);
+    setBundleItems(Array.isArray(activeProduct.bundleItems) ? activeProduct.bundleItems : []);
+
     const baseUnit = Number(activeProduct.promotionalPrice) || Number(activeProduct.regularPrice) || 35000;
     if (activeProduct.packageOffers && activeProduct.packageOffers.length > 0) {
       setPackageOffers(activeProduct.packageOffers);
-    } else {
+    } else if (detectedMode === 'tiered') {
       setPackageOffers(createDefaultPackages(baseUnit));
+    } else {
+      setPackageOffers([]);
     }
 
     const imgs = Array.from(
@@ -309,7 +331,6 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
   };
 
   const handleRemovePackage = (id: string) => {
-    if (packageOffers.length <= 1) return;
     setPackageOffers((prev) => prev.filter((p) => p.id !== id));
   };
 
@@ -486,7 +507,15 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
           deliveryOption === 'custom' && deliveryFeeOverride !== ''
             ? Number(deliveryFeeOverride)
             : undefined,
-        packageOffers: packageOffers.length > 0 ? packageOffers : undefined,
+        offerMode,
+        productType:
+          offerMode === 'bundle'
+            ? 'bundle'
+            : activeProduct.productType === 'bundle'
+            ? 'physical'
+            : activeProduct.productType || 'physical',
+        bundleItems: offerMode === 'bundle' ? bundleItems : [],
+        packageOffers: offerMode === 'single' ? [] : packageOffers,
         mainImage: effectiveMain,
         images: effectiveImages,
         videoUrl: videoUrl.trim() || undefined,
@@ -581,11 +610,19 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 onChange={(e) => setSelectedProductId(e.target.value)}
                 className="w-full text-xs sm:text-sm font-bold bg-gray-50 border border-gray-300 rounded-xl px-3.5 py-2 text-gray-900 focus:bg-white focus:outline-none focus:border-[#F5A623]"
               >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {formatNaira(p.promotionalPrice || p.regularPrice)} ({p.packageOffers?.length || 3} packages)
-                  </option>
-                ))}
+                {products.map((p) => {
+                  const modeLabel =
+                    p.offerMode === 'bundle' || p.productType === 'bundle'
+                      ? `Bundle • ${p.bundleItems?.length || 0} items`
+                      : p.offerMode === 'single'
+                      ? 'Single Offer'
+                      : `${p.packageOffers?.length || 3} packages`;
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {formatNaira(p.promotionalPrice || p.regularPrice)} ({modeLabel})
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
@@ -596,7 +633,12 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
           {[
             {
               id: 'packages_pricing' as EditorSectionTab,
-              label: `1. Prices & Packages (${packageOffers.length})`,
+              label:
+                offerMode === 'single'
+                  ? '1. Single Price & Type'
+                  : offerMode === 'bundle'
+                  ? `1. Bundle (${bundleItems.length} Items)`
+                  : `1. Prices & Packages (${packageOffers.length})`,
               icon: Tag,
             },
             {
@@ -819,10 +861,112 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                   />
                 </div>
               )}
+
+              {/* Storewide ₦15,000 Delivery Policy Preview */}
+              <div className="p-3.5 rounded-2xl border bg-gray-50 border-gray-200 text-xs space-y-1">
+                <p className="font-black text-gray-900">
+                  Storewide Delivery Rule (Threshold: Above {formatNaira(FREE_DELIVERY_THRESHOLD)}):
+                </p>
+                <p className="text-gray-600">
+                  • Orders strictly <strong>above {formatNaira(FREE_DELIVERY_THRESHOLD)}</strong> qualify for{' '}
+                  <strong className="text-emerald-700">FREE Boricart Delivery</strong>.
+                  <br />• Orders of <strong>{formatNaira(FREE_DELIVERY_THRESHOLD)} or less</strong>:{' '}
+                  <strong className="text-amber-800">Customer arranges their own delivery/pickup</strong> — Boricart only arranges/prepares the product.
+                </p>
+              </div>
             </div>
           </div>
 
-          {/* FULL PACKAGES & BUNDLE DEALS MANAGER */}
+          {/* LISTING FORMAT SWITCHER (SINGLE vs BUNDLE vs TIERED) */}
+          <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div>
+              <h4 className="text-sm font-black text-gray-900">
+                Sales Page Offer Format
+              </h4>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Choose whether visitors see a single direct product checkout, a multi-product bundle (3–4+ items combined), or Buy 1/2/3 quantity tiers.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {[
+                {
+                  id: 'single' as const,
+                  title: 'Single Product',
+                  desc: 'Clean 1-item sales page with direct qty (- / +) and Add to Cart.',
+                },
+                {
+                  id: 'bundle' as const,
+                  title: 'Bundle Offer (3–4+ Items)',
+                  desc: 'Select multiple catalog products to sell together as one bundle deal.',
+                },
+                {
+                  id: 'tiered' as const,
+                  title: 'Multi-Pack Tiers',
+                  desc: 'Show Buy 1 / Buy 2 / Buy 3 radio package cards on the order form.',
+                },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setOfferMode(m.id);
+                    if (m.id === 'tiered' && packageOffers.length === 0) {
+                      const base = Number(promotionalPrice) || Number(regularPrice) || 35000;
+                      setPackageOffers(createDefaultPackages(base));
+                    }
+                  }}
+                  className={`text-left p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    offerMode === m.id
+                      ? 'bg-amber-50/80 border-[#F5A623]'
+                      : 'bg-gray-50/70 border-gray-200 hover:bg-white'
+                  }`}
+                >
+                  <p className="text-xs font-black text-gray-900">{m.title}</p>
+                  <p className="text-[11px] text-gray-600 mt-1">{m.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            {offerMode === 'single' && (
+              <div className="p-4 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-sky-900">
+                <p className="font-bold">Single Product Sales Page Active</p>
+                <p className="mt-1">
+                  Customers will order directly at your price above (
+                  <strong>{formatNaira(Number(promotionalPrice) || Number(regularPrice) || 0)}</strong>
+                  ) with a quantity selector and Cart option to combine items above {formatNaira(FREE_DELIVERY_THRESHOLD)} for free delivery. No multi-pack radio cards are forced.
+                </p>
+              </div>
+            )}
+
+            {offerMode === 'bundle' && (
+              <BundleItemsBuilder
+                allProducts={products}
+                excludeProductId={activeProduct.id}
+                bundleItems={bundleItems}
+                onChange={setBundleItems}
+                onApplyCombinedValue={(combined: number) => {
+                  setRegularPrice(combined);
+                }}
+                onImportBundlePhotos={(urls: string[]) => {
+                  if (urls.length === 0) return;
+                  const nextSlots: [string, string, string, string] = [
+                    urls[0] || photoSlots[0] || '',
+                    urls[1] || photoSlots[1] || '',
+                    urls[2] || photoSlots[2] || '',
+                    urls[3] || photoSlots[3] || '',
+                  ];
+                  setPhotoSlots(nextSlots);
+                  if (!mainImage && nextSlots[0]) {
+                    setMainImage(nextSlots[0]);
+                  }
+                }}
+              />
+            )}
+          </div>
+
+          {/* FULL PACKAGES & BUNDLE DEALS MANAGER (Shown for Tiered mode, or optional extra packs for Bundle) */}
+          {offerMode !== 'single' && (
           <div className="bg-white rounded-3xl border-2 border-amber-300 p-5 sm:p-6 shadow-xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-amber-200">
               <div className="flex items-start gap-2.5">
@@ -927,16 +1071,14 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
-                        {packageOffers.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePackage(pkg.id)}
-                            className="p-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 rounded-lg cursor-pointer"
-                            title="Delete package"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePackage(pkg.id)}
+                          className="p-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-600 rounded-lg cursor-pointer"
+                          title="Delete package"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1049,6 +1191,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
               ))}
             </div>
           </div>
+          )}
         </div>
       )}
 

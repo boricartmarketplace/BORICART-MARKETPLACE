@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShieldCheck, Sparkles, CheckCircle2, Truck, Users, Award, ArrowRight } from 'lucide-react';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
+import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 import { StoreSettings } from '../types';
 
 interface AboutPageProps {
@@ -149,6 +150,11 @@ export const AboutPage: React.FC<AboutPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 3B. Verified Customer Reviews Across Nigeria */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <CustomerReviewsSection />
+      </div>
 
       {/* 4. Bottom CTA */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">

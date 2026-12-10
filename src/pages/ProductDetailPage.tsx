@@ -28,6 +28,7 @@ import {
   Play,
   X,
   ExternalLink,
+  Package,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -37,9 +38,16 @@ import {
   StoreSettings,
   SalesPageCustomSection,
 } from '../types';
-import { formatNaira, createOrder, calculateDeliveryFee } from '../firebase/services';
+import {
+  formatNaira,
+  createOrder,
+  evaluateDeliveryPolicy,
+  FREE_DELIVERY_THRESHOLD,
+} from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
+import { useCart } from '../context/CartContext';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
+import { getProductReviewsWithMinimum } from '../data/verifiedReviews';
 import {
   trackViewContent,
   trackPurchase,
@@ -66,6 +74,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   deliveryFee = 2500,
   settings,
 }) => {
+  const { addToCart, setIsCartOpen } = useCart();
   const [selectedImage, setSelectedImage] = useState<string>(product.mainImage);
   const [quantity, setQuantity] = useState<number>(1);
   const [selectedPackage, setSelectedPackage] = useState<string | number>(() => {
@@ -73,7 +82,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       const pop = product.packageOffers.find((p) => p.isPopular) || product.packageOffers[0];
       return pop.id;
     }
-    return 2;
+    return 1;
   });
   const [activeFaq, setActiveFaq] = useState<number | null>(0);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -83,6 +92,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   // Sync selected package & image smoothly whenever live product data updates from backend
   useEffect(() => {
+    const directMode =
+      product.offerMode === 'single' ||
+      ((product.offerMode === 'bundle' || product.productType === 'bundle') &&
+        (!product.packageOffers || product.packageOffers.length === 0)) ||
+      (Array.isArray(product.packageOffers) &&
+        product.packageOffers.length === 0 &&
+        product.offerMode !== 'tiered');
+
+    if (directMode) {
+      setQuantity(1);
+      return;
+    }
+
     if (product.packageOffers && product.packageOffers.length > 0) {
       setSelectedPackage((prev) => {
         const stillExists = product.packageOffers!.find((p) => String(p.id) === String(prev));
@@ -95,7 +117,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         return pop.id;
       });
     }
-  }, [product.packageOffers, product.regularPrice, product.promotionalPrice, product.updatedAt]);
+  }, [product.id, product.offerMode, product.productType, product.packageOffers, product.regularPrice, product.promotionalPrice, product.updatedAt]);
 
   useEffect(() => {
     const validImgs = [product.mainImage, ...(Array.isArray(product.images) ? product.images : [])].filter(Boolean);
@@ -424,8 +446,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     : 0;
 
   const isOutOfStock = product.stockStatus === 'out_of_stock' || product.stockQuantity === 0;
+  const isBundleProduct =
+    product.offerMode === 'bundle' ||
+    product.productType === 'bundle' ||
+    Boolean(product.bundleItems && product.bundleItems.length > 0);
+  const hasExplicitPackages = Boolean(product.packageOffers && product.packageOffers.length > 0);
+  const isDirectSingleMode =
+    product.offerMode === 'single' ||
+    (isBundleProduct && !hasExplicitPackages) ||
+    (Array.isArray(product.packageOffers) &&
+      product.packageOffers.length === 0 &&
+      product.offerMode !== 'tiered');
 
-  // Package Deals Configuration (Dynamic from Admin or smart tiered fallbacks)
+  const bundleItemsList = Array.isArray(product.bundleItems) ? product.bundleItems : [];
+  const bundleCombinedRetailValue = bundleItemsList.reduce(
+    (sum, item) => sum + (Number(item.regularPrice) || 0) * (Number(item.quantity) || 1),
+    0
+  );
+
+  // Package Deals Configuration (Dynamic from Admin or smart tiered fallbacks for legacy/tiered offers)
   const packageDeals =
     product.packageOffers && product.packageOffers.length > 0
       ? product.packageOffers.map((off, idx) => ({
@@ -494,18 +533,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     packageDeals.find((d) => String(d.id) === String(selectedPackage)) ||
     packageDeals.find((d) => d.popular) ||
     packageDeals[0];
-  const itemSubtotal = currentDeal.totalPrice;
 
-  // Location delivery fee calculation
-  const calculatedFee = calculateDeliveryFee(
-    orderForm.state,
-    settings,
-    itemSubtotal,
-    product
-  );
-  // Free delivery if bundle is marked free delivery or calculated fee is 0
-  const isFreeDelivery = currentDeal.freeDelivery || calculatedFee === 0;
-  const currentDeliveryFee = isFreeDelivery ? 0 : calculatedFee;
+  const activeQuantity = isDirectSingleMode ? Math.max(1, quantity) : currentDeal.units;
+  const itemSubtotal = isDirectSingleMode ? basePrice * activeQuantity : currentDeal.totalPrice;
+
+  // Enforce Boricart Delivery Arrangement Policy (> ₦15,000 Free Delivery; <= ₦15,000 Customer Handles Delivery)
+  const deliveryPolicy = evaluateDeliveryPolicy(itemSubtotal, settings, product);
+  const isSelfArrangedDelivery = deliveryPolicy.deliveryMode === 'self_arranged';
+  const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
+  const currentDeliveryFee = deliveryPolicy.deliveryFee;
   const totalAmountDue = itemSubtotal + currentDeliveryFee;
 
   // Select package handler
@@ -517,47 +553,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   };
 
-  // Fallback reviews if not provided by admin
-  const defaultReviews: ProductReview[] = [
-    {
-      id: 'rev-def-1',
-      author: 'Mrs. Funke Akindele',
-      location: 'Ikeja GRA, Lagos',
-      rating: 5,
-      comment: `I received mine within 24 hours of ordering. The dispatch rider let me open and inspect the parcel before I paid him. This ${product.name} works exactly as advertised! 100% satisfied.`,
-      date: 'Yesterday',
-      verifiedBuyer: true,
-    },
-    {
-      id: 'rev-def-2',
-      author: 'Dr. Chinedu Okafor',
-      location: 'Gwarinpa, Abuja',
-      rating: 5,
-      comment: 'Very solid build and super easy to use. No more wasting money on low quality products. The Cash on Delivery made me very comfortable to buy.',
-      date: '3 days ago',
-      verifiedBuyer: true,
-    },
-    {
-      id: 'rev-def-3',
-      author: 'Hajia Amina Bello',
-      location: 'GRA, Port Harcourt',
-      rating: 5,
-      comment: 'I ordered the 2-pack so my sister and I could share. The package arrived safely and both units work like a charm. Highly recommend Boricart!',
-      date: '5 days ago',
-      verifiedBuyer: true,
-    },
-    {
-      id: 'rev-def-4',
-      author: 'Engr. Taiwo Adeleke',
-      location: 'Bodija, Ibadan',
-      rating: 5,
-      comment: 'Fast dispatch and genuine product. I was skeptical about online ads until this arrived. Paid on delivery with bank transfer without any issue.',
-      date: '1 week ago',
-      verifiedBuyer: true,
-    },
-  ];
-
-  const activeReviews = product.reviewsList && product.reviewsList.length > 0 ? product.reviewsList : defaultReviews;
+  // Preserve all existing product reviews intact and ensure at least 10 verified reviews unless admin explicitly managed the list
+  const activeReviews: ProductReview[] = product.salesPageConfig?.customReviewsManaged
+    ? (product.reviewsList || [])
+    : getProductReviewsWithMinimum(product.reviewsList, product.name, 10);
 
   // Fallback FAQs if not provided by admin
   const defaultFaqs: ProductFaq[] = [
@@ -615,6 +614,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     try {
       const attribution = getAdAttribution();
 
+      const selectedLabel = isDirectSingleMode
+        ? `${isBundleProduct ? 'Bundle Offer' : 'Single Product'} × ${activeQuantity}`
+        : currentDeal.title;
+
       const orderPayload = {
         customerName: orderForm.fullName.trim(),
         phone: orderForm.phone.trim(),
@@ -625,19 +628,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         items: [
           {
             productId: product.id,
-            productName: `${product.name} (${currentDeal.title})`,
+            productName: isDirectSingleMode
+              ? `${product.name}${isBundleProduct ? ' (Bundle Pack)' : ''}`
+              : `${product.name} (${currentDeal.title})`,
             productImage: product.mainImage,
-            price: currentDeal.pricePerUnit,
-            quantity: currentDeal.units,
+            price: isDirectSingleMode ? basePrice : currentDeal.pricePerUnit,
+            quantity: activeQuantity,
             sku: product.sku,
-            packageTitle: currentDeal.title,
-            gift: currentDeal.gift || undefined,
+            packageTitle: isDirectSingleMode
+              ? isBundleProduct
+                ? 'Bundle Offer'
+                : 'Single Offer'
+              : currentDeal.title,
+            gift: !isDirectSingleMode ? currentDeal.gift || undefined : undefined,
           },
         ],
         subtotal: itemSubtotal,
         deliveryFee: currentDeliveryFee,
+        deliveryMode: deliveryPolicy.deliveryMode,
         totalAmount: totalAmountDue,
-        notes: `Package: ${currentDeal.title}.${currentDeal.gift ? ` Included Free Gift: ${currentDeal.gift}.` : ''} Delivery Preference: ${orderForm.deliveryDay}. ${orderForm.notes ? 'Notes: ' + orderForm.notes.trim() : ''}`,
+        notes: `Offer: ${selectedLabel}. Delivery Policy: ${deliveryPolicy.shortLabel}.${!isDirectSingleMode && currentDeal.gift ? ` Included Free Gift: ${currentDeal.gift}.` : ''} Preference: ${orderForm.deliveryDay}. ${orderForm.notes ? 'Notes: ' + orderForm.notes.trim() : ''}`,
         utmSource: attribution?.utmSource,
         utmMedium: attribution?.utmMedium,
         utmCampaign: attribution?.utmCampaign,
@@ -1089,6 +1099,60 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         {/* Custom Sections placed Below Video & Gallery */}
         {renderCustomSections('below_video')}
 
+        {/* WHAT'S INCLUDED IN THIS BUNDLE OFFER (3-4+ PRODUCTS COMBINED) */}
+        {isBundleProduct && bundleItemsList.length > 0 && (
+          <section className="bg-white rounded-3xl p-5 sm:p-8 border-2 border-purple-200 shadow-sm space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-purple-100">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-purple-700 block">
+                    Complete Value Combo ({bundleItemsList.length} Products Included)
+                  </span>
+                  <h2 className="text-lg sm:text-2xl font-black text-gray-900">
+                    What You Get Inside This Bundle
+                  </h2>
+                </div>
+              </div>
+
+              {bundleCombinedRetailValue > basePrice && (
+                <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-900 font-black text-xs px-3 py-1.5 rounded-full self-start sm:self-auto">
+                  <span>Save {formatNaira(bundleCombinedRetailValue - basePrice)} vs Buying Individually</span>
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {bundleItemsList.map((bItem, bIdx) => (
+                <div
+                  key={`${bItem.productId}-${bIdx}`}
+                  className="flex items-center gap-3 p-3 rounded-2xl bg-purple-50/40 border border-purple-100"
+                >
+                  <img
+                    src={bItem.productImage}
+                    alt={bItem.productName}
+                    className="w-14 h-14 rounded-xl object-cover bg-white border border-purple-100 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs sm:text-sm font-bold text-gray-900 line-clamp-2">
+                      {bItem.quantity > 1 ? `${bItem.quantity}× ` : ''}
+                      {bItem.productName}
+                    </p>
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      Individual value: <span className="line-through">{formatNaira(bItem.regularPrice * (bItem.quantity || 1))}</span>
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-1 rounded-lg shrink-0">
+                    Included
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Live Urgency Countdown Box */}
         {product.enableTimer !== false && (
           <div className="bg-[#111111] text-white rounded-3xl p-5 sm:p-7 border-2 border-yellow-500 shadow-xl text-center space-y-4">
@@ -1127,7 +1191,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         {/* Pricing Stack & Big CTA Button */}
         <div className="bg-gradient-to-b from-amber-50 to-orange-50/40 rounded-3xl p-6 sm:p-8 border-2 border-[#F5A623] shadow-md text-center space-y-5">
           <span className="text-xs font-black uppercase text-[#D98200] tracking-widest block">
-            {cfg.dealEyebrow || 'Special Direct-To-Consumer Deal'}
+            {isBundleProduct
+              ? 'Special Multi-Item Bundle Offer'
+              : cfg.dealEyebrow || 'Special Direct-To-Consumer Deal'}
           </span>
 
           <div className="flex items-center justify-center gap-3 sm:gap-4 flex-wrap tabular-nums">
@@ -1151,20 +1217,44 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               'Zero advance payment required. Inspect your parcel at your doorstep and pay only when you are 100% satisfied.'}
           </p>
 
-          <button
-            onClick={scrollToOrderForm}
-            className="w-full max-w-lg mx-auto bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-base sm:text-xl py-4 sm:py-5 px-6 rounded-2xl shadow-xl hover:shadow-2xl transition-all uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transform hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <span>
-              {cfg.dealButtonText || '👉 CLICK HERE TO ORDER NOW — PAY ON DELIVERY'}
-            </span>
-          </button>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-lg mx-auto">
+            <button
+              onClick={() => scrollToOrderForm('smooth')}
+              className="w-full bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-base sm:text-lg py-4 px-6 rounded-2xl shadow-xl hover:shadow-2xl transition-all uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transform hover:scale-[1.01] active:scale-[0.98]"
+            >
+              <span>
+                {cfg.dealButtonText || '👉 CLICK HERE TO ORDER NOW'}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={isOutOfStock}
+              onClick={() => {
+                addToCart(product, activeQuantity);
+                setIsCartOpen(true);
+              }}
+              className="w-full sm:w-auto shrink-0 bg-white hover:bg-gray-100 text-gray-900 border-2 border-gray-900 font-black text-xs sm:text-sm py-4 px-5 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShoppingBag className="w-4 h-4" />
+              <span>Add to Cart</span>
+            </button>
+          </div>
+
+          <div className={`max-w-lg mx-auto p-3 rounded-xl border text-xs font-bold ${
+            basePrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-100/70 border-amber-300 text-amber-950'
+          }`}>
+            {basePrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)
+              ? `🚚 Qualifies for FREE Boricart Delivery (Above ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)})`
+              : `📦 Orders ≤ ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)}: Customer arranges delivery/pickup (we prepare your product). Order above ${formatNaira(settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD)} for FREE Boricart Delivery!`}
+          </div>
 
           <div className="flex items-center justify-center gap-2 text-xs text-gray-600 font-semibold">
             <Lock className="w-3.5 h-3.5 text-emerald-600" />
             <span>
               {cfg.dealSecurityNote ||
-                'Guaranteed Safe Delivery • No Online Card Needed'}
+                'Guaranteed Safe Shopping • Combine Items Above ₦15,000 for Free Delivery'}
             </span>
           </div>
         </div>
@@ -1457,85 +1547,191 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           )}
 
           <form onSubmit={handleQuickOrderSubmit} className="space-y-6">
-            {/* Step 1: Package Selection (Alloh Brands Style) */}
-            <div className="space-y-3">
-              <label className="block text-xs font-black uppercase text-[#F5A623] tracking-wider">
-                {cfg.step1Heading || 'Step 1: Choose Your Preferred Package Deal *'}
-              </label>
+            {/* Step 1: Direct Quantity for Single/Bundle OR Package Cards for Tiered */}
+            {isDirectSingleMode ? (
+              <div className="space-y-3">
+                <label className="block text-xs font-black uppercase text-[#F5A623] tracking-wider">
+                  {isBundleProduct
+                    ? 'Step 1: Confirm Your Bundle Quantity *'
+                    : 'Step 1: Choose Quantity *'}
+                </label>
 
-              <div className="space-y-2.5">
-                {packageDeals.map((deal) => {
-                  const isSelected = String(selectedPackage) === String(deal.id);
-                  return (
-                    <div
-                      key={deal.id}
-                      onClick={() => handleSelectPackage(deal.id)}
-                      className={`p-4 sm:p-5 rounded-2xl border-2 transition-all cursor-pointer relative ${
-                        isSelected
-                          ? 'bg-[#222222] border-[#F5A623] shadow-xl ring-2 ring-[#F5A623]/40'
-                          : 'bg-[#181818] border-gray-800 hover:border-gray-600'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <input
-                            type="radio"
-                            name="packageSelection"
-                            checked={isSelected}
-                            onChange={() => handleSelectPackage(deal.id)}
-                            className="w-4 h-4 text-[#F5A623] focus:ring-[#F5A623] cursor-pointer"
-                          />
-                          <div>
-                            <span className="font-extrabold text-sm sm:text-base text-white block">
-                              {deal.title}
+                <div className="p-4 sm:p-5 rounded-2xl border-2 border-[#F5A623] bg-[#1C1C1C] space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={product.mainImage}
+                        alt={product.name}
+                        className="w-14 h-14 rounded-xl object-cover bg-white border border-gray-700 shrink-0"
+                      />
+                      <div>
+                        <span className="font-extrabold text-sm sm:text-base text-white block">
+                          {product.name}
+                        </span>
+                        <span className="text-xs text-gray-400 block">
+                          {isBundleProduct
+                            ? `Bundle Combo (${bundleItemsList.length} items) • ${formatNaira(basePrice)} per bundle`
+                            : `Single Product Offer • ${formatNaira(basePrice)} each`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Quantity Stepper */}
+                    <div className="flex items-center justify-between sm:justify-end gap-4">
+                      <div className="flex items-center bg-[#111111] border border-gray-700 rounded-xl overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                          className="p-2.5 text-gray-300 hover:bg-gray-800 hover:text-white cursor-pointer"
+                          aria-label="Decrease quantity"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="px-4 text-sm font-black text-white tabular-nums">
+                          {activeQuantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => q + 1)}
+                          className="p-2.5 text-gray-300 hover:bg-gray-800 hover:text-white cursor-pointer"
+                          aria-label="Increase quantity"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <span className="text-lg sm:text-xl font-black text-[#F5A623] tabular-nums">
+                        {formatNaira(itemSubtotal)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Delivery Arrangement Eligibility Notice */}
+                  <div
+                    className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                      isFreeDelivery
+                        ? 'bg-emerald-950/60 border-emerald-500/60 text-emerald-200'
+                        : 'bg-amber-950/60 border-amber-500/60 text-amber-200'
+                    }`}
+                  >
+                    <p className="font-bold">
+                      {isFreeDelivery
+                        ? `✅ ${deliveryPolicy.shortLabel} — Your order is above ${formatNaira(deliveryPolicy.threshold)}!`
+                        : `📦 ${deliveryPolicy.shortLabel}`}
+                    </p>
+                    <p className="text-[11px] leading-relaxed opacity-90">
+                      {deliveryPolicy.explanation}
+                    </p>
+                    {isSelfArrangedDelivery && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => q + 1)}
+                          className="px-3 py-1.5 rounded-lg bg-[#F5A623] hover:bg-[#D98200] text-black font-black text-[11px] cursor-pointer"
+                        >
+                          + Add 1 More Unit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addToCart(product, activeQuantity);
+                            setIsCartOpen(true);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          Add to Cart &amp; Combine Other Items
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <label className="block text-xs font-black uppercase text-[#F5A623] tracking-wider">
+                  {cfg.step1Heading || 'Step 1: Choose Your Preferred Package Deal *'}
+                </label>
+
+                <div className="space-y-2.5">
+                  {packageDeals.map((deal) => {
+                    const isSelected = String(selectedPackage) === String(deal.id);
+                    const qualifiesFreeDelivery =
+                      deal.totalPrice > (settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD);
+                    return (
+                      <div
+                        key={deal.id}
+                        onClick={() => handleSelectPackage(deal.id)}
+                        className={`p-4 sm:p-5 rounded-2xl border-2 transition-all cursor-pointer relative ${
+                          isSelected
+                            ? 'bg-[#222222] border-[#F5A623] shadow-xl ring-2 ring-[#F5A623]/40'
+                            : 'bg-[#181818] border-gray-800 hover:border-gray-600'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="radio"
+                              name="packageSelection"
+                              checked={isSelected}
+                              onChange={() => handleSelectPackage(deal.id)}
+                              className="w-4 h-4 text-[#F5A623] focus:ring-[#F5A623] cursor-pointer"
+                            />
+                            <div>
+                              <span className="font-extrabold text-sm sm:text-base text-white block">
+                                {deal.title}
+                              </span>
+                              <span className="text-[11px] text-gray-400 block">
+                                {deal.subtext}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            {deal.originalPrice && deal.originalPrice > deal.totalPrice && (
+                              <span className="text-xs text-gray-500 line-through block font-semibold">
+                                {formatNaira(deal.originalPrice)}
+                              </span>
+                            )}
+                            <span className="text-base sm:text-xl font-black text-[#F5A623] block">
+                              {formatNaira(deal.totalPrice)}
                             </span>
-                            <span className="text-[11px] text-gray-400 block">
-                              {deal.subtext}
-                            </span>
+                            {qualifiesFreeDelivery ? (
+                              <span className="text-[10px] font-black text-emerald-400 block uppercase tracking-wide">
+                                + Free Boricart Delivery
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-amber-400 block">
+                                Self-Arranged Delivery (≤ ₦15k)
+                              </span>
+                            )}
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
-                          {deal.originalPrice && deal.originalPrice > deal.totalPrice && (
-                            <span className="text-xs text-gray-500 line-through block font-semibold">
-                              {formatNaira(deal.originalPrice)}
-                            </span>
-                          )}
-                          <span className="text-base sm:text-xl font-black text-[#F5A623] block">
-                            {formatNaira(deal.totalPrice)}
+                        {/* DEDICATED FREE GIFT HIGHLIGHT BOX */}
+                        {deal.gift && (
+                          <div className="mt-3 flex items-center gap-2 bg-gradient-to-r from-emerald-950/80 via-emerald-900/50 to-emerald-950/80 border border-emerald-500/60 text-emerald-300 px-3 py-2 rounded-xl text-xs font-black shadow-inner">
+                            <Gift className="w-4 h-4 text-emerald-400 shrink-0 animate-pulse" />
+                            <span>🎁 INCLUDED FREE GIFT: {deal.gift}</span>
+                          </div>
+                        )}
+
+                        {deal.badge && (
+                          <span
+                            className={`inline-block text-[10px] font-black px-2.5 py-0.5 rounded-full mt-2.5 uppercase tracking-wide ${
+                              deal.popular
+                                ? 'bg-amber-500/20 text-[#F5A623] border border-amber-500/50'
+                                : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50'
+                            }`}
+                          >
+                            {deal.badge}
                           </span>
-                          {deal.freeDelivery && (
-                            <span className="text-[10px] font-black text-emerald-400 block uppercase tracking-wide">
-                              + Free Shipping
-                            </span>
-                          )}
-                        </div>
+                        )}
                       </div>
-
-                      {/* DEDICATED FREE GIFT HIGHLIGHT BOX */}
-                      {deal.gift && (
-                        <div className="mt-3 flex items-center gap-2 bg-gradient-to-r from-emerald-950/80 via-emerald-900/50 to-emerald-950/80 border border-emerald-500/60 text-emerald-300 px-3 py-2 rounded-xl text-xs font-black shadow-inner">
-                          <Gift className="w-4 h-4 text-emerald-400 shrink-0 animate-pulse" />
-                          <span>🎁 INCLUDED FREE GIFT: {deal.gift}</span>
-                        </div>
-                      )}
-
-                      {deal.badge && (
-                        <span
-                          className={`inline-block text-[10px] font-black px-2.5 py-0.5 rounded-full mt-2.5 uppercase tracking-wide ${
-                            deal.popular
-                              ? 'bg-amber-500/20 text-[#F5A623] border border-amber-500/50'
-                              : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/50'
-                          }`}
-                        >
-                          {deal.badge}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Step 2: Customer Delivery Information */}
             <div className="space-y-4 pt-2">
@@ -1647,10 +1843,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             {/* Order Review Breakdown */}
             <div className="bg-[#1C1C1C] p-5 rounded-2xl border border-gray-800 space-y-2.5 text-xs">
               <div className="flex justify-between text-gray-400">
-                <span>Selected Package:</span>
-                <span className="text-white font-bold">{currentDeal.title}</span>
+                <span>{isDirectSingleMode ? 'Selected Item:' : 'Selected Package:'}</span>
+                <span className="text-white font-bold">
+                  {isDirectSingleMode
+                    ? `${product.name} (× ${activeQuantity})`
+                    : currentDeal.title}
+                </span>
               </div>
-              {currentDeal.gift && (
+              {!isDirectSingleMode && currentDeal.gift && (
                 <div className="flex justify-between items-center text-emerald-300 bg-emerald-950/60 border border-emerald-500/40 p-2.5 rounded-xl">
                   <span className="flex items-center gap-1.5 font-bold">
                     <Gift className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -1660,17 +1860,19 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
               )}
               <div className="flex justify-between text-gray-400">
-                <span>Package Price:</span>
+                <span>Order Subtotal:</span>
                 <span>{formatNaira(itemSubtotal)}</span>
               </div>
               <div className="flex justify-between text-gray-400">
-                <span>Delivery Money ({orderForm.state}):</span>
-                <span className={isFreeDelivery ? 'text-emerald-400 font-bold' : 'text-white'}>
-                  {isFreeDelivery ? 'FREE DELIVERY' : formatNaira(currentDeliveryFee)}
+                <span>Delivery Arrangement ({orderForm.state}):</span>
+                <span className={isFreeDelivery ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                  {isFreeDelivery
+                    ? 'FREE BORICART DELIVERY (> ₦15,000)'
+                    : 'Customer Arranges Delivery (≤ ₦15,000 — Product Prepared Only)'}
                 </span>
               </div>
               <div className="flex justify-between font-black text-base sm:text-lg text-white pt-2.5 border-t border-gray-700">
-                <span>Total Amount Due on Delivery:</span>
+                <span>Total Amount Payable:</span>
                 <span className="text-[#F5A623]">{formatNaira(totalAmountDue)}</span>
               </div>
             </div>
