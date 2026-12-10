@@ -103,9 +103,16 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [heroAdHeadline, setHeroAdHeadline] = useState('');
   const [productType, setProductType] = useState<'physical' | 'digital' | 'bundle' | 'service'>('physical');
   const [costPrice, setCostPrice] = useState<number | ''>('');
+  const [sourcingType, setSourcingType] = useState<'imported' | 'locally_sourced' | 'both'>('imported');
+  const [importedCostPrice, setImportedCostPrice] = useState<number | ''>('');
+  const [localCostPrice, setLocalCostPrice] = useState<number | ''>('');
   const [adSpend, setAdSpend] = useState<number | ''>('');
   const [offlinePrice, setOfflinePrice] = useState<number | ''>('');
-  const [deliveryOption, setDeliveryOption] = useState<'standard' | 'free' | 'custom'>('standard');
+  const [offlineSoldCount, setOfflineSoldCount] = useState<number | ''>('');
+  const [deliveryOption, setDeliveryOption] = useState<
+    'standard' | 'free_100' | 'free_50' | 'free_30' | 'pay_10' | 'custom_percent' | 'custom'
+  >('standard');
+  const [customDeliveryDiscount, setCustomDeliveryDiscount] = useState<number | ''>('');
   const [deliveryFeeOverride, setDeliveryFeeOverride] = useState<number | ''>('');
 
   // Sales Page & Direct Response Fields
@@ -278,16 +285,53 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setHeroAdHeadline(product.heroAdHeadline || '');
       setProductType(product.productType || 'physical');
       setCostPrice(product.costPrice ?? '');
+      setSourcingType(
+        product.sourcingType ||
+          (product.localCostPrice && !product.importedCostPrice
+            ? 'locally_sourced'
+            : product.localCostPrice && product.importedCostPrice
+            ? 'both'
+            : 'imported')
+      );
+      setImportedCostPrice(product.importedCostPrice ?? '');
+      setLocalCostPrice(product.localCostPrice ?? '');
       setAdSpend(product.adSpend ?? '');
       setOfflinePrice(product.offlinePrice ?? '');
-      if (product.isFreeDelivery) {
-        setDeliveryOption('free');
+      setOfflineSoldCount(product.offlineSoldCount ?? '');
+      if (product.isFreeDelivery || product.deliveryDiscountPercent === 100) {
+        setDeliveryOption('free_100');
+        setCustomDeliveryDiscount(100);
         setDeliveryFeeOverride('');
-      } else if (product.deliveryFeeOverride !== undefined && product.deliveryFeeOverride !== null && product.deliveryFeeOverride >= 0) {
+      } else if (product.deliveryDiscountPercent === 50) {
+        setDeliveryOption('free_50');
+        setCustomDeliveryDiscount(50);
+        setDeliveryFeeOverride('');
+      } else if (product.deliveryDiscountPercent === 30) {
+        setDeliveryOption('free_30');
+        setCustomDeliveryDiscount(30);
+        setDeliveryFeeOverride('');
+      } else if (product.deliveryDiscountPercent === 90) {
+        setDeliveryOption('pay_10');
+        setCustomDeliveryDiscount(90);
+        setDeliveryFeeOverride('');
+      } else if (
+        typeof product.deliveryDiscountPercent === 'number' &&
+        product.deliveryDiscountPercent > 0
+      ) {
+        setDeliveryOption('custom_percent');
+        setCustomDeliveryDiscount(product.deliveryDiscountPercent);
+        setDeliveryFeeOverride('');
+      } else if (
+        product.deliveryFeeOverride !== undefined &&
+        product.deliveryFeeOverride !== null &&
+        product.deliveryFeeOverride >= 0
+      ) {
         setDeliveryOption('custom');
+        setCustomDeliveryDiscount('');
         setDeliveryFeeOverride(product.deliveryFeeOverride);
       } else {
         setDeliveryOption('standard');
+        setCustomDeliveryDiscount('');
         setDeliveryFeeOverride('');
       }
       const initialImgs = Array.from(
@@ -363,8 +407,15 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setRegularPrice('');
       setPromotionalPrice('');
       setCostPrice('');
+      setSourcingType('imported');
+      setImportedCostPrice('');
+      setLocalCostPrice('');
       setAdSpend('');
       setOfflinePrice('');
+      setOfflineSoldCount('');
+      setDeliveryOption('standard');
+      setCustomDeliveryDiscount('');
+      setDeliveryFeeOverride('');
       setOfferMode(startMode);
       setBundleItems([]);
       setProductType(startMode === 'bundle' ? 'bundle' : 'physical');
@@ -872,10 +923,34 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         productType: offerMode === 'bundle' ? 'bundle' : productType,
         offerMode,
         bundleItems: offerMode === 'bundle' && bundleItems.length > 0 ? bundleItems : undefined,
-        costPrice: costPrice !== '' ? Number(costPrice) : 0,
+        costPrice: (() => {
+          if (costPrice !== '' && Number(costPrice) > 0) return Number(costPrice);
+          if (sourcingType === 'locally_sourced' && localCostPrice !== '') return Number(localCostPrice);
+          if (importedCostPrice !== '') return Number(importedCostPrice);
+          if (localCostPrice !== '') return Number(localCostPrice);
+          return costPrice !== '' ? Number(costPrice) : 0;
+        })(),
+        sourcingType,
+        importedCostPrice: importedCostPrice !== '' ? Number(importedCostPrice) : undefined,
+        localCostPrice: localCostPrice !== '' ? Number(localCostPrice) : undefined,
         adSpend: adSpend !== '' ? Number(adSpend) : 0,
         offlinePrice: offlinePrice !== '' ? Number(offlinePrice) : undefined,
-        isFreeDelivery: deliveryOption === 'free',
+        offlineSoldCount: offlineSoldCount !== '' ? Math.max(0, Number(offlineSoldCount)) : 0,
+        deliveryDiscountPercent:
+          deliveryOption === 'free_100'
+            ? 100
+            : deliveryOption === 'free_50'
+            ? 50
+            : deliveryOption === 'free_30'
+            ? 30
+            : deliveryOption === 'pay_10'
+            ? 90
+            : deliveryOption === 'custom_percent'
+            ? Math.max(0, Math.min(100, Number(customDeliveryDiscount) || 0))
+            : 0,
+        isFreeDelivery:
+          deliveryOption === 'free_100' ||
+          (deliveryOption === 'custom_percent' && Number(customDeliveryDiscount) >= 100),
         deliveryFeeOverride:
           deliveryOption === 'custom' && deliveryFeeOverride !== ''
             ? Number(deliveryFeeOverride)
@@ -1458,6 +1533,124 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Cost Price (Imported & Locally Sourced) + Product Sold Offline */}
+                  <div className="pt-3 border-t border-amber-200/70 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-black text-gray-900">
+                        Cost Price (Imported / Locally Sourced) &amp; Offline Sales
+                      </label>
+                      <span className="text-[10px] font-semibold text-gray-500">
+                        Track acquisition cost by source and offline units sold
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-800 mb-1">
+                          Sourcing Origin
+                        </label>
+                        <select
+                          value={sourcingType}
+                          onChange={(e) => {
+                            const nextType = e.target.value as 'imported' | 'locally_sourced' | 'both';
+                            setSourcingType(nextType);
+                            if (nextType === 'imported' && importedCostPrice !== '') {
+                              setCostPrice(Number(importedCostPrice));
+                            } else if (nextType === 'locally_sourced' && localCostPrice !== '') {
+                              setCostPrice(Number(localCostPrice));
+                            }
+                          }}
+                          className="w-full text-xs font-bold bg-white border-2 border-gray-300 rounded-xl px-3 py-2 focus:border-[#F5A623] focus:outline-none text-gray-900"
+                        >
+                          <option value="imported">Imported Item</option>
+                          <option value="locally_sourced">Locally Sourced</option>
+                          <option value="both">Imported &amp; Local</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-blue-900 mb-1">
+                          Imported Cost Price (₦)
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-xs font-black text-blue-600">₦</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 12000"
+                            value={importedCostPrice}
+                            onChange={(e) => {
+                              const val: number | '' = e.target.value !== '' ? Number(e.target.value) : '';
+                              setImportedCostPrice(val);
+                              if (val !== '' && (sourcingType === 'imported' || costPrice === '' || costPrice === importedCostPrice)) {
+                                setCostPrice(val);
+                              }
+                            }}
+                            className="w-full text-xs font-bold tabular-nums bg-white border-2 border-blue-200 rounded-xl pl-7 pr-3 py-2 focus:border-blue-500 focus:outline-none text-blue-950"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-emerald-900 mb-1">
+                          Local Sourced Cost (₦)
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-xs font-black text-emerald-600">₦</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="e.g. 9500"
+                            value={localCostPrice}
+                            onChange={(e) => {
+                              const val: number | '' = e.target.value !== '' ? Number(e.target.value) : '';
+                              setLocalCostPrice(val);
+                              if (val !== '' && (sourcingType === 'locally_sourced' || (importedCostPrice === '' && (costPrice === '' || costPrice === localCostPrice)))) {
+                                setCostPrice(val);
+                              }
+                            }}
+                            className="w-full text-xs font-bold tabular-nums bg-white border-2 border-emerald-200 rounded-xl pl-7 pr-3 py-2 focus:border-emerald-500 focus:outline-none text-emerald-950"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-900 mb-1">
+                          Active Cost Price (₦)
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3 top-2 text-xs font-black text-gray-500">₦</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="Auto / COGS"
+                            value={costPrice}
+                            onChange={(e) =>
+                              setCostPrice(e.target.value !== '' ? Number(e.target.value) : '')
+                            }
+                            className="w-full text-xs font-bold tabular-nums bg-white border-2 border-gray-300 rounded-xl pl-7 pr-3 py-2 focus:border-[#F5A623] focus:outline-none text-gray-900"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-purple-900 mb-1">
+                          Units Sold Offline
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="e.g. 0"
+                          value={offlineSoldCount}
+                          onChange={(e) =>
+                            setOfflineSoldCount(e.target.value !== '' ? Math.max(0, Number(e.target.value)) : '')
+                          }
+                          className="w-full text-xs font-bold tabular-nums bg-white border-2 border-purple-200 rounded-xl px-3 py-2 focus:border-purple-500 focus:outline-none text-purple-950"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Direct-to-Consumer Live Price & ₦15,000 Delivery Policy Preview */}
                   <div className="p-3.5 bg-white rounded-xl border border-amber-200 space-y-2 text-xs">
                     {offerMode === 'tiered' && (
@@ -1482,17 +1675,33 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                     {(() => {
                       const activeSelling = Number(promotionalPrice) || Number(regularPrice) || 0;
-                      const policy = evaluateDeliveryPolicy(activeSelling);
+                      const previewPct =
+                        deliveryOption === 'free_100'
+                          ? 100
+                          : deliveryOption === 'free_50'
+                          ? 50
+                          : deliveryOption === 'free_30'
+                          ? 30
+                          : deliveryOption === 'pay_10'
+                          ? 90
+                          : deliveryOption === 'custom_percent'
+                          ? Number(customDeliveryDiscount) || 0
+                          : 0;
+                      const previewProduct: any = {
+                        isFreeDelivery: deliveryOption === 'free_100' || previewPct >= 100,
+                        deliveryDiscountPercent: previewPct,
+                        deliveryFeeOverride:
+                          deliveryOption === 'custom' && deliveryFeeOverride !== ''
+                            ? Number(deliveryFeeOverride)
+                            : undefined,
+                      };
+                      const policy = evaluateDeliveryPolicy(activeSelling, null, previewProduct);
                       return (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <Truck className={`w-4 h-4 shrink-0 ${policy.isEligibleForBoricartDelivery ? 'text-emerald-600' : 'text-amber-600'}`} />
-                            <span className={`font-bold ${policy.isEligibleForBoricartDelivery ? 'text-emerald-700' : 'text-amber-900'}`}>
-                              {activeSelling > 0
-                                ? policy.isEligibleForBoricartDelivery
-                                  ? `Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)}: FREE Nationwide Doorstep Delivery applies automatically!`
-                                  : `Orders ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)}: Uses your customized Nationwide / State doorstep delivery pricing.`
-                                : `Delivery Rule: Orders above ${formatNaira(FREE_DELIVERY_THRESHOLD)} get FREE Nationwide Doorstep Delivery; ≤ ${formatNaira(FREE_DELIVERY_THRESHOLD)} uses your state delivery rates.`}
+                            <Truck className={`w-4 h-4 shrink-0 ${policy.isEligibleForBoricartDelivery || previewPct > 0 ? 'text-emerald-600' : 'text-amber-600'}`} />
+                            <span className={`font-bold ${policy.isEligibleForBoricartDelivery || previewPct > 0 ? 'text-emerald-700' : 'text-amber-900'}`}>
+                              {policy.badgeLabel}
                             </span>
                           </div>
                           {activeSelling > 0 && (
@@ -1505,78 +1714,110 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     })()}
                   </div>
 
-                  {/* Delivery Rules for this Product */}
+                  {/* Adjustable Delivery Rules for this Product */}
                   <div className="pt-3 border-t border-amber-200/70 space-y-3">
                     <label className="block text-xs font-bold text-gray-900">
-                      Delivery System Rule:
+                      Adjustable Delivery Fee Rule for this Product:
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <label
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                          deliveryOption === 'standard'
-                            ? 'bg-white border-[#F5A623] shadow-xs ring-1 ring-[#F5A623]'
-                            : 'bg-white/80 border-gray-200 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryOption"
-                          checked={deliveryOption === 'standard'}
-                          onChange={() => setDeliveryOption('standard')}
-                          className="mt-0.5 text-[#F5A623] focus:ring-[#F5A623]"
-                        />
-                        <div>
-                          <span className="font-bold text-gray-900 block">Location Rates + ₦15,000 Free</span>
-                          <span className="text-[10px] text-gray-500 block leading-tight">
-                            Uses your customized State delivery prices (and FREE delivery above ₦15,000).
-                          </span>
-                        </div>
-                      </label>
-
-                      <label
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                          deliveryOption === 'free'
-                            ? 'bg-white border-emerald-500 shadow-xs ring-1 ring-emerald-500'
-                            : 'bg-white/80 border-gray-200 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryOption"
-                          checked={deliveryOption === 'free'}
-                          onChange={() => setDeliveryOption('free')}
-                          className="mt-0.5 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <div>
-                          <span className="font-bold text-emerald-900 block">Marked Free Delivery Product</span>
-                          <span className="text-[10px] text-emerald-700 block leading-tight">
-                            Always ₦0 FREE Nationwide Delivery regardless of order total.
-                          </span>
-                        </div>
-                      </label>
-
-                      <label
-                        className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
-                          deliveryOption === 'custom'
-                            ? 'bg-white border-amber-600 shadow-xs ring-1 ring-amber-600'
-                            : 'bg-white/80 border-gray-200 hover:bg-white'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="deliveryOption"
-                          checked={deliveryOption === 'custom'}
-                          onChange={() => setDeliveryOption('custom')}
-                          className="mt-0.5 text-amber-600 focus:ring-amber-600"
-                        />
-                        <div>
-                          <span className="font-bold text-gray-900 block">Custom Flat Delivery Fee</span>
-                          <span className="text-[10px] text-gray-500 block leading-tight">
-                            Set a fixed custom delivery price specifically for this product.
-                          </span>
-                        </div>
-                      </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {[
+                        {
+                          id: 'standard' as const,
+                          title: 'Standard State Rates',
+                          desc: 'Full state delivery fee (and FREE > ₦15,000).',
+                          accent: 'border-[#F5A623] ring-[#F5A623]',
+                        },
+                        {
+                          id: 'free_100' as const,
+                          title: '100% Free Delivery (₦0)',
+                          desc: 'Customer pays ₦0 delivery fee anywhere in Nigeria.',
+                          accent: 'border-emerald-500 ring-emerald-500',
+                        },
+                        {
+                          id: 'free_50' as const,
+                          title: '50% Free Delivery',
+                          desc: 'Customer pays 50% of the state delivery fee.',
+                          accent: 'border-emerald-500 ring-emerald-500',
+                        },
+                        {
+                          id: 'free_30' as const,
+                          title: '30% Free Delivery',
+                          desc: 'Customer gets 30% off (pays 70% of fee).',
+                          accent: 'border-amber-500 ring-amber-500',
+                        },
+                        {
+                          id: 'pay_10' as const,
+                          title: '10% of Delivery Fee',
+                          desc: 'Customer pays only 10% of fee (90% Free).',
+                          accent: 'border-emerald-600 ring-emerald-600',
+                        },
+                        {
+                          id: 'custom_percent' as const,
+                          title: 'Custom % Free Discount',
+                          desc: 'Enter any custom % discount off delivery fee.',
+                          accent: 'border-sky-500 ring-sky-500',
+                        },
+                        {
+                          id: 'custom' as const,
+                          title: 'Custom Flat Fee (₦)',
+                          desc: 'Set an exact Naira delivery price for this item.',
+                          accent: 'border-amber-600 ring-amber-600',
+                        },
+                      ].map((opt) => (
+                        <label
+                          key={opt.id}
+                          className={`flex items-start gap-2.5 p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                            deliveryOption === opt.id
+                              ? `bg-white shadow-xs ring-1 ${opt.accent}`
+                              : 'bg-white/80 border-gray-200 hover:bg-white'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="deliveryOption"
+                            checked={deliveryOption === opt.id}
+                            onChange={() => {
+                              setDeliveryOption(opt.id);
+                              if (opt.id === 'free_100') setCustomDeliveryDiscount(100);
+                              else if (opt.id === 'free_50') setCustomDeliveryDiscount(50);
+                              else if (opt.id === 'free_30') setCustomDeliveryDiscount(30);
+                              else if (opt.id === 'pay_10') setCustomDeliveryDiscount(90);
+                            }}
+                            className="mt-0.5 text-[#F5A623] focus:ring-[#F5A623]"
+                          />
+                          <div>
+                            <span className="font-bold text-gray-900 block">{opt.title}</span>
+                            <span className="text-[10px] text-gray-500 block leading-tight">
+                              {opt.desc}
+                            </span>
+                          </div>
+                        </label>
+                      ))}
                     </div>
+
+                    {deliveryOption === 'custom_percent' && (
+                      <div className="flex flex-wrap items-center gap-3 p-3 bg-white rounded-xl border border-sky-200">
+                        <label className="text-xs font-bold text-gray-800">
+                          Custom Delivery Discount (% Free):
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          placeholder="e.g. 25"
+                          value={customDeliveryDiscount}
+                          onChange={(e) =>
+                            setCustomDeliveryDiscount(
+                              e.target.value !== '' ? Math.max(0, Math.min(100, Number(e.target.value))) : ''
+                            )
+                          }
+                          className="w-28 text-xs font-bold tabular-nums bg-gray-50 border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:border-[#F5A623]"
+                        />
+                        <span className="text-[11px] text-gray-600 font-semibold">
+                          Customer pays {Math.max(0, 100 - (Number(customDeliveryDiscount) || 0))}% of delivery fee
+                        </span>
+                      </div>
+                    )}
 
                     {deliveryOption === 'custom' && (
                       <div className="flex flex-wrap items-center gap-3 p-3 bg-white rounded-xl border border-amber-200">
@@ -2607,7 +2848,47 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
                     <div>
                       <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Cost Price (COGS)
+                        Imported Cost (₦)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="12000"
+                        value={importedCostPrice}
+                        onChange={(e) => {
+                          const val: number | '' = e.target.value !== '' ? Number(e.target.value) : '';
+                          setImportedCostPrice(val);
+                          if (val !== '' && (sourcingType === 'imported' || costPrice === '')) {
+                            setCostPrice(val);
+                          }
+                        }}
+                        className="w-full text-xs bg-white border border-blue-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-500 text-blue-900 font-semibold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Local Sourced Cost (₦)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder="9500"
+                        value={localCostPrice}
+                        onChange={(e) => {
+                          const val: number | '' = e.target.value !== '' ? Number(e.target.value) : '';
+                          setLocalCostPrice(val);
+                          if (val !== '' && (sourcingType === 'locally_sourced' || (importedCostPrice === '' && costPrice === ''))) {
+                            setCostPrice(val);
+                          }
+                        }}
+                        className="w-full text-xs bg-white border border-emerald-200 rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-500 text-emerald-900 font-semibold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                        Active COGS (₦)
                       </label>
                       <input
                         type="number"
@@ -2615,7 +2896,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         placeholder="12000"
                         value={costPrice}
                         onChange={(e) => setCostPrice(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full text-xs bg-white border border-blue-200 rounded-xl px-3 py-2 focus:outline-none focus:border-blue-500 text-blue-900 font-semibold"
+                        className="w-full text-xs bg-white border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623] text-gray-900 font-semibold"
                       />
                     </div>
 
@@ -2633,18 +2914,33 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       />
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] font-bold text-gray-700 mb-1">
-                        Offline Store Price
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        placeholder="Optional"
-                        value={offlinePrice}
-                        onChange={(e) => setOfflinePrice(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full text-xs bg-white border border-gray-200 rounded-xl px-3 py-2 focus:outline-none focus:border-[#F5A623]"
-                      />
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Offline Price
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="Optional"
+                          value={offlinePrice}
+                          onChange={(e) => setOfflinePrice(e.target.value ? Number(e.target.value) : '')}
+                          className="w-full text-xs bg-white border border-gray-200 rounded-xl px-2.5 py-2 focus:outline-none focus:border-[#F5A623]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                          Sold Offline
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          value={offlineSoldCount}
+                          onChange={(e) => setOfflineSoldCount(e.target.value !== '' ? Math.max(0, Number(e.target.value)) : '')}
+                          className="w-full text-xs bg-white border border-purple-200 rounded-xl px-2.5 py-2 focus:outline-none focus:border-purple-500 font-bold text-purple-900"
+                        />
+                      </div>
                     </div>
                   </div>
 

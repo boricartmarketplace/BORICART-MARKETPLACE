@@ -95,6 +95,8 @@ export interface DeliveryPolicyResult {
   isEligibleForBoricartDelivery: boolean;
   deliveryFee: number;
   locationDeliveryFee: number;
+  originalLocationDeliveryFee?: number;
+  deliveryDiscountPercent?: number;
   amountNeededForFreeDelivery: number;
   shortLabel: string;
   badgeLabel: string;
@@ -156,7 +158,9 @@ export function resolveLocationDeliveryFee(
 
 /**
  * Evaluates Boricart's nationwide online doorstep delivery arrangement:
- * - Orders strictly above ₦15,000 (or marked Free Delivery) qualify for Free Boricart Nationwide Doorstep Delivery (₦0).
+ * - Orders strictly above ₦15,000 (or marked 100% Free Delivery) qualify for Free Boricart Nationwide Doorstep Delivery (₦0).
+ * - Supports adjustable delivery discounts per product or storewide:
+ *   100% free (₦0), 50% free (pay 50%), 30% free (pay 70%), 90% free (pay 10% of delivery fee), or custom %.
  * - Otherwise applies the admin-configured location-based delivery fee for the selected Nigerian state (or product override).
  */
 export function evaluateDeliveryPolicy(
@@ -177,9 +181,31 @@ export function evaluateDeliveryPolicy(
     product.deliveryFeeOverride >= 0 &&
     !product?.isFreeDelivery;
 
-  const locationDeliveryFee = resolveLocationDeliveryFee(state, effectiveSettings, product);
+  // Determine effective delivery discount percent (product setting takes priority over storewide adjustment)
+  const rawDiscountPct =
+    product?.isFreeDelivery
+      ? 100
+      : typeof product?.deliveryDiscountPercent === 'number' && !Number.isNaN(product.deliveryDiscountPercent)
+      ? product.deliveryDiscountPercent
+      : !hasCustomProductFee &&
+        typeof effectiveSettings.deliveryDiscountPercent === 'number' &&
+        !Number.isNaN(effectiveSettings.deliveryDiscountPercent)
+      ? effectiveSettings.deliveryDiscountPercent
+      : 0;
+  const discountPct = Math.max(0, Math.min(100, Math.round(rawDiscountPct)));
+
+  const baseLocationFee = resolveLocationDeliveryFee(state, effectiveSettings, product);
+  const adjustedFee =
+    discountPct >= 100
+      ? 0
+      : discountPct > 0
+      ? Math.round(baseLocationFee * ((100 - discountPct) / 100))
+      : baseLocationFee;
+
   const qualifiesForFreeDelivery =
-    Boolean(product?.isFreeDelivery) || (!hasCustomProductFee && subtotal > threshold);
+    Boolean(product?.isFreeDelivery) ||
+    discountPct >= 100 ||
+    (!hasCustomProductFee && subtotal > threshold);
 
   if (qualifiesForFreeDelivery) {
     return {
@@ -187,43 +213,84 @@ export function evaluateDeliveryPolicy(
       deliveryMode: 'free_delivery',
       isEligibleForBoricartDelivery: true,
       deliveryFee: 0,
-      locationDeliveryFee,
+      locationDeliveryFee: 0,
+      originalLocationDeliveryFee: baseLocationFee,
+      deliveryDiscountPercent: 100,
       amountNeededForFreeDelivery: 0,
-      shortLabel: 'FREE Nationwide Doorstep Delivery',
-      badgeLabel: product?.isFreeDelivery
-        ? 'Free Nationwide Doorstep Delivery'
-        : `Free Nationwide Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
-      explanation: product?.isFreeDelivery
-        ? 'This product includes FREE Boricart Nationwide Doorstep Delivery anywhere in Nigeria.'
-        : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for FREE Boricart Nationwide Doorstep Delivery to your address.`,
+      shortLabel: '100% FREE Nationwide Doorstep Delivery',
+      badgeLabel:
+        product?.isFreeDelivery || discountPct >= 100
+          ? '100% Free Nationwide Doorstep Delivery'
+          : `Free Nationwide Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
+      explanation:
+        product?.isFreeDelivery || discountPct >= 100
+          ? 'This product includes 100% FREE Boricart Nationwide Doorstep Delivery anywhere in Nigeria.'
+          : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for FREE Boricart Nationwide Doorstep Delivery to your address.`,
     };
   }
 
   const amountNeeded = Math.max(1, threshold + 1 - Math.max(0, subtotal));
-  const deliveryFee = locationDeliveryFee;
+  const deliveryFee = adjustedFee;
   const formattedState = (state || '').trim();
   const locationLabel = formattedState ? `${formattedState} Doorstep` : 'Nationwide Doorstep';
+  const discountTag =
+    discountPct === 90
+      ? 'Pay Only 10% of Delivery Fee (90% Free)'
+      : discountPct > 0
+      ? `${discountPct}% Free Delivery`
+      : '';
 
   return {
     threshold,
     deliveryMode: 'self_arranged',
     isEligibleForBoricartDelivery: false,
     deliveryFee,
-    locationDeliveryFee,
+    locationDeliveryFee: adjustedFee,
+    originalLocationDeliveryFee: baseLocationFee,
+    deliveryDiscountPercent: discountPct,
     amountNeededForFreeDelivery: amountNeeded,
     shortLabel:
       deliveryFee > 0
-        ? `${locationLabel} Delivery (₦${deliveryFee.toLocaleString('en-NG')})`
+        ? discountTag
+          ? `${locationLabel} Delivery — ${discountTag} (₦${deliveryFee.toLocaleString('en-NG')})`
+          : `${locationLabel} Delivery (₦${deliveryFee.toLocaleString('en-NG')})`
         : `${locationLabel} Delivery`,
     badgeLabel:
       deliveryFee > 0
-        ? `${locationLabel} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
+        ? discountTag
+          ? `${discountTag} • ${locationLabel}: ₦${deliveryFee.toLocaleString('en-NG')} (was ₦${baseLocationFee.toLocaleString('en-NG')})`
+          : `${locationLabel} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
         : `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: ${locationLabel} Delivery`,
     explanation:
       deliveryFee > 0
-        ? `${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Nationwide Doorstep Delivery!`
+        ? discountTag
+          ? `${discountTag} applied! ${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is only ₦${deliveryFee.toLocaleString('en-NG')} (instead of ₦${baseLocationFee.toLocaleString('en-NG')}). Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) for 100% FREE delivery!`
+          : `${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Nationwide Doorstep Delivery!`
         : `We bring your order right to your doorstep nationwide! Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to enjoy FREE Nationwide Doorstep Delivery.`,
   };
+}
+
+/**
+ * Evaluates delivery policy for a multi-item cart, picking the most generous
+ * delivery rule among the cart items (e.g. if an item offers 100%, 50%, 30%, or 90% free delivery).
+ */
+export function evaluateCartDeliveryPolicy(
+  items: Array<{ product: Product; quantity: number }>,
+  subtotal: number = 0,
+  settings?: StoreSettings | null,
+  state: string = ''
+): DeliveryPolicyResult {
+  if (!items || items.length === 0) {
+    return evaluateDeliveryPolicy(subtotal, settings, null, state);
+  }
+  let bestPolicy: DeliveryPolicyResult | null = null;
+  for (const item of items) {
+    const candidate = evaluateDeliveryPolicy(subtotal, settings, item.product, state);
+    if (!bestPolicy || candidate.deliveryFee < bestPolicy.deliveryFee) {
+      bestPolicy = candidate;
+    }
+  }
+  return bestPolicy || evaluateDeliveryPolicy(subtotal, settings, null, state);
 }
 
 // Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery and customized state rates
@@ -624,11 +691,44 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     description: productData.description || '',
     regularPrice: Number(productData.regularPrice) || 0,
     promotionalPrice: productData.promotionalPrice ? Number(productData.promotionalPrice) : undefined,
-    costPrice: productData.costPrice !== undefined && productData.costPrice !== null ? Number(productData.costPrice) : 0,
+    costPrice: (() => {
+      if (productData.costPrice !== undefined && productData.costPrice !== null && Number(productData.costPrice) > 0) {
+        return Number(productData.costPrice);
+      }
+      if (productData.sourcingType === 'locally_sourced' && productData.localCostPrice) {
+        return Number(productData.localCostPrice);
+      }
+      if (productData.importedCostPrice) {
+        return Number(productData.importedCostPrice);
+      }
+      if (productData.localCostPrice) {
+        return Number(productData.localCostPrice);
+      }
+      return productData.costPrice !== undefined && productData.costPrice !== null ? Number(productData.costPrice) : 0;
+    })(),
+    sourcingType: productData.sourcingType || undefined,
+    importedCostPrice:
+      productData.importedCostPrice !== undefined && productData.importedCostPrice !== null
+        ? Number(productData.importedCostPrice)
+        : undefined,
+    localCostPrice:
+      productData.localCostPrice !== undefined && productData.localCostPrice !== null
+        ? Number(productData.localCostPrice)
+        : undefined,
     adSpend: productData.adSpend !== undefined && productData.adSpend !== null ? Number(productData.adSpend) : 0,
     offlinePrice: productData.offlinePrice ? Number(productData.offlinePrice) : undefined,
+    offlineSoldCount:
+      productData.offlineSoldCount !== undefined && productData.offlineSoldCount !== null
+        ? Math.max(0, Number(productData.offlineSoldCount) || 0)
+        : 0,
     deliveryFeeOverride: productData.deliveryFeeOverride !== undefined && productData.deliveryFeeOverride !== null ? Number(productData.deliveryFeeOverride) : undefined,
-    isFreeDelivery: Boolean(productData.isFreeDelivery),
+    deliveryDiscountPercent:
+      productData.isFreeDelivery
+        ? 100
+        : productData.deliveryDiscountPercent !== undefined && productData.deliveryDiscountPercent !== null
+        ? Math.max(0, Math.min(100, Number(productData.deliveryDiscountPercent)))
+        : undefined,
+    isFreeDelivery: Boolean(productData.isFreeDelivery) || Number(productData.deliveryDiscountPercent) === 100,
     productType: productData.productType || 'physical',
     offerMode: productData.offerMode,
     bundleItems:

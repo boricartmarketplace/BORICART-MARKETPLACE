@@ -13,6 +13,15 @@
         "description": { "type": "string", "maxLength": 10000 },
         "regularPrice": { "type": "number" },
         "promotionalPrice": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "sourcingType": { "type": "string", "enum": ["imported", "locally_sourced", "both"] },
+        "importedCostPrice": { "type": "number" },
+        "localCostPrice": { "type": "number" },
+        "offlinePrice": { "type": "number" },
+        "offlineSoldCount": { "type": "number" },
+        "deliveryFeeOverride": { "type": "number" },
+        "deliveryDiscountPercent": { "type": "number" },
+        "isFreeDelivery": { "type": "boolean" },
         "categoryId": { "type": "string", "maxLength": 100 },
         "categoryName": { "type": "string", "maxLength": 100 },
         "tags": { "type": "array" },
@@ -87,6 +96,7 @@
         "supportPhone": { "type": "string", "maxLength": 30 },
         "deliveryFee": { "type": "number" },
         "freeDeliveryThreshold": { "type": "number" },
+        "deliveryDiscountPercent": { "type": "number" },
         "pixels": { "type": "object" },
         "updatedAt": { "type": "string" }
       }

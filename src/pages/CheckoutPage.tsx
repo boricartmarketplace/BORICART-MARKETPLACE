@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
-import { formatNaira, createOrder, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
+import { formatNaira, createOrder, evaluateCartDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { Order, StoreSettings } from '../types';
 import { trackInitiateCheckout, trackPurchase, getAdAttribution } from '../services/pixelService';
@@ -49,10 +49,10 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const deliveryPolicy = evaluateDeliveryPolicy(
+  const deliveryPolicy = evaluateCartDeliveryPolicy(
+    items,
     subtotal,
     settings || ({ deliveryFee: _deliveryFee, freeDeliveryThreshold } as StoreSettings),
-    null,
     formData.state
   );
   const effectiveDeliveryFee = deliveryPolicy.deliveryFee;
@@ -212,7 +212,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
               </h1>
               <p className="text-xs text-gray-500 mt-1">
                 {isFreeDelivery
-                  ? `Your order is above ${formatNaira(deliveryPolicy.threshold)} and qualifies for FREE Nationwide Doorstep Delivery right to your address.`
+                  ? deliveryPolicy.explanation
                   : deliveryPolicy.explanation}
               </p>
             </div>
@@ -427,7 +427,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span>Doorstep Delivery ({formData.state || 'Nationwide'})</span>
                 <span className="font-bold text-right text-gray-800">
                   {isFreeDelivery ? (
-                    <span className="text-emerald-600 font-bold">FREE NATIONWIDE DELIVERY (&gt; ₦15k)</span>
+                    <span className="text-emerald-600 font-bold">{deliveryPolicy.shortLabel}</span>
                   ) : effectiveDeliveryFee > 0 ? (
                     <span className="text-[#333333] font-black">{formatNaira(effectiveDeliveryFee)}</span>
                   ) : (

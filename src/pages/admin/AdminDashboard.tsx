@@ -183,9 +183,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [freeDeliveryThreshold, setFreeDeliveryThreshold] = useState<number>(settings.freeDeliveryThreshold);
   const [lagosDeliveryFee, setLagosDeliveryFee] = useState<number>(settings.lagosDeliveryFee ?? 2000);
   const [nationwideDeliveryFee, setNationwideDeliveryFee] = useState<number>(settings.nationwideDeliveryFee ?? 3500);
+  const [deliveryDiscountPercent, setDeliveryDiscountPercent] = useState<number>(
+    settings.deliveryDiscountPercent ?? 0
+  );
   const [stateDeliveryFees, setStateDeliveryFees] = useState<Record<string, number>>(
     settings.stateDeliveryFees || DEFAULT_STATE_DELIVERY_FEES
   );
+
+  // Inline table edit drafts for Cost Price (Imported / Local) and Sold Offline
+  const [importedCostDrafts, setImportedCostDrafts] = useState<Record<string, string>>({});
+  const [localCostDrafts, setLocalCostDrafts] = useState<Record<string, string>>({});
+  const [offlineSoldDrafts, setOfflineSoldDrafts] = useState<Record<string, string>>({});
+  const [savingProductRowId, setSavingProductRowId] = useState<string | null>(null);
   const [stateSearchFilter, setStateSearchFilter] = useState('');
   const [deliveryEstimatedDays, setDeliveryEstimatedDays] = useState<string>(
     settings.deliveryEstimatedDays || '1–2 Days Lagos, 2–4 Days Nationwide'
@@ -299,6 +308,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setFreeDeliveryThreshold(settings.freeDeliveryThreshold);
     setLagosDeliveryFee(settings.lagosDeliveryFee ?? 2000);
     setNationwideDeliveryFee(settings.nationwideDeliveryFee ?? 3500);
+    setDeliveryDiscountPercent(settings.deliveryDiscountPercent ?? 0);
     if (settings.stateDeliveryFees) {
       setStateDeliveryFees(settings.stateDeliveryFees);
     }
@@ -424,6 +434,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
     } catch (err: any) {
       showActionNotice('error', 'Failed to toggle product status.');
+    }
+  };
+
+  // Inline save for Cost Price (Imported / Local) & Sold Offline columns
+  const handleQuickSaveProductMetrics = async (prod: Product) => {
+    const rawImported =
+      importedCostDrafts[prod.id] !== undefined
+        ? importedCostDrafts[prod.id]
+        : prod.importedCostPrice !== undefined
+        ? String(prod.importedCostPrice)
+        : '';
+    const rawLocal =
+      localCostDrafts[prod.id] !== undefined
+        ? localCostDrafts[prod.id]
+        : prod.localCostPrice !== undefined
+        ? String(prod.localCostPrice)
+        : '';
+    const rawOfflineSold =
+      offlineSoldDrafts[prod.id] !== undefined
+        ? offlineSoldDrafts[prod.id]
+        : String(prod.offlineSoldCount ?? 0);
+
+    const parsedImported =
+      rawImported.trim() !== '' ? Math.max(0, Number(rawImported) || 0) : undefined;
+    const parsedLocal =
+      rawLocal.trim() !== '' ? Math.max(0, Number(rawLocal) || 0) : undefined;
+    const parsedOfflineSold = Math.max(0, Math.floor(Number(rawOfflineSold) || 0));
+
+    let nextSourcingType = prod.sourcingType || 'imported';
+    if (parsedImported !== undefined && parsedLocal !== undefined) {
+      nextSourcingType = 'both';
+    } else if (parsedLocal !== undefined && parsedImported === undefined) {
+      nextSourcingType = 'locally_sourced';
+    } else if (parsedImported !== undefined && parsedLocal === undefined) {
+      nextSourcingType = 'imported';
+    }
+
+    const nextActiveCost =
+      nextSourcingType === 'locally_sourced'
+        ? parsedLocal ?? parsedImported ?? prod.costPrice
+        : parsedImported ?? parsedLocal ?? prod.costPrice;
+
+    try {
+      setSavingProductRowId(prod.id);
+      await saveProduct({
+        ...prod,
+        sourcingType: nextSourcingType,
+        importedCostPrice: parsedImported,
+        localCostPrice: parsedLocal,
+        costPrice: nextActiveCost,
+        offlineSoldCount: parsedOfflineSold,
+      });
+      setImportedCostDrafts((prev) => {
+        const next = { ...prev };
+        delete next[prod.id];
+        return next;
+      });
+      setLocalCostDrafts((prev) => {
+        const next = { ...prev };
+        delete next[prod.id];
+        return next;
+      });
+      setOfflineSoldDrafts((prev) => {
+        const next = { ...prev };
+        delete next[prod.id];
+        return next;
+      });
+      await onRefreshData();
+      showActionNotice('success', `Updated cost prices & offline sales for "${prod.name}".`);
+    } catch (err: any) {
+      showActionNotice('error', err?.message || 'Failed to update cost / offline metrics.');
+    } finally {
+      setSavingProductRowId(null);
     }
   };
 
@@ -605,6 +688,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         freeDeliveryThreshold: Number(freeDeliveryThreshold),
         lagosDeliveryFee: Number(lagosDeliveryFee),
         nationwideDeliveryFee: Number(nationwideDeliveryFee),
+        deliveryDiscountPercent: Math.max(0, Math.min(100, Number(deliveryDiscountPercent) || 0)),
         stateDeliveryFees,
         deliveryEstimatedDays,
         officeAddress,
@@ -1344,26 +1428,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <table className="w-full text-left text-xs text-gray-700">
                   <thead className="bg-gray-50 text-[11px] text-gray-400 uppercase font-bold tracking-wider border-b border-gray-100">
                     <tr>
-                      <th className="py-4 px-6">Product</th>
-                      <th className="py-4 px-4">SKU</th>
-                      <th className="py-4 px-4">Category</th>
-                      <th className="py-4 px-4">Price (NGN)</th>
-                      <th className="py-4 px-4">Stock</th>
-                      <th className="py-4 px-4">Status</th>
-                      <th className="py-4 px-6 text-right">Actions</th>
+                      <th className="py-4 px-5">Product</th>
+                      <th className="py-4 px-3">SKU</th>
+                      <th className="py-4 px-3">Category</th>
+                      <th className="py-4 px-3">Price (NGN)</th>
+                      <th className="py-4 px-3">Cost Price (Imported / Local)</th>
+                      <th className="py-4 px-3">Stock</th>
+                      <th className="py-4 px-3">Sold Offline</th>
+                      <th className="py-4 px-3">Status</th>
+                      <th className="py-4 px-5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {filteredProducts.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-12 text-center text-gray-400">
+                        <td colSpan={9} className="py-12 text-center text-gray-400">
                           No products found matching your filter criteria.
                         </td>
                       </tr>
                     ) : (
-                      filteredProducts.map((prod) => (
+                      filteredProducts.map((prod) => {
+                        const importedDraft =
+                          importedCostDrafts[prod.id] !== undefined
+                            ? importedCostDrafts[prod.id]
+                            : prod.importedCostPrice !== undefined
+                            ? String(prod.importedCostPrice)
+                            : '';
+                        const localDraft =
+                          localCostDrafts[prod.id] !== undefined
+                            ? localCostDrafts[prod.id]
+                            : prod.localCostPrice !== undefined
+                            ? String(prod.localCostPrice)
+                            : '';
+                        const offlineSoldDraft =
+                          offlineSoldDrafts[prod.id] !== undefined
+                            ? offlineSoldDrafts[prod.id]
+                            : String(prod.offlineSoldCount ?? 0);
+
+                        const hasRowEdits =
+                          importedCostDrafts[prod.id] !== undefined ||
+                          localCostDrafts[prod.id] !== undefined ||
+                          offlineSoldDrafts[prod.id] !== undefined;
+
+                        const discountPct = prod.isFreeDelivery
+                          ? 100
+                          : typeof prod.deliveryDiscountPercent === 'number'
+                          ? prod.deliveryDiscountPercent
+                          : 0;
+
+                        return (
                         <tr key={prod.id} className="hover:bg-gray-50/60 transition-colors">
-                          <td className="py-3 px-6">
+                          <td className="py-3 px-5">
                             <div className="flex items-center gap-3">
                               <img
                                 src={prod.mainImage || PRODUCT_IMAGE_FALLBACK}
@@ -1392,6 +1507,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       Multi-Pack Tiers
                                     </span>
                                   )}
+                                  {discountPct === 100 ? (
+                                    <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      100% Free Del.
+                                    </span>
+                                  ) : discountPct === 90 ? (
+                                    <span className="bg-teal-100 text-teal-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      10% Del. Fee
+                                    </span>
+                                  ) : discountPct > 0 ? (
+                                    <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      {discountPct}% Free Del.
+                                    </span>
+                                  ) : typeof prod.deliveryFeeOverride === 'number' ? (
+                                    <span className="bg-amber-50 text-amber-800 text-[10px] font-bold px-1.5 py-0.5 rounded">
+                                      Del: {formatNaira(prod.deliveryFeeOverride)}
+                                    </span>
+                                  ) : null}
                                   {(prod.showInHeroAds || heroSelectedProductIds.includes(prod.id)) && (
                                     <span className="bg-orange-100 text-[#D98200] text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center gap-0.5">
                                       <Flame className="w-2.5 h-2.5 fill-[#D98200]" />
@@ -1413,11 +1545,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 font-mono text-[11px] text-gray-500">{prod.sku}</td>
+                          <td className="py-3 px-3 font-mono text-[11px] text-gray-500">{prod.sku}</td>
 
-                          <td className="py-3 px-4 text-gray-600 font-medium">{prod.categoryName}</td>
+                          <td className="py-3 px-3 text-gray-600 font-medium">{prod.categoryName}</td>
 
-                          <td className="py-3 px-4">
+                          <td className="py-3 px-3">
                             <span className="font-bold text-gray-900 block">
                               {formatNaira(prod.promotionalPrice || prod.regularPrice)}
                             </span>
@@ -1428,9 +1560,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             )}
                           </td>
 
-                          <td className="py-3 px-4">
+                          {/* Cost Price (Imported & Locally Sourced) */}
+                          <td className="py-3 px-3">
+                            <div className="space-y-1 min-w-[148px]">
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] font-bold text-indigo-700 w-10 shrink-0">Imp ₦</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder={prod.costPrice ? String(prod.costPrice) : '0'}
+                                  value={importedDraft}
+                                  onChange={(e) =>
+                                    setImportedCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleQuickSaveProductMetrics(prod);
+                                    }
+                                  }}
+                                  className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                                />
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] font-bold text-emerald-700 w-10 shrink-0">Loc ₦</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  placeholder="0"
+                                  value={localDraft}
+                                  onChange={(e) =>
+                                    setLocalCostDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleQuickSaveProductMetrics(prod);
+                                    }
+                                  }}
+                                  className="w-20 text-[11px] font-bold bg-gray-50 border border-gray-200 rounded-md px-1.5 py-0.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                                />
+                              </div>
+                              {typeof prod.costPrice === 'number' && prod.costPrice > 0 && (
+                                <span className="text-[9px] text-gray-400 block">
+                                  Active COGS: {formatNaira(prod.costPrice)}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3">
                             <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                                 prod.stockQuantity <= 0
                                   ? 'bg-red-100 text-red-700'
                                   : prod.stockQuantity <= 5
@@ -1442,7 +1623,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </span>
                           </td>
 
-                          <td className="py-3 px-4">
+                          {/* Sold Offline Input Column */}
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                value={offlineSoldDraft}
+                                onChange={(e) =>
+                                  setOfflineSoldDrafts((prev) => ({ ...prev, [prod.id]: e.target.value }))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleQuickSaveProductMetrics(prod);
+                                  }
+                                }}
+                                aria-label={`Units sold offline for ${prod.name}`}
+                                className="w-16 text-xs font-extrabold text-center bg-gray-50 border border-gray-200 rounded-lg px-1.5 py-1 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                              />
+                              {hasRowEdits && (
+                                <button
+                                  type="button"
+                                  disabled={savingProductRowId === prod.id}
+                                  onClick={() => handleQuickSaveProductMetrics(prod)}
+                                  className="px-2 py-1 bg-[#F5A623] hover:bg-[#D98200] text-white text-[10px] font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                                >
+                                  {savingProductRowId === prod.id ? '...' : 'Save'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-3">
                             <button
                               onClick={() => handleTogglePublish(prod)}
                               className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
@@ -1466,7 +1680,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </button>
                           </td>
 
-                          <td className="py-3 px-6 text-right">
+                          <td className="py-3 px-5 text-right">
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 onClick={() => {
@@ -1501,7 +1715,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             </div>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2402,6 +2617,73 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       placeholder="1–4 business days nationwide doorstep delivery"
                       className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                     />
+                  </div>
+
+                  {/* Storewide Adjustable Delivery Fee Discount */}
+                  <div className="sm:col-span-2 p-4 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-extrabold text-gray-900">
+                          Storewide Adjustable Delivery Fee Rule
+                        </label>
+                        <p className="text-[11px] text-gray-600">
+                          Apply a storewide delivery discount (100% Free, 50% Free, 30% Free, or Pay 10% of Delivery Fee). Individual products can override this.
+                        </p>
+                      </div>
+                      <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-[#B45309] shrink-0">
+                        {deliveryDiscountPercent >= 100
+                          ? '100% Free Delivery'
+                          : deliveryDiscountPercent === 90
+                          ? 'Pay Only 10% of Fee'
+                          : deliveryDiscountPercent > 0
+                          ? `${deliveryDiscountPercent}% Free`
+                          : 'Standard Full Rates'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { pct: 0, label: 'Standard Rates (0% Off)' },
+                        { pct: 100, label: '100% Free Delivery' },
+                        { pct: 50, label: '50% Free Delivery' },
+                        { pct: 30, label: '30% Free Delivery' },
+                        { pct: 90, label: '10% of Delivery Fee (90% Free)' },
+                      ].map((preset) => (
+                        <button
+                          key={preset.pct}
+                          type="button"
+                          onClick={() => setDeliveryDiscountPercent(preset.pct)}
+                          className={`text-[11px] font-bold px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
+                            deliveryDiscountPercent === preset.pct
+                              ? 'bg-[#F5A623] text-white border-[#F5A623] shadow-xs'
+                              : 'bg-white text-gray-700 border-gray-200 hover:border-[#F5A623]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <label className="text-[11px] font-bold text-gray-700">
+                        Or enter custom % free (0–100):
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={deliveryDiscountPercent}
+                        onChange={(e) =>
+                          setDeliveryDiscountPercent(
+                            Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                          )
+                        }
+                        className="w-24 text-xs font-black bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-center focus:outline-none focus:border-[#F5A623]"
+                      />
+                      <span className="text-[11px] text-gray-500">
+                        Buyer pays <strong>{Math.max(0, 100 - deliveryDiscountPercent)}%</strong> of location rate
+                      </span>
+                    </div>
                   </div>
                 </div>
 

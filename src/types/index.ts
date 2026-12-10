@@ -175,8 +175,12 @@ export interface Product {
   offerMode?: 'single' | 'bundle' | 'tiered'; // 'single' = single product & price, 'bundle' = multi-product bundle (3-4+ items), 'tiered' = Buy 1/2/3 quantity tiers
   bundleItems?: BundleProductItem[]; // Existing products combined together when creating a bundle offer
   costPrice?: number; // Cost of Goods Sold (COGS) in NGN
+  sourcingType?: 'imported' | 'locally_sourced' | 'both'; // Origin of item (Imported vs Locally Sourced)
+  importedCostPrice?: number; // Cost price for imported units in NGN
+  localCostPrice?: number; // Cost price for locally sourced units in NGN
   adSpend?: number; // Marketing / Ad cost per unit in NGN
   offlinePrice?: number; // In-store / Walk-in selling price in NGN
+  offlineSoldCount?: number; // Units sold offline entered by admin
   status: 'draft' | 'published';
   isFeatured: boolean;
   isBestSeller: boolean;
@@ -198,6 +202,7 @@ export interface Product {
   guaranteeText?: string; // Warranty/Guaranty copy
   freeDeliveryNote?: string; // Delivery incentive copy
   deliveryFeeOverride?: number; // Optional specific delivery fee in NGN for this product
+  deliveryDiscountPercent?: number; // Delivery fee discount % (e.g. 100 = 100% free, 50 = 50% free, 30 = 30% free, 90 = pay 10% of fee)
   isFreeDelivery?: boolean; // When true, free delivery is automatically applied for this product
   packageOffers?: ProductPackageOffer[]; // Configurable Buy 1, Buy 2, Buy 3 bundle packages with gifts
   salesPageConfig?: SalesPageConfig; // Full backend customization for every section & label on the sales page
@@ -484,6 +489,7 @@ export interface StoreSettings {
   officeAddress?: string;
   deliveryFee: number;
   freeDeliveryThreshold: number;
+  deliveryDiscountPercent?: number; // Optional global adjustable delivery discount % (100 = 100% free, 50 = 50% free, 30 = 30% free, 90 = pay 10% of fee)
   lagosDeliveryFee?: number;
   nationwideDeliveryFee?: number;
   stateDeliveryFees?: Record<string, number>; // Delivery fee per Nigerian state, e.g. { "Lagos": 2000, "FCT - Abuja": 2500, "Rivers": 3000 }

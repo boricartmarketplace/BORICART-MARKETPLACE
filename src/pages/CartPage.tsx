@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
+import { formatNaira, evaluateCartDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
 import { StoreSettings } from '../types';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
@@ -25,10 +25,10 @@ export const CartPage: React.FC<CartPageProps> = ({
   const { items, removeFromCart, updateQuantity, clearCart, subtotal, totalItems } = useCart();
   const [selectedState, setSelectedState] = useState<string>('');
 
-  const deliveryPolicy = evaluateDeliveryPolicy(
+  const deliveryPolicy = evaluateCartDeliveryPolicy(
+    items,
     subtotal,
     settings || ({ deliveryFee: _deliveryFee, freeDeliveryThreshold } as StoreSettings),
-    null,
     selectedState
   );
   const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;

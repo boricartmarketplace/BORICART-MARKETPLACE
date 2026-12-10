@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, ShoppingBag, Plus, Minus, Trash2, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
-import { formatNaira, evaluateDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
+import { formatNaira, evaluateCartDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
 import { WhatsAppButton } from './WhatsAppButton';
 
 import { StoreSettings } from '../../types';
@@ -23,11 +23,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   if (!isCartOpen) return null;
 
-  const policy = evaluateDeliveryPolicy(
+  const policy = evaluateCartDeliveryPolicy(
+    items,
     subtotal,
     settings || ({ freeDeliveryThreshold } as any)
   );
-  const progressPercent = Math.min(100, Math.round((subtotal / (policy.threshold + 1)) * 100));
+  const progressPercent = policy.isEligibleForBoricartDelivery
+    ? 100
+    : Math.min(100, Math.round((subtotal / (policy.threshold + 1)) * 100));
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -56,13 +59,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             </button>
           </div>
 
-          {/* Free delivery / self-arranged bar */}
+          {/* Free delivery / discounted delivery bar */}
           <div className="bg-amber-50/70 border-b border-amber-100/60 p-3.5 px-5">
             <div className="flex items-start gap-2 text-xs text-[#333333] font-medium mb-1.5">
               <Truck className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5" />
               {policy.isEligibleForBoricartDelivery ? (
                 <span className="text-emerald-700 font-semibold">
-                  🎉 Order above {formatNaira(policy.threshold)} — <strong>FREE Nationwide Doorstep Delivery</strong> unlocked!
+                  🎉 <strong>{policy.badgeLabel}</strong> unlocked!
+                </span>
+              ) : (policy.deliveryDiscountPercent ?? 0) > 0 ? (
+                <span>
+                  <strong className="text-emerald-700">
+                    {policy.deliveryDiscountPercent === 90
+                      ? 'Pay Only 10% of Delivery Fee'
+                      : `${policy.deliveryDiscountPercent}% Free Delivery`}
+                  </strong>{' '}
+                  applied! Add <strong className="text-[#D98200]">{formatNaira(policy.amountNeededForFreeDelivery)}</strong> more (above{' '}
+                  {formatNaira(policy.threshold)}) for <strong>100% FREE Doorstep Delivery</strong>!
                 </span>
               ) : (
                 <span>

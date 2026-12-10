@@ -167,12 +167,14 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
         notes: notes.trim() || 'Direct In-store Walk-in Sale',
       });
 
-      // Deduct inventory stock for sold items
+      // Deduct inventory stock & increment offlineSoldCount for sold items
       for (const item of selectedItems) {
         const remainingStock = Math.max(0, (item.product.stockQuantity || 0) - item.quantity);
+        const nextOfflineCount = (item.product.offlineSoldCount || 0) + item.quantity;
         await saveProduct({
           ...item.product,
           stockQuantity: remainingStock,
+          offlineSoldCount: nextOfflineCount,
           stockStatus: remainingStock === 0 ? 'out_of_stock' : remainingStock <= 5 ? 'low_stock' : 'in_stock',
         });
       }
