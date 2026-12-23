@@ -1,2 +1,1 @@
-# SPA fallback rules for Netlify, Cloudflare Pages, and static hosts
-/*    /index.html   200
+/* /index.html 200

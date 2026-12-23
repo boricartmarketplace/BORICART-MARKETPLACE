@@ -1090,8 +1090,8 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 {[
                   {
                     id: 'standard' as const,
-                    title: 'Standard State Rates',
-                    desc: 'Uses full state delivery fees (FREE > ₦15,000)',
+                    title: 'Standard Flat Nationwide Rate (₦5,000)',
+                    desc: `Flat ₦5,000 across all 36 states & FCT (FREE >= ${formatNaira(FREE_DELIVERY_THRESHOLD)})`,
                   },
                   {
                     id: 'free_100' as const,
@@ -1101,7 +1101,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                   {
                     id: 'free_50' as const,
                     title: '50% Free Delivery',
-                    desc: 'Customer pays 50% of the state delivery fee',
+                    desc: 'Customer pays 50% of the flat nationwide delivery fee',
                   },
                   {
                     id: 'free_30' as const,
@@ -1194,16 +1194,16 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 </div>
               )}
 
-              {/* Storewide ₦15,000 Delivery Policy Preview */}
+              {/* Storewide ₦25,000 Delivery Policy Preview */}
               <div className="p-3.5 rounded-2xl border bg-gray-50 border-gray-200 text-xs space-y-1">
                 <p className="font-black text-gray-900">
-                  Nationwide Doorstep Delivery Rule (Threshold: Above {formatNaira(FREE_DELIVERY_THRESHOLD)}):
+                  Nationwide Doorstep Delivery Rule (Threshold: {formatNaira(FREE_DELIVERY_THRESHOLD)} or above):
                 </p>
                 <p className="text-gray-600">
-                  • Orders strictly <strong>above {formatNaira(FREE_DELIVERY_THRESHOLD)}</strong> qualify for{' '}
+                  • Orders of <strong>{formatNaira(FREE_DELIVERY_THRESHOLD)} or above</strong> (or approved Bundle Offers) qualify for{' '}
                   <strong className="text-emerald-700">100% FREE Boricart Nationwide Delivery</strong>.
-                  <br />• Orders of <strong>{formatNaira(FREE_DELIVERY_THRESHOLD)} or less</strong> apply your{' '}
-                  <strong className="text-amber-800">selected state doorstep rate adjusted by the percentage above</strong> (100% free, 50% free, 30% free, or 10% of fee).
+                  <br />• Single Offer orders <strong>below {formatNaira(FREE_DELIVERY_THRESHOLD)}</strong> apply the{' '}
+                  <strong className="text-amber-800">flat ₦5,000 nationwide fee adjusted by the percentage above</strong> across all 36 states &amp; FCT.
                 </p>
               </div>
             </div>
@@ -1266,7 +1266,7 @@ export const SalesPageManagerTab: React.FC<SalesPageManagerTabProps> = ({
                 <p className="mt-1">
                   Customers will order directly at your price above (
                   <strong>{formatNaira(Number(promotionalPrice) || Number(regularPrice) || 0)}</strong>
-                  ) with a quantity selector and Cart option to combine items above {formatNaira(FREE_DELIVERY_THRESHOLD)} for free delivery. No multi-pack radio cards are forced.
+                  ) with a quantity selector and Cart option to combine items to reach {formatNaira(FREE_DELIVERY_THRESHOLD)}+ for free delivery. No multi-pack radio cards are forced.
                 </p>
               </div>
             )}

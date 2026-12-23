@@ -2,7 +2,7 @@
   "entities": {
     "Product": {
       "title": "Product",
-      "description": "Boricart consumer product entity",
+      "description": "Boricart public consumer catalog product (no cost/margin/offline sales fields in target split schema)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -13,12 +13,6 @@
         "description": { "type": "string", "maxLength": 10000 },
         "regularPrice": { "type": "number" },
         "promotionalPrice": { "type": "number" },
-        "costPrice": { "type": "number" },
-        "sourcingType": { "type": "string", "enum": ["imported", "locally_sourced", "both"] },
-        "importedCostPrice": { "type": "number" },
-        "localCostPrice": { "type": "number" },
-        "offlinePrice": { "type": "number" },
-        "offlineSoldCount": { "type": "number" },
         "deliveryFeeOverride": { "type": "number" },
         "deliveryDiscountPercent": { "type": "number" },
         "isFreeDelivery": { "type": "boolean" },
@@ -35,6 +29,9 @@
         "status": { "type": "string", "enum": ["draft", "published"] },
         "isFeatured": { "type": "boolean" },
         "isBestSeller": { "type": "boolean" },
+        "offerMode": { "type": "string", "enum": ["single", "bundle", "tiered"] },
+        "packageOffers": { "type": "array" },
+        "bundleItems": { "type": "array" },
         "salesPageConfig": { "type": "object" },
         "customSections": { "type": "array" },
         "productPixels": { "type": "object" },
@@ -43,9 +40,26 @@
       },
       "required": ["name", "slug", "regularPrice", "categoryId", "status", "stockQuantity"]
     },
+    "ProductPrivate": {
+      "title": "ProductPrivate",
+      "description": "Internal cost, sourcing, ad spend, and offline sales counters (staff-only, never public)",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "costPrice": { "type": "number" },
+        "sourcingType": { "type": "string", "enum": ["imported", "locally_sourced", "both"] },
+        "importedCostPrice": { "type": "number" },
+        "localCostPrice": { "type": "number" },
+        "adSpend": { "type": "number" },
+        "offlinePrice": { "type": "number" },
+        "offlineSoldCount": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["productId"]
+    },
     "Category": {
       "title": "Category",
-      "description": "Product category entity",
+      "description": "Public product category entity",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -61,16 +75,16 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Customer order entity for Cash on Delivery",
+      "description": "Private customer online or offline POS order entity (never publicly readable)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "orderNumber": { "type": "string", "maxLength": 50 },
         "customerName": { "type": "string", "maxLength": 150 },
-        "phone": { "type": "string", "maxLength": 30 },
-        "email": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 180 },
         "state": { "type": "string", "maxLength": 100 },
-        "city": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 120 },
         "deliveryAddress": { "type": "string", "maxLength": 500 },
         "items": { "type": "array" },
         "subtotal": { "type": "number" },
@@ -83,9 +97,13 @@
         "channel": { "type": "string", "enum": ["online", "offline"] },
         "salesChannel": { "type": "string", "enum": ["online_store", "walk_in", "offline_pos", "direct_whatsapp", "exhibition"] },
         "cashierName": { "type": "string", "maxLength": 150 },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierEmail": { "type": "string", "maxLength": 180 },
         "paymentMethod": { "type": "string", "enum": ["cash_on_delivery", "cash", "pos_terminal", "bank_transfer", "split"] },
         "paymentStatus": { "type": "string", "enum": ["unpaid", "paid"] },
         "status": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled", "failed_delivery"] },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "lookupTokenHash": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
@@ -94,7 +112,7 @@
     },
     "Settings": {
       "title": "Settings",
-      "description": "Store settings entity",
+      "description": "Public non-secret storefront configuration (doc id: general)",
       "type": "object",
       "properties": {
         "whatsappNumber": { "type": "string", "maxLength": 30 },
@@ -104,24 +122,52 @@
         "deliveryFee": { "type": "number" },
         "freeDeliveryThreshold": { "type": "number" },
         "deliveryDiscountPercent": { "type": "number" },
+        "stateDeliveryFees": { "type": "object" },
         "pixels": { "type": "object" },
+        "updatedAt": { "type": "string" }
+      }
+    },
+    "SettingsPrivate": {
+      "title": "SettingsPrivate",
+      "description": "Internal admin configuration and integration secrets (Overall Admin only)",
+      "type": "object",
+      "properties": {
+        "webhookUrls": { "type": "object" },
+        "internalNotes": { "type": "string", "maxLength": 5000 },
         "updatedAt": { "type": "string" }
       }
     },
     "Admin": {
       "title": "Admin",
-      "description": "Administrator record",
+      "description": "Authorized staff role assignment keyed by Firebase Auth UID (never public)",
       "type": "object",
       "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 150 },
         "email": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["admin", "superadmin"] },
+        "role": { "type": "string", "enum": ["overall_admin", "store_keeper", "order_dispatcher"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "phone": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string" }
       },
-      "required": ["email", "role"]
+      "required": ["email", "role", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail entry",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 100 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "outcome": { "type": "string", "enum": ["ok", "denied", "error"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["action", "actorUid", "createdAt"]
     },
     "PageVisit": {
       "title": "PageVisit",
-      "description": "Storefront visitor and per-link traffic analytics record",
+      "description": "Storefront visitor and per-link traffic analytics record (public create-only, admin read)",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -139,32 +185,136 @@
         "createdAt": { "type": "string" }
       },
       "required": ["dateKey", "visitorId", "path", "pageLabel", "pageType", "source", "deviceType", "createdAt"]
+    },
+    "ServerOnlyOrder": {
+      "title": "ServerOnlyOrder",
+      "description": "Durable authenticated server-only order record (client SDK access completely denied)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "sourceDomain": { "type": "string", "enum": ["boricart.com.ng", "shopatboricart.com.ng", "offline_pos"] },
+        "offerType": { "type": "string", "enum": ["single", "marketplace_bundle", "premium_bundle", "offline_pos"] },
+        "externalOrderId": { "type": "string" },
+        "fulfillmentStage": { "type": "string" },
+        "assignedAgentUid": { "type": "string" },
+        "remittanceStatus": { "type": "string" },
+        "collectedAmount": { "type": "number" },
+        "remittedAmount": { "type": "number" },
+        "agentBalanceDue": { "type": "number" },
+        "trackingLeadEventId": { "type": "string" },
+        "trackingPurchaseEventId": { "type": "string" },
+        "crmVersion": { "type": "number" }
+      }
+    },
+    "AbandonedLead": {
+      "title": "AbandonedLead",
+      "description": "Consent-based unfinished checkout lead stored server-only with retention expiry and opt-out purge",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "consentGiven": { "type": "boolean" },
+        "consentVersion": { "type": "string" },
+        "sourceDomain": { "type": "string", "enum": ["boricart.com.ng", "shopatboricart.com.ng"] },
+        "formType": { "type": "string", "enum": ["general_store", "premium_sales"] },
+        "status": { "type": "string", "enum": ["pending_followup", "contacted", "suppressed_converted", "opted_out", "expired"] },
+        "expiresAt": { "type": "string" },
+        "attemptCount": { "type": "number" }
+      }
+    },
+    "ServerAuditLog": {
+      "title": "ServerAuditLog",
+      "description": "Append-only server-side security, intake, and CRM audit trail entry",
+      "type": "object",
+      "properties": {
+        "at": { "type": "string" },
+        "action": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "targetId": { "type": "string" },
+        "outcome": { "type": "string", "enum": ["ok", "denied", "error"] }
+      }
     }
   },
   "firestore": {
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Boricart catalog products"
+      "description": "Public published Boricart catalog products"
+    },
+    "/products_private/{productId}": {
+      "schema": { "$ref": "#/entities/ProductPrivate" },
+      "description": "Private product cost, sourcing, ad spend, and offline sales counters"
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
-      "description": "Product categories"
+      "description": "Public product categories"
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Orders placed by customers"
+      "description": "Private customer online and offline POS orders"
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/Settings" },
-      "description": "Store configuration and WhatsApp number"
+      "description": "Public storefront configuration (general doc only)"
+    },
+    "/settings_private/{settingId}": {
+      "schema": { "$ref": "#/entities/SettingsPrivate" },
+      "description": "Admin-only private settings and integration config"
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/Admin" },
-      "description": "Authorized administrators"
+      "description": "Authorized staff role records keyed by Firebase Auth UID"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable staff action audit records"
     },
     "/visits/{visitId}": {
       "schema": { "$ref": "#/entities/PageVisit" },
       "description": "Daily site traffic, per-link visits, and traffic sources"
+    },
+    "/orders_server/{orderId}": {
+      "schema": { "$ref": "#/entities/ServerOnlyOrder" },
+      "description": "Server-only durable order ledger (deny all client SDK reads/writes)"
+    },
+    "/abandoned_leads/{leadId}": {
+      "schema": { "$ref": "#/entities/AbandonedLead" },
+      "description": "Server-only consent-based abandoned checkout records with expiry/opt-out"
+    },
+    "/audit_logs_server/{logId}": {
+      "schema": { "$ref": "#/entities/ServerAuditLog" },
+      "description": "Server-only append-only intake, auth, and CRM audit events"
+    },
+    "/webhook_nonces/{nonceId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only replay prevention nonce cache for signed intake (atomic expiry reservation)"
+    },
+    "/orders_idempotency/{keyId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only deterministic source-scoped idempotency reservation index"
+    },
+    "/orders_external/{keyId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only deterministic externalOrderId uniqueness index"
+    },
+    "/orders_number/{numId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only orderNumber lookup index"
+    },
+    "/abandoned_phone_index/{phoneHash}": {
+      "schema": { "type": "object" },
+      "description": "Server-only hashed phone index for atomic abandoned-lead suppression on order conversion"
+    },
+    "/tracking_outbox/{eventId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only durable Purchase conversion outbox (verified paid only, claim/confirm/retry)"
+    },
+    "/inventory_packs/{productId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only explicit pack-unit inventory ledger (requires stockUnit: 'pack' and packsPerOffer)"
+    },
+    "/inventory_reservations/{orderId}": {
+      "schema": { "type": "object" },
+      "description": "Server-only atomic pack inventory reservation ledger released on cancel or deducted on paid delivery"
     }
   }
 }

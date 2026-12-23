@@ -1,8 +1,16 @@
 import React from 'react';
 import { MessageCircle } from 'lucide-react';
 import { Product, Order, CartItem } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import {
+  formatNaira,
+  evaluateCartDeliveryPolicy,
+  FREE_DELIVERY_THRESHOLD,
+} from '../../firebase/services';
 import { trackContact } from '../../services/pixelService';
+import {
+  SUPPORT_WHATSAPP_NUMBER,
+  buildSupportWhatsAppUrl,
+} from '../../constants/supportConfig';
 
 interface WhatsAppButtonProps {
   phone?: string;
@@ -17,7 +25,7 @@ interface WhatsAppButtonProps {
 }
 
 export function generateWhatsAppUrl({
-  phone = '+2348140008921',
+  phone = SUPPORT_WHATSAPP_NUMBER,
   message,
   product,
   order,
@@ -31,8 +39,6 @@ export function generateWhatsAppUrl({
   cartItems?: CartItem[];
   subtotal?: number;
 }): string {
-  // Clean phone number: remove non-digits
-  const cleanPhone = phone.replace(/[^0-9]/g, '');
 
   let text = message;
 
@@ -40,11 +46,11 @@ export function generateWhatsAppUrl({
     if (order) {
       const arrangementText =
         order.deliveryFee > 0
-          ? `${order.state || 'Nationwide'} Doorstep Delivery (${formatNaira(order.deliveryFee)})`
+          ? `Flat Nationwide Doorstep Delivery (${formatNaira(order.deliveryFee)})`
           : order.deliveryMode === 'self_arranged' ||
-            (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+            (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal < FREE_DELIVERY_THRESHOLD)
           ? 'Nationwide Doorstep Delivery'
-          : 'Free Nationwide Doorstep Delivery (Order > ₦15,000)';
+          : 'Free Nationwide Doorstep Delivery (₦0)';
       text = `Hello Boricart! 👋 I just placed an online order:\n\n📦 *Order Number:* ${order.orderNumber}\n👤 *Name:* ${order.customerName}\n💰 *Total:* ${formatNaira(order.totalAmount)}\n🚚 *Delivery:* ${arrangementText}\n📍 *Location:* ${order.city}, ${order.state}\n\nPlease confirm my doorstep delivery details. Thank you!`;
     } else if (product) {
       const price = product.promotionalPrice || product.regularPrice;
@@ -54,21 +60,21 @@ export function generateWhatsAppUrl({
         .map((item) => `• ${item.quantity}x ${item.product.name} (${formatNaira(item.product.promotionalPrice || item.product.regularPrice)})`)
         .join('\n');
       const estSubtotal = subtotal || 0;
-      const deliveryNote =
-        estSubtotal > 15000
-          ? 'Free Nationwide Doorstep Delivery (> ₦15,000)'
-          : 'Location-Based Nationwide Doorstep Delivery (Free above ₦15,000)';
+      const cartPolicy = evaluateCartDeliveryPolicy(cartItems, estSubtotal);
+      const deliveryNote = cartPolicy.isEligibleForBoricartDelivery
+        ? 'Free Nationwide Doorstep Delivery (₦0)'
+        : `Flat Nationwide Delivery: ${formatNaira(cartPolicy.deliveryFee)} (Free on orders ${formatNaira(cartPolicy.threshold)}+ or approved bundles)`;
       text = `Hello Boricart! 👋 I have a question about my cart:\n\n${itemList}\n\n*Estimated Subtotal:* ${formatNaira(estSubtotal)}\n*Delivery:* ${deliveryNote}\n\nCan you confirm doorstep delivery to my state?`;
     } else {
       text = `Hello Boricart! 👋 I have an inquiry about your products and nationwide doorstep delivery.`;
     }
   }
 
-  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
+  return buildSupportWhatsAppUrl(phone, text);
 }
 
 export const WhatsAppButton: React.FC<WhatsAppButtonProps> = ({
-  phone = '+2348140008921',
+  phone = SUPPORT_WHATSAPP_NUMBER,
   message,
   product,
   order,

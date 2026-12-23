@@ -15,9 +15,13 @@ export const CustomerReviewsSection: React.FC<CustomerReviewsSectionProps> = ({
   reviews = NATIONWIDE_VERIFIED_REVIEWS,
   eyebrow = 'Verified Customer Reviews',
   heading = 'What Customers Across Nigeria Are Saying',
-  subtitle = 'Real Pay-on-Delivery feedback from verified buyers across 12 Nigerian states',
+  subtitle = 'Real Pay-on-Delivery feedback from verified buyers',
   className = '',
 }) => {
+  if (!Array.isArray(reviews) || reviews.length === 0) {
+    return null;
+  }
+
   return (
     <section className={`bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6 ${className}`}>
       <div className="text-center space-y-2">

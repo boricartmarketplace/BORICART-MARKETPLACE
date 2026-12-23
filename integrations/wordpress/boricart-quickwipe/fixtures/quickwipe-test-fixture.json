@@ -1,0 +1,90 @@
+{
+  "fixtureName": "quickwipe_wordpress_bridge_staging_fixture",
+  "notice": "SYNTHETIC TEST DATA ONLY — TEST DO NOT FULFIL. No real customer PII, no live credentials.",
+  "sourceDomain": "shopatboricart.com.ng",
+  "externalOfferKey": "quickwipe-premium-packs",
+  "currency": "NGN",
+  "confirmedOffers": [
+    { "packageId": "qw-5-packs", "packs": 5, "priceNgn": 22000, "freeDelivery": true },
+    { "packageId": "qw-10-packs", "packs": 10, "priceNgn": 32000, "freeDelivery": true },
+    { "packageId": "qw-20-packs", "packs": 20, "priceNgn": 42000, "freeDelivery": true }
+  ],
+  "separateMarketplaceSingleFixture": {
+    "sourceDomain": "boricart.com.ng",
+    "productId": "fixture-mkt-shoe-wipes-single",
+    "slug": "fixture-shoe-wipes-single",
+    "name": "Shoe Wipes Single Pack [MARKETPLACE FIXTURE]",
+    "regularPriceNgn": 5500,
+    "offerType": "single",
+    "note": "Isolated test-only record proving general marketplace single-unit pricing stays separate from shopatboricart.com.ng QuickWipe premium pack bundles. Does NOT touch custom_products_cache.json."
+  },
+  "scenarios": [
+    {
+      "id": "lagos_pod_5",
+      "externalOrderId": "WP-QW-FIX-LAGOS-0005",
+      "customerName": "TEST DO NOT FULFIL - Lagos Fixture",
+      "phone": "08000001001",
+      "state": "Lagos",
+      "city": "Ikeja",
+      "deliveryAddress": "1 Test Fixture Street, Ikeja",
+      "packageId": "qw-5-packs",
+      "expectedTotalNgn": 22000,
+      "expectedPaymentTerm": "cod_full",
+      "expectedDepositRequired": false
+    },
+    {
+      "id": "abuja_pod_10",
+      "externalOrderId": "WP-QW-FIX-ABUJA-0010",
+      "customerName": "TEST DO NOT FULFIL - Abuja Fixture",
+      "phone": "08000001002",
+      "state": "FCT - Abuja",
+      "city": "Wuse II",
+      "deliveryAddress": "2 Test Fixture Crescent, Wuse II",
+      "packageId": "qw-10-packs",
+      "expectedTotalNgn": 32000,
+      "expectedPaymentTerm": "cod_full",
+      "expectedDepositRequired": false
+    },
+    {
+      "id": "ph_pod_20",
+      "externalOrderId": "WP-QW-FIX-PH-0020",
+      "customerName": "TEST DO NOT FULFIL - Port Harcourt Fixture",
+      "phone": "08000001003",
+      "state": "Rivers",
+      "city": "Port Harcourt",
+      "deliveryAddress": "3 Test Fixture Close, GRA Phase 2, Port Harcourt",
+      "packageId": "qw-20-packs",
+      "expectedTotalNgn": 42000,
+      "expectedPaymentTerm": "cod_full",
+      "expectedDepositRequired": false
+    },
+    {
+      "id": "rivers_non_ph_deposit",
+      "externalOrderId": "WP-QW-FIX-BONNY-0005",
+      "customerName": "TEST DO NOT FULFIL - Bonny Fixture",
+      "phone": "08000001004",
+      "state": "Rivers",
+      "city": "Bonny",
+      "deliveryAddress": "4 Test Fixture Road, Bonny Island",
+      "packageId": "qw-5-packs",
+      "expectedTotalNgn": 22000,
+      "expectedPaymentTerm": "deposit_required",
+      "expectedDepositRequired": true,
+      "expectedDepositAmount": null
+    },
+    {
+      "id": "kano_deposit_10",
+      "externalOrderId": "WP-QW-FIX-KANO-0010",
+      "customerName": "TEST DO NOT FULFIL - Kano Fixture",
+      "phone": "08000001005",
+      "state": "Kano",
+      "city": "Nassarawa",
+      "deliveryAddress": "5 Test Fixture Avenue, Kano",
+      "packageId": "qw-10-packs",
+      "expectedTotalNgn": 32000,
+      "expectedPaymentTerm": "deposit_required",
+      "expectedDepositRequired": true,
+      "expectedDepositAmount": null
+    }
+  ]
+}

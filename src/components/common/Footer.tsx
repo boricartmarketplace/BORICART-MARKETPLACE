@@ -2,6 +2,13 @@ import React from 'react';
 import { ShieldCheck, Truck, RotateCcw, Clock, Phone, Mail, MapPin } from 'lucide-react';
 import { Category, StoreSettings } from '../../types';
 import { WhatsAppButton } from './WhatsAppButton';
+import {
+  SUPPORT_EMAIL,
+  SUPPORT_WHATSAPP_NUMBER,
+  buildSupportTelHref,
+  resolveSupportPhoneDisplay,
+  resolveSupportWhatsAppNumber,
+} from '../../constants/supportConfig';
 
 interface FooterProps {
   categories: Category[];
@@ -14,11 +21,12 @@ interface FooterProps {
 export const Footer: React.FC<FooterProps> = ({
   categories,
   onNavigate,
-  whatsappNumber: propWhatsapp = '+2348140008921',
-  supportEmail: propEmail = 'support@boricart.com',
+  whatsappNumber: propWhatsapp = SUPPORT_WHATSAPP_NUMBER,
+  supportEmail: propEmail = SUPPORT_EMAIL,
   settings,
 }) => {
-  const whatsappNumber = settings?.whatsappNumber || propWhatsapp;
+  const whatsappNumber = resolveSupportWhatsAppNumber(settings?.whatsappNumber || propWhatsapp);
+  const supportPhoneDisplay = resolveSupportPhoneDisplay(settings?.supportPhone || whatsappNumber);
   const supportEmail = settings?.supportEmail || propEmail;
   const content = settings?.pagesContent;
   const storeName = settings?.storeName || 'BORICART';
@@ -203,7 +211,12 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="space-y-2.5 text-xs text-gray-400">
             <div className="flex items-center gap-2">
               <Phone className="w-3.5 h-3.5 text-[#F5A623] shrink-0" />
-              <span>{whatsappNumber}</span>
+              <a
+                href={buildSupportTelHref(supportPhoneDisplay || whatsappNumber)}
+                className="hover:text-[#F5A623] transition-colors tabular-nums"
+              >
+                {supportPhoneDisplay}
+              </a>
             </div>
             <div className="flex items-center gap-2">
               <Mail className="w-3.5 h-3.5 text-[#F5A623] shrink-0" />

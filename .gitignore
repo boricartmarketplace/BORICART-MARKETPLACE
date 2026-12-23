@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.backups/
+data/
+orders_store.json
+orders_store.json.tmp
+*.tmp
+*.sqlite*
+*.db

@@ -4,6 +4,9 @@ import { Product, Category } from '../types';
 import { ProductCard } from '../components/common/ProductCard';
 import { formatNaira } from '../firebase/services';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
+import { BundleOfferCard } from '../components/bundles/BundleOfferCard';
+import { getVisiblePremiumBundles } from '../data/premiumBundles';
+import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
 
 interface ShopPageProps {
   products: Product[];
@@ -24,7 +27,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   initialCollection,
   initialFilter,
   onNavigate,
-  whatsappNumber = '+2348140008921',
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory || 'all');
   const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
@@ -75,6 +78,9 @@ export const ShopPage: React.FC<ShopPageProps> = ({
     () => products.filter((p) => p.status === 'published'),
     [products]
   );
+
+  // Feature-flagged dedicated native bundle landing offers (default OFF in production)
+  const visibleNativeBundles = useMemo(() => getVisiblePremiumBundles(), []);
 
   // Active Category details
   const activeCategoryObj = useMemo(
@@ -376,20 +382,42 @@ export const ShopPage: React.FC<ShopPageProps> = ({
             </div>
           </div>
 
-          {filteredProducts.length === 0 ? (
-            <div className="text-center py-16 bg-gray-50/50 rounded-2xl border border-gray-100 p-8 space-y-3">
-              <Search className="w-8 h-8 text-gray-400 mx-auto" />
-              <h3 className="text-sm font-bold text-gray-800">No products match your filters</h3>
-              <p className="text-xs text-gray-500">
-                Try resetting your filters to explore our full Boricart range.
-              </p>
-              <button
-                onClick={resetFilters}
-                className="px-4 py-2 bg-[#F5A623] text-black font-bold text-xs rounded-xl"
-              >
-                Reset Filters
-              </button>
+          {offerFilter === 'bundle' && visibleNativeBundles.length > 0 && (
+            <div className="space-y-3 pb-4 border-b border-gray-100">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-[#111111]">Dedicated Bundle Landing Pages</h2>
+                <span className="text-[11px] text-gray-500">Separate from Single Offers cart</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {visibleNativeBundles.map((offer) => (
+                  <BundleOfferCard
+                    key={offer.id}
+                    offer={offer}
+                    catalogProducts={products}
+                    isDevPreview={Boolean(import.meta.env?.DEV)}
+                    onOpenOffer={(slug) => onNavigate('offer', { slug })}
+                  />
+                ))}
+              </div>
             </div>
+          )}
+
+          {filteredProducts.length === 0 ? (
+            offerFilter === 'bundle' && visibleNativeBundles.length > 0 ? null : (
+              <div className="text-center py-16 bg-gray-50/50 rounded-2xl border border-gray-100 p-8 space-y-3">
+                <Search className="w-8 h-8 text-gray-400 mx-auto" />
+                <h3 className="text-sm font-bold text-gray-800">No products match your filters</h3>
+                <p className="text-xs text-gray-500">
+                  Try resetting your filters to explore our full Boricart range.
+                </p>
+                <button
+                  onClick={resetFilters}
+                  className="px-4 py-2 bg-[#F5A623] text-black font-bold text-xs rounded-xl"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
               {filteredProducts.map((p) => (

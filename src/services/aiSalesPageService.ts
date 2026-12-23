@@ -1,4 +1,5 @@
 import { ProductReview, ProductFaq } from '../types';
+import { auth } from '../firebase/config';
 
 export interface GeneratedSalesPageData {
   headline: string;
@@ -22,6 +23,7 @@ export interface GeneratedSalesPageData {
 /**
  * Calls server-side Gemini API to generate natural, everyday Nigerian-English
  * sales page copy tailored specifically to the product.
+ * Requires an active verified staff Firebase Auth session.
  */
 export async function generateSalesPageWithAI(params: {
   productName: string;
@@ -33,10 +35,16 @@ export async function generateSalesPageWithAI(params: {
   price?: number;
   tags?: string[];
 }): Promise<GeneratedSalesPageData> {
+  const token = auth.currentUser ? await auth.currentUser.getIdToken() : null;
+  if (!token) {
+    throw new Error('Please sign in as authorized staff to generate AI sales copy.');
+  }
+
   const response = await fetch('/api/gemini/generate-sales-page', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(params),
   });

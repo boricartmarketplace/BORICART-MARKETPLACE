@@ -11,8 +11,13 @@ import {
   Package,
   ShoppingBag,
 } from 'lucide-react';
-import { Product, Order, OrderItem } from '../../types';
-import { formatNaira, createOrder, PRODUCT_IMAGE_FALLBACK } from '../../firebase/services';
+import { Product, Order } from '../../types';
+import {
+  formatNaira,
+  createOfflineOrder,
+  generateClientRequestId,
+  PRODUCT_IMAGE_FALLBACK,
+} from '../../firebase/services';
 
 interface OfflineSalesTabProps {
   products: Product[];
@@ -41,6 +46,7 @@ export const OfflineSalesTab: React.FC<OfflineSalesTabProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [productSearch, setProductSearch] = useState('');
+  const offlineIdempotencyKeyRef = React.useRef<string | null>(null);
 
   const selectedProduct = useMemo(
     () => products.find((p) => p.id === selectedProductId) || null,
@@ -149,6 +155,7 @@ export const OfflineSalesTab: React.FC<OfflineSalesTabProps> = ({
 
   const handleRecordSingleOfflineSale = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFeedback(null);
     if (!selectedProduct) {
       setFeedback({ type: 'error', message: 'Please choose a product sold offline.' });
@@ -157,46 +164,35 @@ export const OfflineSalesTab: React.FC<OfflineSalesTabProps> = ({
     const cleanQty = Math.max(1, Math.floor(Number(quantity) || 1));
     const cleanPrice = Math.max(0, Number(effectivePrice) || 0);
     const totalAmount = cleanQty * cleanPrice;
-    const unitCost = selectedProduct.costPrice || 0;
-    const totalCogs = unitCost * cleanQty;
-    const unitAd = selectedProduct.adSpend || 0;
-    const totalAds = unitAd * cleanQty;
 
     try {
       setIsSubmitting(true);
-      const item: OrderItem = {
-        productId: selectedProduct.id,
-        productName: selectedProduct.name,
-        productImage: selectedProduct.mainImage,
-        price: cleanPrice,
-        costPrice: unitCost,
-        adSpend: unitAd,
-        quantity: cleanQty,
-        sku: selectedProduct.sku,
-      };
+      if (!offlineIdempotencyKeyRef.current) {
+        offlineIdempotencyKeyRef.current = await generateClientRequestId('pos');
+      }
+      const idempotencyKey: string = offlineIdempotencyKeyRef.current;
 
-      const saved = await createOrder({
-        customerName: customerName.trim() || 'Walk-in Customer',
-        phone: customerPhone.trim() || '+234-Walk-In',
-        state: 'Lagos',
-        city: salesChannel === 'walk_in' ? 'Store Counter' : salesChannel,
-        deliveryAddress: 'Offline Counter / Direct Sale',
-        items: [item],
-        subtotal: totalAmount,
-        deliveryFee: 0,
-        totalAmount,
-        costAmount: totalCogs,
-        adSpendAmount: totalAds,
-        netProfit: totalAmount - totalCogs - totalAds,
-        paymentMethod,
-        paymentStatus: 'paid',
-        status: 'delivered',
-        channel: 'offline',
-        salesChannel,
-        cashierName,
-        notes: notes.trim() || `Manual Offline Sale (${salesChannel.replace('_', ' ')})`,
-      });
+      const saved = await createOfflineOrder(
+        {
+          customerName: customerName.trim() || 'Walk-in Customer',
+          phone: customerPhone.trim() || '+234-Walk-In',
+          state: 'Lagos',
+          city: salesChannel === 'walk_in' ? 'Store Counter' : salesChannel,
+          items: [
+            {
+              productId: selectedProduct.id,
+              quantity: cleanQty,
+              price: cleanPrice,
+            },
+          ],
+          paymentMethod,
+          salesChannel,
+          notes: notes.trim() || `Manual Offline Sale (${salesChannel.replace('_', ' ')})`,
+        },
+        idempotencyKey
+      );
 
+      offlineIdempotencyKeyRef.current = null;
       await onRefreshData();
       setFeedback({
         type: 'success',

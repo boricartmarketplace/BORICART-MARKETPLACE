@@ -3,6 +3,12 @@ import { Mail, Phone, MapPin, Clock, MessageCircle, Send, CheckCircle2, ChevronD
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 import { StoreSettings } from '../types';
+import {
+  SUPPORT_EMAIL,
+  buildSupportTelHref,
+  resolveSupportPhoneDisplay,
+  resolveSupportWhatsAppNumber,
+} from '../constants/supportConfig';
 
 interface ContactPageProps {
   whatsappNumber?: string;
@@ -16,9 +22,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   settings,
 }) => {
   const content = settings?.pagesContent;
-  const whatsappNumber = settings?.whatsappNumber || propWhatsapp || '+2348140008921';
-  const supportEmail = settings?.supportEmail || propEmail || 'support@boricart.com';
-  const supportPhone = settings?.supportPhone || '+234 814 000 8921';
+  const whatsappNumber = resolveSupportWhatsAppNumber(settings?.whatsappNumber || propWhatsapp);
+  const supportEmail = settings?.supportEmail || propEmail || SUPPORT_EMAIL;
+  const supportPhone = resolveSupportPhoneDisplay(settings?.supportPhone);
   const officeAddress = settings?.officeAddress || content?.officeAddress || '100% Online Store • Nationwide Dispatch Across All 36 States & FCT Abuja';
   const businessHours = content?.businessHours || 'Monday – Saturday: 8:00 AM – 7:00 PM | Sunday: 10:00 AM – 4:00 PM';
   const eyebrow = content?.contactEyebrow || 'Get in Touch';
@@ -143,7 +149,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               </div>
               <div>
                 <h4 className="text-sm font-bold text-[#333333]">{phoneLabel}</h4>
-                <p className="text-xs text-gray-500 mt-0.5">{supportPhone || whatsappNumber}</p>
+                <a
+                  href={buildSupportTelHref(supportPhone || whatsappNumber)}
+                  className="text-xs text-gray-700 hover:text-[#D98200] font-semibold mt-0.5 inline-block tabular-nums"
+                >
+                  {supportPhone}
+                </a>
                 <p className="text-[11px] text-gray-400">{phoneSubtext}</p>
               </div>
             </div>

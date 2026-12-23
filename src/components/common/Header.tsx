@@ -19,8 +19,14 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useWishlist } from '../../context/WishlistContext';
 import { Category, Product, StoreSettings } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, FREE_DELIVERY_THRESHOLD } from '../../firebase/services';
 import { trackSearch } from '../../services/pixelService';
+import {
+  SUPPORT_WHATSAPP_NUMBER,
+  buildSupportTelHref,
+  buildSupportWhatsAppUrl,
+  resolveSupportPhoneDisplay,
+} from '../../constants/supportConfig';
 
 interface HeaderProps {
   categories: Category[];
@@ -37,7 +43,7 @@ export const Header: React.FC<HeaderProps> = ({
   products,
   currentRoute,
   onNavigate,
-  whatsappNumber = '+2348140008921',
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
   settings,
   onOpenSearchModal,
 }) => {
@@ -109,18 +115,18 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white shadow-2xs">
       {/* 1. Top Announcement Bar (Exact layout from reference screenshot) */}
-      <div className="bg-[#121212] text-white text-[11px] sm:text-xs py-2 px-4 border-b border-gray-800">
+      <div className="bg-[#111111] text-white text-[11px] sm:text-xs py-2 px-4 border-b border-neutral-800">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4 sm:gap-6 overflow-hidden">
-            <div className="flex items-center gap-1.5 text-gray-200">
+            <div className="flex items-center gap-1.5 text-neutral-200">
               <Truck className="w-3.5 h-3.5 text-[#F5A623]" />
-              <span className="font-medium whitespace-nowrap">
-                Nationwide Doorstep Delivery (All 36 States + FCT) • FREE Above {formatNaira(settings?.freeDeliveryThreshold ?? 15000)}
+              <span className="font-medium whitespace-nowrap tabular-nums">
+                Free Delivery on Bundles &amp; Orders {formatNaira(settings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD)}+
               </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 text-gray-200">
               <ShieldCheck className="w-3.5 h-3.5 text-[#F5A623]" />
-              <span className="font-medium whitespace-nowrap">Secure & Trusted Store</span>
+              <span className="font-medium whitespace-nowrap">Secure &amp; Trusted Store</span>
             </div>
             <div className="hidden lg:flex items-center gap-1.5 text-gray-200">
               <Headphones className="w-3.5 h-3.5 text-[#F5A623]" />
@@ -128,17 +134,25 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Center Rotating Tagline in pill (Section 2) */}
+          {/* Center Tagline */}
           <div className="hidden xl:flex items-center">
-            <div className="bg-[#F5A623]/20 border border-[#F5A623]/40 text-[#F5A623] px-3 py-0.5 rounded-full text-[11px] font-bold animate-pulse">
+            <span className="text-[#F5A623] text-[11px] font-semibold">
               {announcements[currentAnnouncementIdx]}
-            </div>
+            </span>
           </div>
 
-          {/* Social Icons & WhatsApp */}
+          {/* Call & Social Icons & WhatsApp */}
           <div className="flex items-center gap-3 text-gray-400">
             <a
-              href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}`}
+              href={buildSupportTelHref(settings?.supportPhone || whatsappNumber)}
+              className="hidden sm:inline-flex items-center gap-1 text-gray-300 hover:text-[#F5A623] transition-colors font-medium tabular-nums"
+              title="Call Customer Support"
+            >
+              <Phone className="w-3 h-3 text-[#F5A623]" />
+              <span>{resolveSupportPhoneDisplay(settings?.supportPhone)}</span>
+            </a>
+            <a
+              href={buildSupportWhatsAppUrl(whatsappNumber)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-gray-300 hover:text-[#25D366] transition-colors"
@@ -181,10 +195,10 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex items-center lg:hidden">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 -ml-1.5 text-gray-700 hover:text-[#F5A623] transition-colors"
+              className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-neutral-800 hover:bg-neutral-100 hover:text-[#111111] transition-colors cursor-pointer"
               aria-label="Toggle menu"
             >
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
 
@@ -337,13 +351,13 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Wishlist */}
             <button
               onClick={() => onNavigate('shop')}
-              className="relative flex items-center gap-1.5 text-xs font-bold text-gray-800 hover:text-[#F5A623] transition-colors"
+              className="relative flex items-center gap-1.5 h-10 px-1.5 text-xs font-semibold text-neutral-800 hover:text-[#D98200] transition-colors cursor-pointer"
               title="View Wishlist"
             >
               <div className="relative">
-                <Heart className="w-5 h-5 text-gray-700 hover:fill-[#F5A623] hover:text-[#F5A623]" />
+                <Heart className="w-5 h-5 text-neutral-700 hover:fill-[#F5A623] hover:text-[#F5A623]" />
                 {wishlistCount > 0 && (
-                  <span className="absolute -top-1.5 -right-2 bg-[#F5A623] text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center">
+                  <span className="absolute -top-1.5 -right-2 bg-[#F5A623] text-[#111111] text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center tabular-nums">
                     {wishlistCount}
                   </span>
                 )}
@@ -351,21 +365,21 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden lg:inline">Wishlist</span>
             </button>
 
-            {/* Shopping Cart (with exact icon and badge) */}
+            {/* Shopping Cart */}
             <button
               onClick={() => setIsCartOpen(true)}
-              className="flex items-center gap-2 text-xs font-bold text-gray-800 hover:text-[#F5A623] transition-colors relative"
+              className="flex items-center gap-2.5 h-10 px-2 rounded-full hover:bg-neutral-100 text-xs font-semibold text-neutral-800 transition-colors relative cursor-pointer"
               aria-label="View shopping cart"
             >
               <div className="relative">
-                <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6 text-gray-700" />
-                <span className="absolute -top-1.5 -right-2 bg-[#F5A623] text-black font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center shadow-xs">
+                <ShoppingBag className="w-5 h-5 sm:w-5 sm:h-5 text-neutral-800" />
+                <span className="absolute -top-1.5 -right-2 bg-[#F5A623] text-[#111111] font-bold text-[10px] w-4 h-4 rounded-full flex items-center justify-center tabular-nums">
                   {totalItems}
                 </span>
               </div>
-              <div className="hidden lg:flex flex-col text-left -space-y-0.5">
-                <span className="text-[10px] text-gray-400 font-semibold uppercase">Cart</span>
-                <span className="text-xs font-extrabold text-[#111111]">{formatNaira(subtotal)}</span>
+              <div className="hidden lg:flex flex-col text-left -space-y-0.5 tabular-nums">
+                <span className="text-[10px] text-neutral-500 font-medium">Cart</span>
+                <span className="text-xs font-bold text-[#111111]">{formatNaira(subtotal)}</span>
               </div>
             </button>
           </div>
@@ -484,10 +498,9 @@ export const Header: React.FC<HeaderProps> = ({
 
             {/* Right: Cash on Delivery & Direct WhatsApp Notice */}
             <div className="flex items-center gap-4 text-xs">
-              <div className="flex items-center gap-1.5 text-gray-600 bg-amber-50/70 border border-amber-200/60 px-3 py-1.5 rounded-xl font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{settings?.pagesContent?.headerCodBadge || 'Cash on Delivery Available'}</span>
-              </div>
+              <span className="text-gray-700 font-semibold whitespace-nowrap">
+                {settings?.pagesContent?.headerCodBadge || 'Pay on Delivery (Eligible Locations)'}
+              </span>
             </div>
           </div>
         </div>
@@ -524,40 +537,58 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
 
-              <div className="space-y-3 text-sm font-bold text-gray-800">
+              <div className="space-y-1.5 text-sm font-semibold text-[#111111]">
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
                     onNavigate('home');
                   }}
-                  className="w-full text-left py-2 hover:text-[#F5A623]"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
                 >
                   Home
                 </button>
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
+                    onNavigate('shop', { filter: 'single' });
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
+                >
+                  Single Offers
+                </button>
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onNavigate('shop', { filter: 'bundle' });
+                  }}
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-amber-50 text-[#B45309] transition-colors cursor-pointer"
+                >
+                  Bundle Offers
+                </button>
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
                     onNavigate('shop');
                   }}
-                  className="w-full text-left py-2 hover:text-[#F5A623]"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
                 >
                   Shop All Products
                 </button>
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    onNavigate('shop', { filter: 'deals' });
+                    onNavigate('delivery-policy');
                   }}
-                  className="w-full text-left py-2 hover:text-[#F5A623] text-[#D98200]"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
                 >
-                  Deals & Special Offers
+                  Delivery Policy
                 </button>
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
                     onNavigate('about');
                   }}
-                  className="w-full text-left py-2 hover:text-[#F5A623]"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
                 >
                   About Us
                 </button>
@@ -566,7 +597,7 @@ export const Header: React.FC<HeaderProps> = ({
                     setMobileMenuOpen(false);
                     onNavigate('contact');
                   }}
-                  className="w-full text-left py-2 hover:text-[#F5A623]"
+                  className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-neutral-100 transition-colors cursor-pointer"
                 >
                   Contact
                 </button>
@@ -593,8 +624,25 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </div>
 
-            {isAdmin && (
-              <div className="pt-6 border-t border-gray-100 space-y-2">
+            <div className="pt-6 border-t border-gray-100 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <a
+                  href={buildSupportTelHref(settings?.supportPhone || whatsappNumber)}
+                  className="inline-flex items-center gap-1.5 font-semibold text-gray-800 hover:text-[#D98200] tabular-nums"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#F5A623]" />
+                  <span>{resolveSupportPhoneDisplay(settings?.supportPhone)}</span>
+                </a>
+                <a
+                  href={buildSupportWhatsAppUrl(whatsappNumber)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-emerald-700 hover:underline"
+                >
+                  WhatsApp
+                </a>
+              </div>
+              {isAdmin && (
                 <button
                   onClick={() => {
                     setMobileMenuOpen(false);
@@ -604,8 +652,8 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   Go to Admin Dashboard
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

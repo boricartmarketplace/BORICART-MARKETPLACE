@@ -15,10 +15,19 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCart } from '../context/CartContext';
-import { formatNaira, createOrder, evaluateCartDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
+import {
+  formatNaira,
+  createPublicOrder,
+  generateClientRequestId,
+  evaluateCartDeliveryPolicy,
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+  PRODUCT_IMAGE_FALLBACK,
+} from '../firebase/services';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
-import { Order, StoreSettings } from '../types';
-import { trackInitiateCheckout, trackPurchase, getAdAttribution } from '../services/pixelService';
+import { StoreSettings } from '../types';
+import { trackInitiateCheckout, trackLead, getAdAttribution } from '../services/pixelService';
+import { AbandonedRecoveryConsent } from '../components/common/AbandonedRecoveryConsent';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 
 interface CheckoutPageProps {
@@ -30,7 +39,7 @@ interface CheckoutPageProps {
 
 export const CheckoutPage: React.FC<CheckoutPageProps> = ({
   onNavigate,
-  deliveryFee: _deliveryFee = 2500,
+  deliveryFee: _deliveryFee = STANDARD_SINGLE_DELIVERY_FEE,
   freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
   settings,
 }) => {
@@ -48,6 +57,7 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const idempotencyKeyRef = React.useRef<string | null>(null);
 
   const deliveryPolicy = evaluateCartDeliveryPolicy(
     items,
@@ -114,46 +124,42 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
 
     try {
       const attribution = getAdAttribution();
-      const orderPayload = {
-        customerName: formData.fullName.trim(),
-        phone: formData.phone.trim(),
-        email: formData.email.trim() || undefined,
-        state: formData.state,
-        city: formData.city.trim(),
-        deliveryAddress: formData.address.trim(),
-        items: items.map((item) => ({
-          productId: item.product.id,
-          productName: item.product.name,
-          productImage: item.product.mainImage,
-          price: item.product.promotionalPrice || item.product.regularPrice,
-          quantity: item.quantity,
-          sku: item.product.sku,
-        })),
-        subtotal,
-        deliveryFee: effectiveDeliveryFee,
-        deliveryMode: deliveryPolicy.deliveryMode,
-        totalAmount: grandTotal,
-        notes: [
-          `Delivery Arrangement: ${deliveryPolicy.shortLabel}`,
-          formData.notes.trim(),
-        ]
-          .filter(Boolean)
-          .join(' | '),
-        utmSource: attribution?.utmSource,
-        utmMedium: attribution?.utmMedium,
-        utmCampaign: attribution?.utmCampaign,
-        utmContent: attribution?.utmContent,
-        utmTerm: attribution?.utmTerm,
-        fbclid: attribution?.fbclid,
-        ttclid: attribution?.ttclid,
-        gclid: attribution?.gclid,
-      };
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = await generateClientRequestId('chk');
+      }
 
-      const savedOrder = await createOrder(orderPayload);
+      const result = await createPublicOrder(
+        {
+          customerName: formData.fullName.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim() || undefined,
+          state: formData.state,
+          city: formData.city.trim(),
+          deliveryAddress: formData.address.trim(),
+          items: items.map((item) => ({
+            productId: item.product.id,
+            quantity: item.quantity,
+          })),
+          notes: formData.notes.trim() || undefined,
+          utmSource: attribution?.utmSource,
+          utmMedium: attribution?.utmMedium,
+          utmCampaign: attribution?.utmCampaign,
+          utmContent: attribution?.utmContent,
+          utmTerm: attribution?.utmTerm,
+          fbclid: attribution?.fbclid,
+          ttclid: attribution?.ttclid,
+          gclid: attribution?.gclid,
+        },
+        idempotencyKeyRef.current
+      );
+
+      const savedOrder = result.order;
+      idempotencyKeyRef.current = null;
 
       // Trigger festive celebration confetti
       try {
@@ -170,15 +176,21 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
       // Clear shopping cart
       clearCart();
 
-      // Trigger Pixel Purchase Event across Facebook, Google, TikTok, Pinterest
-      trackPurchase(savedOrder);
+      // Trigger Pixel Lead Event EXACTLY ONCE for qualified COD submission (Purchase fires only when paid/delivered)
+      trackLead(savedOrder, undefined, { isDuplicate: result.duplicate });
 
-      // Navigate to order confirmation
-      onNavigate('order-confirmation', { order: savedOrder, orderId: savedOrder.id });
+      // Navigate to order confirmation with one-time lookup proof
+      onNavigate('order-confirmation', {
+        order: savedOrder,
+        orderId: savedOrder.id,
+        lookupToken: result.lookupToken,
+        isDuplicate: result.duplicate,
+      });
     } catch (err: any) {
       console.error('Order submission error:', err);
       setErrorMessage(
-        'Unable to process your order at this moment. Please check your internet connection or contact us on WhatsApp.'
+        err?.message ||
+          'Unable to process your order at this moment. Please check your internet connection or contact us on WhatsApp.'
       );
     } finally {
       setIsSubmitting(false);
@@ -448,6 +460,22 @@ export const CheckoutPage: React.FC<CheckoutPageProps> = ({
                 <span className="text-2xl font-black text-[#F5A623]">{formatNaira(grandTotal)}</span>
               </div>
             </div>
+
+            {/* Optional consent-based abandoned checkout follow-up */}
+            <AbandonedRecoveryConsent
+              formType="general_store"
+              customerName={formData.fullName}
+              phone={formData.phone}
+              state={formData.state}
+              productId={items[0]?.product.id}
+              productSlug={items[0]?.product.slug}
+              productName={
+                items.length === 1
+                  ? items[0].product.name
+                  : `${items[0]?.product.name || 'Order'} (+${items.length - 1} more)`
+              }
+              estimatedValue={grandTotal}
+            />
 
             {/* Submit Button */}
             <button

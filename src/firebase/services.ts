@@ -13,10 +13,32 @@ import {
   limit,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from './config';
+import { db, storage, auth, handleFirestoreError, OperationType } from './config';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminUser, AdminRole, PageVisit } from '../types';
-import { INITIAL_CATEGORIES, INITIAL_PRODUCTS, DEFAULT_SETTINGS, INITIAL_STAFF, INITIAL_ORDERS, DEFAULT_STATE_DELIVERY_FEES } from '../data/initialCatalog';
+import { INITIAL_CATEGORIES, INITIAL_PRODUCTS, DEFAULT_SETTINGS, DEFAULT_STATE_DELIVERY_FEES } from '../data/initialCatalog';
 import { upgradeUnmodifiedGenericProduct } from '../data/upgradedCatalogCopy';
+import {
+  resolveSupportPhoneDisplay,
+  resolveSupportWhatsAppNumber,
+} from '../constants/supportConfig';
+import {
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+  type DeliveryPolicyResult,
+  resolveLocationDeliveryFee,
+  evaluateDeliveryPolicy,
+  evaluateCartDeliveryPolicy,
+  calculateDeliveryFee,
+} from '../constants/deliveryPolicy';
+export {
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+  type DeliveryPolicyResult,
+  resolveLocationDeliveryFee,
+  evaluateDeliveryPolicy,
+  evaluateCartDeliveryPolicy,
+  calculateDeliveryFee,
+};
 
 // Collection references
 const PRODUCTS_COLLECTION = 'products';
@@ -26,17 +48,56 @@ const SETTINGS_COLLECTION = 'settings';
 const ADMINS_COLLECTION = 'admins';
 const VISITS_COLLECTION = 'visits';
 
-// Local storage keys for instant, resilient offline/online dual persistence
+// Local storage keys for non-sensitive public catalog/UI caches ONLY.
+// Customer orders and staff directories are NEVER stored in browser localStorage.
 const STORAGE_KEY_PRODUCTS = 'boricart_catalog_products';
 const STORAGE_KEY_CATEGORIES = 'boricart_catalog_categories';
 const STORAGE_KEY_SETTINGS = 'boricart_store_settings';
-const STORAGE_KEY_STAFF = 'boricart_staff_members';
-const STORAGE_KEY_ORDERS = 'boricart_customer_orders';
 const STORAGE_KEY_VISITS = 'boricart_page_visits';
 const STORAGE_KEY_VISITOR_ID = 'boricart_visitor_id';
 const STORAGE_KEY_SEEDED = 'boricart_database_seeded';
 const STORAGE_KEY_DELETED_PRODUCT_IDS = 'boricart_deleted_product_ids';
 const STORAGE_KEY_DELETED_CATEGORY_IDS = 'boricart_deleted_category_ids';
+
+const PRIVATE_PRODUCT_FIELDS = [
+  'costPrice',
+  'sourcingType',
+  'importedCostPrice',
+  'localCostPrice',
+  'adSpend',
+  'offlinePrice',
+  'offlineSoldCount',
+] as const;
+
+export function stripPrivateProductFields(product: Product): Product {
+  const copy: Record<string, any> = { ...product };
+  for (const field of PRIVATE_PRODUCT_FIELDS) {
+    delete copy[field];
+  }
+  return copy as Product;
+}
+
+export async function generateClientRequestId(prefix = 'req'): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `${prefix}-${crypto.randomUUID()}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Authentication required. Please sign in as authorized staff.');
+  }
+  const token = await user.getIdToken();
+  const headers = new Headers(init.headers || {});
+  headers.set('Authorization', `Bearer ${token}`);
+  return fetch(url, { ...init, headers });
+}
 
 // Cache to prevent duplicate auto-seeding
 let isSeedingInProgress = false;
@@ -86,223 +147,6 @@ export async function checkRemoteSeededStatus(): Promise<boolean> {
     // Firestore might be in rules/offline mode
   }
   return false;
-}
-
-export const FREE_DELIVERY_THRESHOLD = 15000;
-
-export interface DeliveryPolicyResult {
-  threshold: number;
-  deliveryMode: 'free_delivery' | 'self_arranged';
-  isEligibleForBoricartDelivery: boolean;
-  deliveryFee: number;
-  locationDeliveryFee: number;
-  originalLocationDeliveryFee?: number;
-  deliveryDiscountPercent?: number;
-  amountNeededForFreeDelivery: number;
-  shortLabel: string;
-  badgeLabel: string;
-  explanation: string;
-}
-
-/**
- * Resolves the customized delivery fee for a given Nigerian state and/or product override.
- */
-export function resolveLocationDeliveryFee(
-  state: string = '',
-  settings?: StoreSettings | null,
-  product?: Product | null
-): number {
-  if (
-    typeof product?.deliveryFeeOverride === 'number' &&
-    !Number.isNaN(product.deliveryFeeOverride) &&
-    product.deliveryFeeOverride >= 0
-  ) {
-    return product.deliveryFeeOverride;
-  }
-
-  const effectiveSettings = settings || DEFAULT_SETTINGS;
-  const normalizedState = (state || '').trim();
-  const stateFees = effectiveSettings.stateDeliveryFees || DEFAULT_STATE_DELIVERY_FEES;
-
-  if (
-    normalizedState &&
-    stateFees &&
-    typeof stateFees[normalizedState] === 'number' &&
-    !Number.isNaN(stateFees[normalizedState]) &&
-    stateFees[normalizedState] >= 0
-  ) {
-    return stateFees[normalizedState];
-  }
-
-  if (normalizedState === 'Lagos') {
-    if (typeof effectiveSettings.lagosDeliveryFee === 'number' && effectiveSettings.lagosDeliveryFee >= 0) {
-      return effectiveSettings.lagosDeliveryFee;
-    }
-    return effectiveSettings.deliveryFee ?? DEFAULT_STATE_DELIVERY_FEES['Lagos'] ?? 2000;
-  }
-
-  if (normalizedState && typeof DEFAULT_STATE_DELIVERY_FEES[normalizedState] === 'number') {
-    return (
-      effectiveSettings.nationwideDeliveryFee ??
-      DEFAULT_STATE_DELIVERY_FEES[normalizedState] ??
-      effectiveSettings.deliveryFee ??
-      2500
-    );
-  }
-
-  if (typeof effectiveSettings.nationwideDeliveryFee === 'number' && effectiveSettings.nationwideDeliveryFee >= 0) {
-    return effectiveSettings.nationwideDeliveryFee;
-  }
-
-  return effectiveSettings.deliveryFee ?? 2500;
-}
-
-/**
- * Evaluates Boricart's nationwide online doorstep delivery arrangement:
- * - Orders strictly above ₦15,000 (or marked 100% Free Delivery) qualify for Free Boricart Nationwide Doorstep Delivery (₦0).
- * - Supports adjustable delivery discounts per product or storewide:
- *   100% free (₦0), 50% free (pay 50%), 30% free (pay 70%), 90% free (pay 10% of delivery fee), or custom %.
- * - Otherwise applies the admin-configured location-based delivery fee for the selected Nigerian state (or product override).
- */
-export function evaluateDeliveryPolicy(
-  subtotal: number = 0,
-  settings?: StoreSettings | null,
-  product?: Product | null,
-  state: string = ''
-): DeliveryPolicyResult {
-  const effectiveSettings = settings || DEFAULT_SETTINGS;
-  const threshold =
-    effectiveSettings.freeDeliveryThreshold && effectiveSettings.freeDeliveryThreshold > 0
-      ? effectiveSettings.freeDeliveryThreshold
-      : FREE_DELIVERY_THRESHOLD;
-
-  const hasCustomProductFee =
-    typeof product?.deliveryFeeOverride === 'number' &&
-    !Number.isNaN(product.deliveryFeeOverride) &&
-    product.deliveryFeeOverride >= 0 &&
-    !product?.isFreeDelivery;
-
-  // Determine effective delivery discount percent (product setting takes priority over storewide adjustment)
-  const rawDiscountPct =
-    product?.isFreeDelivery
-      ? 100
-      : typeof product?.deliveryDiscountPercent === 'number' && !Number.isNaN(product.deliveryDiscountPercent)
-      ? product.deliveryDiscountPercent
-      : !hasCustomProductFee &&
-        typeof effectiveSettings.deliveryDiscountPercent === 'number' &&
-        !Number.isNaN(effectiveSettings.deliveryDiscountPercent)
-      ? effectiveSettings.deliveryDiscountPercent
-      : 0;
-  const discountPct = Math.max(0, Math.min(100, Math.round(rawDiscountPct)));
-
-  const baseLocationFee = resolveLocationDeliveryFee(state, effectiveSettings, product);
-  const adjustedFee =
-    discountPct >= 100
-      ? 0
-      : discountPct > 0
-      ? Math.round(baseLocationFee * ((100 - discountPct) / 100))
-      : baseLocationFee;
-
-  const qualifiesForFreeDelivery =
-    Boolean(product?.isFreeDelivery) ||
-    discountPct >= 100 ||
-    (!hasCustomProductFee && subtotal > threshold);
-
-  if (qualifiesForFreeDelivery) {
-    return {
-      threshold,
-      deliveryMode: 'free_delivery',
-      isEligibleForBoricartDelivery: true,
-      deliveryFee: 0,
-      locationDeliveryFee: 0,
-      originalLocationDeliveryFee: baseLocationFee,
-      deliveryDiscountPercent: 100,
-      amountNeededForFreeDelivery: 0,
-      shortLabel: '100% FREE Nationwide Doorstep Delivery',
-      badgeLabel:
-        product?.isFreeDelivery || discountPct >= 100
-          ? '100% Free Nationwide Doorstep Delivery'
-          : `Free Nationwide Delivery Unlocked (Above ₦${threshold.toLocaleString('en-NG')})`,
-      explanation:
-        product?.isFreeDelivery || discountPct >= 100
-          ? 'This product includes 100% FREE Boricart Nationwide Doorstep Delivery anywhere in Nigeria.'
-          : `Your order exceeds ₦${threshold.toLocaleString('en-NG')} and qualifies for FREE Boricart Nationwide Doorstep Delivery to your address.`,
-    };
-  }
-
-  const amountNeeded = Math.max(1, threshold + 1 - Math.max(0, subtotal));
-  const deliveryFee = adjustedFee;
-  const formattedState = (state || '').trim();
-  const locationLabel = formattedState ? `${formattedState} Doorstep` : 'Nationwide Doorstep';
-  const discountTag =
-    discountPct === 90
-      ? 'Pay Only 10% of Delivery Fee (90% Free)'
-      : discountPct > 0
-      ? `${discountPct}% Free Delivery`
-      : '';
-
-  return {
-    threshold,
-    deliveryMode: 'self_arranged',
-    isEligibleForBoricartDelivery: false,
-    deliveryFee,
-    locationDeliveryFee: adjustedFee,
-    originalLocationDeliveryFee: baseLocationFee,
-    deliveryDiscountPercent: discountPct,
-    amountNeededForFreeDelivery: amountNeeded,
-    shortLabel:
-      deliveryFee > 0
-        ? discountTag
-          ? `${locationLabel} Delivery — ${discountTag} (₦${deliveryFee.toLocaleString('en-NG')})`
-          : `${locationLabel} Delivery (₦${deliveryFee.toLocaleString('en-NG')})`
-        : `${locationLabel} Delivery`,
-    badgeLabel:
-      deliveryFee > 0
-        ? discountTag
-          ? `${discountTag} • ${locationLabel}: ₦${deliveryFee.toLocaleString('en-NG')} (was ₦${baseLocationFee.toLocaleString('en-NG')})`
-          : `${locationLabel} Delivery: ₦${deliveryFee.toLocaleString('en-NG')} • Free > ₦${threshold.toLocaleString('en-NG')}`
-        : `Orders ≤ ₦${threshold.toLocaleString('en-NG')}: ${locationLabel} Delivery`,
-    explanation:
-      deliveryFee > 0
-        ? discountTag
-          ? `${discountTag} applied! ${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is only ₦${deliveryFee.toLocaleString('en-NG')} (instead of ₦${baseLocationFee.toLocaleString('en-NG')}). Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) for 100% FREE delivery!`
-          : `${formattedState ? `Doorstep delivery to ${formattedState}` : 'Nationwide doorstep delivery'} is ₦${deliveryFee.toLocaleString('en-NG')} for orders ≤ ₦${threshold.toLocaleString('en-NG')}. Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to unlock FREE Nationwide Doorstep Delivery!`
-        : `We bring your order right to your doorstep nationwide! Add ₦${amountNeeded.toLocaleString('en-NG')} more (above ₦${threshold.toLocaleString('en-NG')}) to enjoy FREE Nationwide Doorstep Delivery.`,
-  };
-}
-
-/**
- * Evaluates delivery policy for a multi-item cart, picking the most generous
- * delivery rule among the cart items (e.g. if an item offers 100%, 50%, 30%, or 90% free delivery).
- */
-export function evaluateCartDeliveryPolicy(
-  items: Array<{ product: Product; quantity: number }>,
-  subtotal: number = 0,
-  settings?: StoreSettings | null,
-  state: string = ''
-): DeliveryPolicyResult {
-  if (!items || items.length === 0) {
-    return evaluateDeliveryPolicy(subtotal, settings, null, state);
-  }
-  let bestPolicy: DeliveryPolicyResult | null = null;
-  for (const item of items) {
-    const candidate = evaluateDeliveryPolicy(subtotal, settings, item.product, state);
-    if (!bestPolicy || candidate.deliveryFee < bestPolicy.deliveryFee) {
-      bestPolicy = candidate;
-    }
-  }
-  return bestPolicy || evaluateDeliveryPolicy(subtotal, settings, null, state);
-}
-
-// Calculate location-based dynamic delivery fee respecting > ₦15,000 Free Delivery and customized state rates
-export function calculateDeliveryFee(
-  state: string = '',
-  settings?: StoreSettings | null,
-  subtotal: number = 0,
-  product?: Product | null
-): number {
-  const policy = evaluateDeliveryPolicy(subtotal, settings, product, state);
-  return policy.deliveryFee;
 }
 
 // Format Nigerian Naira currency
@@ -420,10 +264,71 @@ function setLocalCache<T>(key: string, data: T): void {
   }
 }
 
+// DEV-only short-lived session read-through cache to prevent quota exhaustion on frequent reloads/HMR.
+// Strictly disabled in production builds (import.meta.env.DEV === false) and invalidated immediately on any write.
+const DEV_READ_CACHE_TTL_MS = 10 * 60 * 1000;
+const DEV_READ_CACHE_SESSION_KEY = 'boricart_dev_read_timestamps';
+
+function readDevCacheTimestamps(): Record<string, number> {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return {};
+  try {
+    const raw = window.sessionStorage.getItem(DEV_READ_CACHE_SESSION_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function isDevReadCacheFresh(cacheKey: string): boolean {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return false;
+  const tsMap = readDevCacheTimestamps();
+  const ts = tsMap[cacheKey];
+  return typeof ts === 'number' && Date.now() - ts < DEV_READ_CACHE_TTL_MS;
+}
+
+function markDevReadCacheFresh(cacheKey: string): void {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return;
+  try {
+    const tsMap = readDevCacheTimestamps();
+    tsMap[cacheKey] = Date.now();
+    window.sessionStorage.setItem(DEV_READ_CACHE_SESSION_KEY, JSON.stringify(tsMap));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function invalidateDevReadCache(...cacheKeys: string[]): void {
+  if (!import.meta.env.DEV || typeof window === 'undefined') return;
+  try {
+    if (cacheKeys.length === 0) {
+      window.sessionStorage.removeItem(DEV_READ_CACHE_SESSION_KEY);
+      return;
+    }
+    const tsMap = readDevCacheTimestamps();
+    for (const k of cacheKeys) {
+      delete tsMap[k];
+    }
+    window.sessionStorage.setItem(DEV_READ_CACHE_SESSION_KEY, JSON.stringify(tsMap));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 // =================== PRODUCTS SERVICES ===================
 
-export async function getProducts(onlyPublished = true): Promise<Product[]> {
+export async function getProducts(onlyPublished = true, forceRefresh = false): Promise<Product[]> {
   const deletedIds = getDeletedProductIds();
+  const devCacheKey = onlyPublished ? 'products_pub' : 'products_all';
+
+  if (import.meta.env.DEV && !forceRefresh && isDevReadCacheFresh(devCacheKey)) {
+    const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS);
+    if (cached && cached.length > 0) {
+      const upgraded = cached
+        .map(upgradeUnmodifiedGenericProduct)
+        .filter((p) => !deletedIds.has(p.id) && (!p.slug || !deletedIds.has(p.slug)));
+      return onlyPublished ? upgraded.filter((p) => p.status === 'published') : upgraded;
+    }
+  }
 
   // Opportunistically sync remote tombstones
   try {
@@ -514,6 +419,7 @@ export async function getProducts(onlyPublished = true): Promise<Product[]> {
       setLocalCache(STORAGE_KEY_PRODUCTS, mergedCache);
     }
 
+    markDevReadCacheFresh(devCacheKey);
     return products;
   } catch (error) {
     console.warn('Network notice when loading products from Firestore, using local cache:', error);
@@ -614,48 +520,56 @@ export function subscribeToProduct(
   const unsubscribes: Array<() => void> = [];
 
   try {
-    const slugQuery = query(collection(db, PRODUCTS_COLLECTION), where('slug', '==', slugOrId));
-    const unsubSlug = onSnapshot(
-      slugQuery,
-      (snapshot) => {
-        if (!snapshot.empty) {
-          const docSnap = snapshot.docs[0];
-          const data = docSnap.data() as Omit<Product, 'id'>;
-          if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
-            onUpdate(null);
-            return;
-          }
-          const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
-          syncSingleToCache(freshProduct);
-          onUpdate(freshProduct);
-        }
-      },
-      (err) => {
-        console.warn('Live product slug listener notice:', err);
-      }
+    // Resolve cached product id first so we only attach ONE Firestore listener instead of two redundant listeners
+    const cached = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
+    const matchedCached = cached.find(
+      (p) => p.id === slugOrId || (p.slug && p.slug === slugOrId)
     );
-    unsubscribes.push(unsubSlug);
 
-    const docRef = doc(db, PRODUCTS_COLLECTION, slugOrId);
-    const unsubId = onSnapshot(
-      docRef,
-      (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data() as Omit<Product, 'id'>;
-          if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
-            onUpdate(null);
-            return;
+    if (matchedCached?.id) {
+      const docRef = doc(db, PRODUCTS_COLLECTION, matchedCached.id);
+      const unsubId = onSnapshot(
+        docRef,
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data() as Omit<Product, 'id'>;
+            if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
+              onUpdate(null);
+              return;
+            }
+            const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
+            syncSingleToCache(freshProduct);
+            onUpdate(freshProduct);
           }
-          const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
-          syncSingleToCache(freshProduct);
-          onUpdate(freshProduct);
+        },
+        (err) => {
+          console.warn('Live product id listener notice:', err);
         }
-      },
-      (err) => {
-        console.warn('Live product id listener notice:', err);
-      }
-    );
-    unsubscribes.push(unsubId);
+      );
+      unsubscribes.push(unsubId);
+    } else {
+      const slugQuery = query(collection(db, PRODUCTS_COLLECTION), where('slug', '==', slugOrId));
+      const unsubSlug = onSnapshot(
+        slugQuery,
+        (snapshot) => {
+          if (!snapshot.empty) {
+            const docSnap = snapshot.docs[0];
+            const data = docSnap.data() as Omit<Product, 'id'>;
+            if (deletedIds.has(docSnap.id) || (data.slug && deletedIds.has(data.slug))) {
+              onUpdate(null);
+              return;
+            }
+            const freshProduct: Product = upgradeUnmodifiedGenericProduct({ id: docSnap.id, ...data });
+            syncSingleToCache(freshProduct);
+            onUpdate(freshProduct);
+          }
+        },
+        (err) => {
+          console.warn('Live product slug listener notice:', err);
+        }
+      );
+      unsubscribes.push(unsubSlug);
+    }
   } catch (err) {
     console.warn('Could not attach live product listener:', err);
   }
@@ -872,6 +786,7 @@ export async function saveProduct(productData: Partial<Product> & { name: string
     filteredCache.unshift(productToSave);
   }
   setLocalCache(STORAGE_KEY_PRODUCTS, filteredCache);
+  invalidateDevReadCache('products_pub', 'products_all', 'categories');
 
   // 4. Immediately recalculate and sync category product counts
   await syncCategoryProductCounts();
@@ -880,14 +795,16 @@ export async function saveProduct(productData: Partial<Product> & { name: string
   try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('boricart:product_saved', { detail: productToSave }));
-      // Notify server for instant OpenGraph social media preview cards
-      fetch('/api/sync-product-meta', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(productToSave),
-      }).catch(() => {});
+      // Notify server for instant OpenGraph social media preview cards (authenticated staff only)
+      if (auth.currentUser) {
+        authFetch('/api/sync-product-meta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(stripPrivateProductFields(productToSave)),
+        }).catch(() => {});
+      }
     }
-  } catch (e) {
+  } catch {
     // ignore
   }
 
@@ -922,6 +839,7 @@ export async function deleteProduct(id: string): Promise<void> {
   // 2. Update local cache immediately
   const updated = cachedProducts.filter((p) => p.id !== id && p.slug !== id && (!slug || p.slug !== slug));
   setLocalCache(STORAGE_KEY_PRODUCTS, updated);
+  invalidateDevReadCache('products_pub', 'products_all', 'categories');
 
   // 3. Delete from Firestore
   try {
@@ -979,7 +897,12 @@ export async function syncCategoryProductCounts(): Promise<void> {
 
 // =================== CATEGORIES SERVICES ===================
 
-export async function getCategories(): Promise<Category[]> {
+export async function getCategories(forceRefresh = false): Promise<Category[]> {
+  if (import.meta.env.DEV && !forceRefresh && isDevReadCacheFresh('categories')) {
+    const cached = getLocalCache<Category[]>(STORAGE_KEY_CATEGORIES);
+    if (cached && cached.length > 0) return cached;
+  }
+
   try {
     const q = collection(db, CATEGORIES_COLLECTION);
     const snapshot = await getDocs(q);
@@ -999,6 +922,7 @@ export async function getCategories(): Promise<Category[]> {
 
     categories.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
     setLocalCache(STORAGE_KEY_CATEGORIES, categories);
+    markDevReadCacheFresh('categories');
     return categories;
   } catch (error) {
     console.warn('Error loading categories from Firestore, using cache:', error);
@@ -1031,6 +955,7 @@ export async function saveCategory(categoryData: Partial<Category> & { name: str
     cached.push(categoryToSave);
   }
   setLocalCache(STORAGE_KEY_CATEGORIES, cached);
+  invalidateDevReadCache('categories');
 
   try {
     const cleanPayload = stripUndefined(categoryToSave);
@@ -1045,6 +970,7 @@ export async function saveCategory(categoryData: Partial<Category> & { name: str
 export async function deleteCategory(id: string): Promise<void> {
   const cached = getLocalCache<Category[]>(STORAGE_KEY_CATEGORIES) || [...INITIAL_CATEGORIES];
   setLocalCache(STORAGE_KEY_CATEGORIES, cached.filter((c) => c.id !== id && c.slug !== id));
+  invalidateDevReadCache('categories');
 
   try {
     await deleteDoc(doc(db, CATEGORIES_COLLECTION, id));
@@ -1053,11 +979,66 @@ export async function deleteCategory(id: string): Promise<void> {
   }
 }
 
-// =================== ORDERS SERVICES ===================
+// =================== ORDERS SERVICES (SERVER-AUTHORITATIVE, NO LOCALSTORAGE PII) ===================
 
-async function fetchServerBackupOrders(): Promise<Order[]> {
+export interface PublicCheckoutItemInput {
+  productId: string;
+  quantity: number;
+  packageId?: string;
+  packageTitle?: string;
+}
+
+export interface PublicCheckoutPayload {
+  customerName: string;
+  phone: string;
+  whatsappNumber?: string;
+  email?: string;
+  state: string;
+  city: string;
+  deliveryAddress: string;
+  items: PublicCheckoutItemInput[];
+  notes?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  utmTerm?: string;
+  fbclid?: string;
+  ttclid?: string;
+  gclid?: string;
+}
+
+export interface PublicOrderSubmissionResult {
+  order: Order;
+  lookupToken?: string;
+  duplicate: boolean;
+}
+
+export interface PublicOrderLookupSummary {
+  orderNumber: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  paymentMethod: string;
+  deliveryMode?: 'free_delivery' | 'self_arranged';
+  state: string;
+  itemCount: number;
+  items: Array<{
+    productName: string;
+    quantity: number;
+    price: number;
+    packageTitle?: string;
+  }>;
+  subtotal: number;
+  deliveryFee: number;
+  totalAmount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+async function fetchServerOrders(): Promise<Order[]> {
+  if (!auth.currentUser) return [];
   try {
-    const res = await fetch('/api/orders', { cache: 'no-store' });
+    const res = await authFetch('/api/orders', { cache: 'no-store' });
     if (!res.ok) return [];
     const data = await res.json();
     return Array.isArray(data?.orders) ? (data.orders as Order[]) : [];
@@ -1096,73 +1077,189 @@ function mergeOrderLists(lists: Order[][]): Order[] {
   );
 }
 
-async function writeOrderToFirestoreWithRetry(id: string, cleanPayload: Record<string, any>): Promise<boolean> {
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      await setDoc(doc(db, ORDERS_COLLECTION, id), cleanPayload);
-      return true;
-    } catch (error) {
-      console.warn(`Firestore order write attempt ${attempt} failed:`, error);
-      if (attempt === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 600));
-      }
-    }
+/**
+ * Submits a public storefront Cash-on-Delivery order through the hardened server endpoint.
+ * Prices, delivery fees, status ('pending'), and paymentStatus ('unpaid') are computed server-side.
+ * Customer PII is NEVER written to localStorage or direct unauthenticated Firestore collections.
+ */
+export async function createPublicOrder(
+  payload: PublicCheckoutPayload,
+  idempotencyKey?: string
+): Promise<PublicOrderSubmissionResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
   }
-  return false;
-}
 
-async function writeOrderToServerBackup(cleanPayload: Record<string, any>): Promise<boolean> {
+  const res = await fetch('/api/orders/public', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...payload,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    }),
+  });
+
+  let body: any = null;
   try {
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cleanPayload),
-    });
-    return res.ok;
-  } catch (error) {
-    console.warn('Server backup order write failed:', error);
-    return false;
+    body = await res.json();
+  } catch {
+    body = null;
   }
+
+  if (!res.ok || !body?.order) {
+    throw new Error(
+      body?.error || 'Could not submit your order right now. Please check your connection and try again.'
+    );
+  }
+
+  const normalizedOrder: Order = {
+    ...body.order,
+    customerName: body.order.customerName || body.order.customerFirstName || 'Customer',
+    phone: '',
+    deliveryAddress: '',
+    items: Array.isArray(body.order.items) ? body.order.items : [],
+  };
+
+  return {
+    order: normalizedOrder,
+    lookupToken: typeof body.lookupToken === 'string' ? body.lookupToken : undefined,
+    duplicate: Boolean(body.duplicate),
+  };
 }
 
-export async function createOrder(
-  orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'updatedAt' | 'paymentMethod' | 'paymentStatus' | 'status'> & {
-    paymentMethod?: Order['paymentMethod'];
-    paymentStatus?: PaymentStatus;
-    status?: OrderStatus;
+/**
+ * Looks up minimal non-PII status details for an order using orderNumber + unguessable lookup token.
+ */
+export async function lookupPublicOrder(
+  orderNumber: string,
+  token: string
+): Promise<PublicOrderLookupSummary> {
+  const params = new URLSearchParams({
+    orderNumber: orderNumber.trim(),
+    token: token.trim(),
+  });
+  const res = await fetch(`/api/orders/lookup?${params.toString()}`, { cache: 'no-store' });
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
   }
-): Promise<Order> {
-  const id = `order-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const orderNumber = generateOrderNumber();
-  const now = new Date().toISOString();
+  if (!res.ok || !body?.order) {
+    throw new Error(body?.error || 'Order not found or invalid tracking token.');
+  }
+  return body.order as PublicOrderLookupSummary;
+}
 
-  const order: Order = {
-    id,
-    orderNumber,
-    customerName: orderData.customerName,
-    phone: orderData.phone,
+/**
+ * Creates a staff-recorded offline POS order via authenticated server endpoint.
+ * Cashier identity, COGS, ad spend, and net profit are computed strictly server-side.
+ */
+export async function createOfflineOrder(
+  orderData: {
+    customerName?: string;
+    phone?: string;
+    state?: string;
+    city?: string;
+    items: Array<{ productId: string; quantity: number; price: number }>;
+    paymentMethod?: 'cash' | 'pos_terminal' | 'bank_transfer' | 'split';
+    salesChannel?: 'walk_in' | 'offline_pos' | 'direct_whatsapp' | 'exhibition';
+    notes?: string;
+  },
+  idempotencyKey?: string
+): Promise<Order> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey;
+  }
+
+  const res = await authFetch('/api/orders', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      ...orderData,
+      channel: 'offline',
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    }),
+  });
+
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+
+  if (!res.ok || !body?.order) {
+    throw new Error(body?.error || 'Failed to record offline sale. Please verify your staff session.');
+  }
+
+  const savedOrder = body.order as Order;
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('boricart:order_created', { detail: savedOrder }));
+    }
+  } catch {
+    // ignore
+  }
+
+  return savedOrder;
+}
+
+/**
+ * Kept as a fail-closed compatibility wrapper: routes offline POS to authenticated endpoint
+ * and rejects legacy unauthenticated direct order writes.
+ */
+export async function createOrder(
+  orderData: Partial<Order> & { items: any[] }
+): Promise<Order> {
+  if (orderData.channel === 'offline') {
+    return createOfflineOrder({
+      customerName: orderData.customerName,
+      phone: orderData.phone,
+      state: orderData.state,
+      city: orderData.city,
+      items: orderData.items.map((i) => ({
+        productId: i.productId,
+        quantity: i.quantity,
+        price: i.price,
+      })),
+      paymentMethod:
+        orderData.paymentMethod === 'pos_terminal' ||
+        orderData.paymentMethod === 'bank_transfer' ||
+        orderData.paymentMethod === 'split'
+          ? orderData.paymentMethod
+          : 'cash',
+      salesChannel:
+        orderData.salesChannel === 'offline_pos' ||
+        orderData.salesChannel === 'direct_whatsapp' ||
+        orderData.salesChannel === 'exhibition'
+          ? orderData.salesChannel
+          : 'walk_in',
+      notes: orderData.notes,
+    });
+  }
+  const result = await createPublicOrder({
+    customerName: orderData.customerName || '',
+    phone: orderData.phone || '',
     whatsappNumber: orderData.whatsappNumber,
-    email: orderData.email || '',
-    state: orderData.state,
-    city: orderData.city,
-    deliveryAddress: orderData.deliveryAddress,
-    items: orderData.items,
-    subtotal: orderData.subtotal,
-    deliveryFee: orderData.deliveryFee,
-    totalAmount: orderData.totalAmount,
-    paymentMethod: orderData.paymentMethod || 'cash_on_delivery',
-    paymentStatus: orderData.paymentStatus || 'unpaid',
-    status: orderData.status || 'pending',
-    deliveryMode:
-      orderData.deliveryMode ||
-      (orderData.subtotal > FREE_DELIVERY_THRESHOLD ? 'free_delivery' : 'self_arranged'),
-    channel: orderData.channel || 'online',
-    salesChannel: orderData.salesChannel || (orderData.channel === 'offline' ? 'offline_pos' : 'online_store'),
-    cashierName: orderData.cashierName,
-    costAmount: orderData.costAmount,
-    adSpendAmount: orderData.adSpendAmount,
-    netProfit: orderData.netProfit,
-    notes: orderData.notes || '',
+    email: orderData.email,
+    state: orderData.state || '',
+    city: orderData.city || '',
+    deliveryAddress: orderData.deliveryAddress || '',
+    items: orderData.items.map((i) => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      packageId: (i as any).packageId,
+      packageTitle: i.packageTitle,
+    })),
+    notes: orderData.notes,
     utmSource: orderData.utmSource,
     utmMedium: orderData.utmMedium,
     utmCampaign: orderData.utmCampaign,
@@ -1171,189 +1268,57 @@ export async function createOrder(
     fbclid: orderData.fbclid,
     ttclid: orderData.ttclid,
     gclid: orderData.gclid,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const cleanPayload = stripUndefined(order);
-
-  // 1. Dual-write to BOTH Firestore (with automatic retry) AND Server Backup (/api/orders)
-  // This guarantees orders submitted from Facebook/Instagram/TikTok mobile in-app browsers
-  // or weak mobile networks are NEVER lost silently.
-  const [firestoreOk, serverOk] = await Promise.all([
-    writeOrderToFirestoreWithRetry(id, cleanPayload),
-    writeOrderToServerBackup(cleanPayload),
-  ]);
-
-  // CRITICAL: If BOTH remote stores failed, throw an error so the checkout UI tells the buyer
-  // to retry and NEVER fires a phantom Meta Purchase conversion for an unsaved order.
-  if (!firestoreOk && !serverOk) {
-    throw new Error(
-      'Could not save your order to our server. Please check your internet connection and tap Submit again.'
-    );
-  }
-
-  // 2. Cache locally once remote persistence is confirmed
-  const cachedOrders = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || [...INITIAL_ORDERS];
-  cachedOrders.unshift(order);
-  setLocalCache(STORAGE_KEY_ORDERS, cachedOrders);
-
-  // 3. Broadcast order creation event across components
-  try {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('boricart:order_created', { detail: order }));
-    }
-  } catch (e) {
-    console.warn('Order event dispatch notice:', e);
-  }
-
-  // 4. Update product stock counts (and offlineSoldCount for manual offline sales)
-  const syncProductInventoryOnSale = async () => {
-    const cachedProducts = getLocalCache<Product[]>(STORAGE_KEY_PRODUCTS) || [];
-    let cacheChanged = false;
-
-    await Promise.allSettled(
-      order.items.map(async (item) => {
-        // Update local cache immediately
-        const cachedIdx = cachedProducts.findIndex((p) => p.id === item.productId);
-        if (cachedIdx >= 0) {
-          const curProd = cachedProducts[cachedIdx];
-          const nextStock = Math.max(0, (curProd.stockQuantity || 0) - item.quantity);
-          const nextStatus: Product['stockStatus'] =
-            nextStock === 0 ? 'out_of_stock' : nextStock <= 5 ? 'low_stock' : 'in_stock';
-          const nextOfflineSold =
-            order.channel === 'offline'
-              ? (curProd.offlineSoldCount || 0) + item.quantity
-              : curProd.offlineSoldCount;
-          cachedProducts[cachedIdx] = {
-            ...curProd,
-            stockQuantity: nextStock,
-            stockStatus: nextStatus,
-            ...(nextOfflineSold !== undefined ? { offlineSoldCount: nextOfflineSold } : {}),
-            updatedAt: now,
-          };
-          cacheChanged = true;
-        }
-
-        if (!firestoreOk) return;
-        try {
-          const prodRef = doc(db, PRODUCTS_COLLECTION, item.productId);
-          const prodSnap = await getDoc(prodRef);
-          if (prodSnap.exists()) {
-            const pData = prodSnap.data();
-            const currentStock = pData.stockQuantity || 0;
-            const newStock = Math.max(0, currentStock - item.quantity);
-            const newStatus = newStock === 0 ? 'out_of_stock' : newStock <= 5 ? 'low_stock' : 'in_stock';
-            const updateFields: Record<string, any> = {
-              stockQuantity: newStock,
-              stockStatus: newStatus,
-              updatedAt: now,
-            };
-            if (order.channel === 'offline') {
-              updateFields.offlineSoldCount = (pData.offlineSoldCount || 0) + item.quantity;
-            }
-            await updateDoc(prodRef, updateFields);
-          }
-        } catch (e) {
-          console.warn('Could not update stock for item:', item.productId, e);
-        }
-      })
-    );
-
-    if (cacheChanged) {
-      setLocalCache(STORAGE_KEY_PRODUCTS, cachedProducts);
-    }
-  };
-
-  if (order.channel === 'offline') {
-    await syncProductInventoryOnSale();
-  } else {
-    void syncProductInventoryOnSale();
-  }
-
-  return order;
+  });
+  return result.order;
 }
 
 export async function getOrders(): Promise<Order[]> {
+  if (!auth.currentUser) {
+    return [];
+  }
+
   const [firestoreResult, serverResult] = await Promise.allSettled([
     getDocs(collection(db, ORDERS_COLLECTION)),
-    fetchServerBackupOrders(),
+    fetchServerOrders(),
   ]);
 
   const firestoreOrders: Order[] = [];
-  const firestoreIds = new Set<string>();
   if (firestoreResult.status === 'fulfilled') {
     firestoreResult.value.forEach((docSnap) => {
-      const ord = { id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) };
-      firestoreOrders.push(ord);
-      firestoreIds.add(docSnap.id);
+      firestoreOrders.push({ id: docSnap.id, ...(docSnap.data() as Omit<Order, 'id'>) });
     });
-  } else {
-    console.warn('Error fetching orders from Firestore:', firestoreResult.reason);
   }
 
   const serverOrders: Order[] = serverResult.status === 'fulfilled' ? serverResult.value : [];
-
-  // Silently backfill any server-backup orders that were blocked from reaching Firestore on the buyer's device
-  if (firestoreResult.status === 'fulfilled' && serverOrders.length > 0) {
-    for (const sOrder of serverOrders) {
-      if (sOrder.id && !firestoreIds.has(sOrder.id)) {
-        setDoc(doc(db, ORDERS_COLLECTION, sOrder.id), stripUndefined(sOrder)).catch(() => {
-          // Ignore silent backfill failure
-        });
-      }
-    }
-  }
-
-  const remoteCount = firestoreOrders.length + serverOrders.length;
-  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-
-  const merged =
-    remoteCount > 0
-      ? mergeOrderLists([serverOrders, firestoreOrders])
-      : mergeOrderLists([cached]);
-
-  setLocalCache(STORAGE_KEY_ORDERS, merged);
-  return merged;
+  return mergeOrderLists([serverOrders, firestoreOrders]);
 }
 
 export function subscribeToOrders(onUpdate: (orders: Order[]) => void): () => void {
+  if (!auth.currentUser) {
+    onUpdate([]);
+    return () => {};
+  }
+
   let latestFirestoreOrders: Order[] = [];
   let latestServerOrders: Order[] = [];
-  let hasFirestoreSnapshot = false;
   let stopped = false;
 
   const emitMerged = () => {
     if (stopped) return;
-    const merged = mergeOrderLists([latestServerOrders, latestFirestoreOrders]);
-    setLocalCache(STORAGE_KEY_ORDERS, merged);
-    onUpdate(merged);
+    onUpdate(mergeOrderLists([latestServerOrders, latestFirestoreOrders]));
   };
 
   const syncServerOrders = async () => {
-    const serverOrders = await fetchServerBackupOrders();
+    const serverOrders = await fetchServerOrders();
     if (stopped) return;
     latestServerOrders = serverOrders;
-
-    // Backfill any server-only orders into Firestore once snapshot is active
-    if (hasFirestoreSnapshot && serverOrders.length > 0) {
-      const fsIds = new Set(latestFirestoreOrders.map((o) => o.id));
-      for (const sOrder of serverOrders) {
-        if (sOrder.id && !fsIds.has(sOrder.id)) {
-          setDoc(doc(db, ORDERS_COLLECTION, sOrder.id), stripUndefined(sOrder)).catch(() => {});
-        }
-      }
-    }
-
     emitMerged();
   };
 
-  // Real-time Firestore listener
   const unsubFirestore = onSnapshot(
     collection(db, ORDERS_COLLECTION),
     (snapshot) => {
       if (stopped) return;
-      hasFirestoreSnapshot = true;
       latestFirestoreOrders = snapshot.docs.map((docSnap) => ({
         id: docSnap.id,
         ...(docSnap.data() as Omit<Order, 'id'>),
@@ -1361,13 +1326,15 @@ export function subscribeToOrders(onUpdate: (orders: Order[]) => void): () => vo
       emitMerged();
     },
     (err) => {
-      console.warn('Firestore orders real-time listener notice:', err);
+      console.warn('Firestore orders real-time listener notice:', err?.message || err);
     }
   );
 
-  // Initial server backup fetch + lightweight 15-second sync for server-only fallback orders
-  syncServerOrders();
-  const pollTimer = setInterval(syncServerOrders, 15000);
+  void syncServerOrders();
+  const pollTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    void syncServerOrders();
+  }, 15000);
 
   return () => {
     stopped = true;
@@ -1377,6 +1344,7 @@ export function subscribeToOrders(onUpdate: (orders: Order[]) => void): () => vo
 }
 
 export async function getOrderById(id: string): Promise<Order | null> {
+  if (!auth.currentUser) return null;
   try {
     const docRef = doc(db, ORDERS_COLLECTION, id);
     const docSnap = await getDoc(docRef);
@@ -1387,12 +1355,8 @@ export async function getOrderById(id: string): Promise<Order | null> {
     console.warn('Error getting order by id from Firestore:', error);
   }
 
-  const serverOrders = await fetchServerBackupOrders();
-  const fromServer = serverOrders.find((o) => o.id === id || o.orderNumber === id);
-  if (fromServer) return fromServer;
-
-  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-  return cached.find((o) => o.id === id || o.orderNumber === id) || null;
+  const serverOrders = await fetchServerOrders();
+  return serverOrders.find((o) => o.id === id || o.orderNumber === id) || null;
 }
 
 export async function updateOrderStatus(
@@ -1400,85 +1364,113 @@ export async function updateOrderStatus(
   status: OrderStatus,
   paymentStatus?: PaymentStatus
 ): Promise<void> {
-  const now = new Date().toISOString();
+  const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status, ...(paymentStatus ? { paymentStatus } : {}) }),
+  });
 
-  // Update local cache immediately
-  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-  const target = cached.find((o) => o.id === orderId);
-  if (target) {
-    target.status = status;
-    if (paymentStatus) {
-      target.paymentStatus = paymentStatus;
+  if (!res.ok) {
+    let message = `Unable to update order status (${res.status}).`;
+    try {
+      const errBody = await res.json();
+      if (typeof errBody?.error === 'string') message = errBody.error;
+    } catch {
+      // keep default
     }
-    target.updatedAt = now;
-    setLocalCache(STORAGE_KEY_ORDERS, cached);
+    throw new Error(message);
   }
 
-  const updatePayload: Record<string, any> = {
-    status,
-    updatedAt: now,
-  };
-  if (paymentStatus) {
-    updatePayload.paymentStatus = paymentStatus;
+  // Keep Firestore copy in sync if rules permit (non-fatal if order lives only in server store)
+  try {
+    const updatePayload: Record<string, any> = {
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+    if (paymentStatus) updatePayload.paymentStatus = paymentStatus;
+    await updateDoc(doc(db, ORDERS_COLLECTION, orderId), updatePayload);
+  } catch {
+    // Server store is already updated authoritatively
   }
-
-  // Update in BOTH Firestore and server backup
-  await Promise.allSettled([
-    updateDoc(doc(db, ORDERS_COLLECTION, orderId), updatePayload).catch((error) => {
-      console.warn('Error updating order status in Firestore:', error);
-    }),
-    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, paymentStatus }),
-    }).catch((error) => {
-      console.warn('Error updating order status in server backup:', error);
-    }),
-  ]);
 }
 
 export async function deleteOrder(orderId: string): Promise<void> {
-  // Remove from local cache
-  const cached = getLocalCache<Order[]>(STORAGE_KEY_ORDERS) || INITIAL_ORDERS;
-  const filtered = cached.filter((o) => o.id !== orderId);
-  setLocalCache(STORAGE_KEY_ORDERS, filtered);
+  const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+    method: 'DELETE',
+  });
 
-  // Delete from BOTH Firestore and server backup
-  await Promise.allSettled([
-    deleteDoc(doc(db, ORDERS_COLLECTION, orderId)).catch((error) => {
-      console.warn('Error deleting order in Firestore:', error);
-    }),
-    fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
-      method: 'DELETE',
-    }).catch((error) => {
-      console.warn('Error deleting order in server backup:', error);
-    }),
-  ]);
+  if (!res.ok) {
+    let message = `Unable to delete order (${res.status}).`;
+    try {
+      const errBody = await res.json();
+      if (typeof errBody?.error === 'string') message = errBody.error;
+    } catch {
+      // keep default
+    }
+    throw new Error(message);
+  }
+
+  try {
+    await deleteDoc(doc(db, ORDERS_COLLECTION, orderId));
+  } catch {
+    // Server store deletion already succeeded
+  }
 }
 
 // =================== SETTINGS SERVICES ===================
 
-export async function getStoreSettings(): Promise<StoreSettings> {
+function normalizeStoreSettings(data?: Partial<StoreSettings> | null): StoreSettings {
+  const merged = { ...DEFAULT_SETTINGS, ...(data || {}) };
+  const legacyFeeSet = new Set([0, 1500, 2000, 2500, 3000, 3500, 4000]);
+  const normalizedDeliveryFee =
+    !merged.deliveryFee || legacyFeeSet.has(merged.deliveryFee)
+      ? STANDARD_SINGLE_DELIVERY_FEE
+      : merged.deliveryFee;
+
+  return {
+    ...merged,
+    whatsappNumber: resolveSupportWhatsAppNumber(merged.whatsappNumber),
+    supportPhone: resolveSupportPhoneDisplay(merged.supportPhone),
+    deliveryFee: normalizedDeliveryFee,
+    lagosDeliveryFee: STANDARD_SINGLE_DELIVERY_FEE,
+    nationwideDeliveryFee: STANDARD_SINGLE_DELIVERY_FEE,
+    stateDeliveryFees: DEFAULT_STATE_DELIVERY_FEES,
+    freeDeliveryThreshold:
+      merged.freeDeliveryThreshold === 15000 || !merged.freeDeliveryThreshold || merged.freeDeliveryThreshold <= 0
+        ? FREE_DELIVERY_THRESHOLD
+        : merged.freeDeliveryThreshold,
+  };
+}
+
+export async function getStoreSettings(forceRefresh = false): Promise<StoreSettings> {
+  if (import.meta.env.DEV && !forceRefresh && isDevReadCacheFresh('settings')) {
+    const cached = getLocalCache<StoreSettings>(STORAGE_KEY_SETTINGS);
+    if (cached) return normalizeStoreSettings(cached);
+  }
+
   try {
     const docRef = doc(db, SETTINGS_COLLECTION, 'general');
     const docSnap = await getDoc(docRef);
     if (docSnap.exists()) {
       const data = docSnap.data() as StoreSettings;
-      const merged = { ...DEFAULT_SETTINGS, ...data };
+      const merged = normalizeStoreSettings(data);
       setLocalCache(STORAGE_KEY_SETTINGS, merged);
+      markDevReadCacheFresh('settings');
       return merged;
     }
     // Check local cache
     const cached = getLocalCache<StoreSettings>(STORAGE_KEY_SETTINGS);
-    if (cached) return cached;
+    if (cached) return normalizeStoreSettings(cached);
 
     // Save default settings
     await setDoc(docRef, stripUndefined(DEFAULT_SETTINGS));
     setLocalCache(STORAGE_KEY_SETTINGS, DEFAULT_SETTINGS);
+    markDevReadCacheFresh('settings');
     return DEFAULT_SETTINGS;
   } catch (error) {
     console.warn('Error loading store settings from Firestore, using cache:', error);
-    return getLocalCache<StoreSettings>(STORAGE_KEY_SETTINGS) || DEFAULT_SETTINGS;
+    const cached = getLocalCache<StoreSettings>(STORAGE_KEY_SETTINGS);
+    return cached ? normalizeStoreSettings(cached) : DEFAULT_SETTINGS;
   }
 }
 
@@ -1493,6 +1485,7 @@ export async function updateStoreSettings(settings: Partial<StoreSettings>): Pro
 
   // 1. Update local cache immediately
   setLocalCache(STORAGE_KEY_SETTINGS, updated);
+  invalidateDevReadCache('settings');
 
   // 2. Persist ONLY the patched fields to Firestore using mergeFields so unrelated large fields never block pixel saves
   const docRef = doc(db, SETTINGS_COLLECTION, 'general');
@@ -1599,8 +1592,8 @@ async function uploadBlobToMediaStorage(
     console.warn(`Firebase Storage ${kind} upload unavailable, falling back to server upload:`, storageErr);
   }
 
-  // 2. Fallback to Express server media endpoint (/api/upload-media -> /uploads/...)
-  const serverRes = await fetch('/api/upload-media', {
+  // 2. Fallback to authenticated Express server media endpoint (/api/upload-media -> /uploads/...)
+  const serverRes = await authFetch('/api/upload-media', {
     method: 'POST',
     headers: { 'Content-Type': mimeType },
     body: blob,
@@ -1797,11 +1790,10 @@ export async function seedInitialDatabase(force = false): Promise<void> {
     const deleted = getDeletedProductIds();
     const prodsToSeed = INITIAL_PRODUCTS.filter((p) => !deleted.has(p.id) && !deleted.has(p.slug));
 
-    // Cache defaults locally
+    // Cache defaults locally (non-sensitive public catalog only)
     setLocalCache(STORAGE_KEY_CATEGORIES, INITIAL_CATEGORIES);
-    setLocalCache(STORAGE_KEY_PRODUCTS, prodsToSeed);
+    setLocalCache(STORAGE_KEY_PRODUCTS, prodsToSeed.map(stripPrivateProductFields));
     setLocalCache(STORAGE_KEY_SETTINGS, DEFAULT_SETTINGS);
-    setLocalCache(STORAGE_KEY_STAFF, INITIAL_STAFF);
 
     // 1. Seed categories
     for (const cat of INITIAL_CATEGORIES) {
@@ -1822,13 +1814,8 @@ export async function seedInitialDatabase(force = false): Promise<void> {
       seededAt: new Date().toISOString(),
     });
 
-    // 5. Seed initial staff & roles
-    for (const staff of INITIAL_STAFF) {
-      await setDoc(doc(db, ADMINS_COLLECTION, staff.id), stripUndefined(staff));
-    }
-
     markDatabaseAsSeeded();
-    console.log('Boricart database seeded with initial catalog and staff.');
+    console.log('Boricart database seeded with initial catalog.');
   } catch (error) {
     console.warn('Database seeding notice (using local defaults):', error);
   } finally {
@@ -1836,37 +1823,28 @@ export async function seedInitialDatabase(force = false): Promise<void> {
   }
 }
 
-// =================== STAFF & ACCESS PRIVILEGES SERVICES ===================
+// =================== STAFF & ACCESS PRIVILEGES SERVICES (NO LOCALSTORAGE, NO PASSWORDS) ===================
 
 export async function getStaffMembers(): Promise<AdminUser[]> {
+  if (!auth.currentUser) return [];
   try {
     const snapshot = await getDocs(collection(db, ADMINS_COLLECTION));
-    if (snapshot.empty) {
-      const cached = getLocalCache<AdminUser[]>(STORAGE_KEY_STAFF);
-      if (cached && cached.length > 0) return cached;
-
-      for (const staff of INITIAL_STAFF) {
-        await setDoc(doc(db, ADMINS_COLLECTION, staff.id), stripUndefined(staff));
-      }
-      setLocalCache(STORAGE_KEY_STAFF, INITIAL_STAFF);
-      return INITIAL_STAFF;
-    }
     const staffList: AdminUser[] = [];
     snapshot.forEach((docSnap) => {
       staffList.push({ id: docSnap.id, ...(docSnap.data() as Omit<AdminUser, 'id'>) });
     });
-
-    setLocalCache(STORAGE_KEY_STAFF, staffList);
     return staffList;
   } catch (error) {
-    console.warn('Error loading staff members, using cache:', error);
-    return getLocalCache<AdminUser[]>(STORAGE_KEY_STAFF) || INITIAL_STAFF;
+    handleFirestoreError(error, OperationType.LIST, ADMINS_COLLECTION);
   }
 }
 
 export async function saveStaffMember(
   memberData: Partial<AdminUser> & { name: string; email: string; role: AdminRole }
 ): Promise<AdminUser> {
+  if (!auth.currentUser) {
+    throw new Error('Authentication required to manage staff records.');
+  }
   const id = memberData.id || `staff-${slugify(memberData.name)}-${Date.now().toString().slice(-4)}`;
   const now = new Date().toISOString();
   const staffMember: AdminUser = {
@@ -1880,50 +1858,35 @@ export async function saveStaffMember(
     lastActive: memberData.lastActive || now,
   };
 
-  // 1. Update local cache
-  const cachedStaff = getLocalCache<AdminUser[]>(STORAGE_KEY_STAFF) || [...INITIAL_STAFF];
-  const existingIdx = cachedStaff.findIndex((s) => s.id === id || s.email.toLowerCase() === staffMember.email.toLowerCase());
-  if (existingIdx >= 0) {
-    cachedStaff[existingIdx] = { ...cachedStaff[existingIdx], ...staffMember };
-  } else {
-    cachedStaff.push(staffMember);
-  }
-  setLocalCache(STORAGE_KEY_STAFF, cachedStaff);
-
-  // 2. Persist to Firestore
   try {
     const cleanPayload = stripUndefined(staffMember);
     await setDoc(doc(db, ADMINS_COLLECTION, id), cleanPayload);
   } catch (error) {
-    console.warn('Firestore staff write warning:', error);
+    handleFirestoreError(error, OperationType.WRITE, `${ADMINS_COLLECTION}/${id}`);
   }
 
   return staffMember;
 }
 
 export async function deleteStaffMember(id: string): Promise<void> {
-  const cachedStaff = getLocalCache<AdminUser[]>(STORAGE_KEY_STAFF) || [...INITIAL_STAFF];
-  setLocalCache(STORAGE_KEY_STAFF, cachedStaff.filter((s) => s.id !== id));
-
+  if (!auth.currentUser) {
+    throw new Error('Authentication required to delete staff records.');
+  }
   try {
     await deleteDoc(doc(db, ADMINS_COLLECTION, id));
   } catch (error) {
-    console.warn('Firestore staff delete warning:', error);
+    handleFirestoreError(error, OperationType.DELETE, `${ADMINS_COLLECTION}/${id}`);
   }
 }
 
 export async function updateStaffStatus(id: string, status: 'active' | 'suspended'): Promise<void> {
-  const cachedStaff = getLocalCache<AdminUser[]>(STORAGE_KEY_STAFF) || [...INITIAL_STAFF];
-  const member = cachedStaff.find((s) => s.id === id);
-  if (member) {
-    member.status = status;
-    setLocalCache(STORAGE_KEY_STAFF, cachedStaff);
+  if (!auth.currentUser) {
+    throw new Error('Authentication required to update staff status.');
   }
-
   try {
     await updateDoc(doc(db, ADMINS_COLLECTION, id), { status });
   } catch (error) {
-    console.warn('Firestore staff status update warning:', error);
+    handleFirestoreError(error, OperationType.UPDATE, `${ADMINS_COLLECTION}/${id}`);
   }
 }
 
@@ -2012,13 +1975,20 @@ export async function recordPageVisit(input: {
   return visit;
 }
 
-export async function getPageVisits(maxRecords = 2500): Promise<PageVisit[]> {
+export async function getPageVisits(maxRecords = 2500, forceRefresh = false): Promise<PageVisit[]> {
   const localVisits = getLocalCache<PageVisit[]>(STORAGE_KEY_VISITS) || [];
+
+  if (import.meta.env.DEV && !forceRefresh && isDevReadCacheFresh('visits') && localVisits.length > 0) {
+    return localVisits;
+  }
+
+  const effectiveLimit = import.meta.env.DEV && !forceRefresh ? Math.min(maxRecords, 100) : maxRecords;
+
   try {
     const q = query(
       collection(db, VISITS_COLLECTION),
       orderBy('createdAt', 'desc'),
-      limit(maxRecords)
+      limit(effectiveLimit)
     );
     const snapshot = await getDocs(q);
     const remoteVisits: PageVisit[] = [];
@@ -2041,6 +2011,7 @@ export async function getPageVisits(maxRecords = 2500): Promise<PageVisit[]> {
     if (remoteVisits.length > 0) {
       setLocalCache(STORAGE_KEY_VISITS, remoteVisits.slice(0, 500));
     }
+    markDevReadCacheFresh('visits');
 
     return remoteVisits;
   } catch (error) {
@@ -2048,3 +2019,255 @@ export async function getPageVisits(maxRecords = 2500): Promise<PageVisit[]> {
     return localVisits;
   }
 }
+
+// =================== PHASE 2: ABANDONED RECOVERY, CRM & TRACKING HELPERS ===================
+
+export interface AbandonedLeadConsentPayload {
+  consentGiven: true;
+  consentVersion: string;
+  consentText: string;
+  sourceDomain?: 'boricart.com.ng' | 'shopatboricart.com.ng';
+  formType: 'general_store' | 'premium_sales';
+  customerName?: string;
+  phone: string;
+  whatsappNumber?: string;
+  state?: string;
+  productId?: string;
+  productSlug?: string;
+  productName?: string;
+  packageId?: string;
+  packageTitle?: string;
+  estimatedValue?: number;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  fbclid?: string;
+  ttclid?: string;
+  gclid?: string;
+}
+
+export async function saveAbandonedLeadConsent(
+  payload: AbandonedLeadConsentPayload
+): Promise<{ leadId: string; optOutToken: string; expiresAt: string; deduplicated: boolean }> {
+  const res = await fetch('/api/abandoned-leads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.leadId) {
+    throw new Error(body?.error || 'Could not save follow-up permission.');
+  }
+  return {
+    leadId: body.leadId,
+    optOutToken: body.optOutToken,
+    expiresAt: body.expiresAt,
+    deduplicated: Boolean(body.deduplicated),
+  };
+}
+
+export async function optOutAbandonedLead(leadId: string, optOutToken: string): Promise<void> {
+  const res = await fetch('/api/abandoned-leads/opt-out', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ leadId, optOutToken }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to opt out.');
+  }
+}
+
+export async function listAbandonedLeads(params?: {
+  status?: string;
+  sourceDomain?: string;
+  includeSuppressed?: boolean;
+}): Promise<import('../types').AbandonedLead[]> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.sourceDomain) qs.set('sourceDomain', params.sourceDomain);
+  if (params?.includeSuppressed) qs.set('includeSuppressed', 'true');
+  const url = `/api/abandoned-leads${qs.toString() ? `?${qs.toString()}` : ''}`;
+  const res = await authFetch(url, { method: 'GET' });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to load abandoned checkout leads.');
+  }
+  return Array.isArray(body?.leads) ? body.leads : [];
+}
+
+export async function updateAbandonedLead(
+  leadId: string,
+  patch: { status?: string; notes?: string; markContacted?: boolean }
+): Promise<import('../types').AbandonedLead | null> {
+  const res = await authFetch(`/api/abandoned-leads/${encodeURIComponent(leadId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to update abandoned lead.');
+  }
+  return body?.lead || null;
+}
+
+export async function updateOrderCrm(
+  orderId: string,
+  patch: {
+    assignedAgentUid?: string;
+    assignedAgentName?: string;
+    expectedAssignedUid?: string;
+    expectedVersion?: number;
+    forceAssign?: boolean;
+    fulfillmentStage?: import('../types').FulfillmentStage;
+    remittanceStatus?: import('../types').RemittanceStatus;
+    collectedAmount?: number;
+    remittedAmount?: number;
+    remittanceRef?: string;
+    status?: import('../types').OrderStatus;
+    paymentStatus?: import('../types').PaymentStatus;
+    notes?: string;
+  }
+): Promise<Order> {
+  const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/crm`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body?.order) {
+    throw new Error(body?.error || 'Failed to update CRM order.');
+  }
+  return body.order as Order;
+}
+
+export interface CrmSummaryResponse {
+  storageBackend: string;
+  totalOrders: number;
+  bySource: Record<string, { count: number; totalAmount: number }>;
+  byAttribution: Record<string, { count: number; totalAmount: number }>;
+  agentRemittances: Array<{
+    agentUid: string;
+    agentName: string;
+    ordersCount: number;
+    collectedAmount: number;
+    remittedAmount: number;
+    balanceDue: number;
+  }>;
+  abandonedCounts: Record<string, number>;
+  outboxCounts?: Record<string, number>;
+  recentAudit: Array<{
+    at: string;
+    action: string;
+    actorEmail?: string;
+    actorRole?: string;
+    targetId?: string;
+    sourceDomain?: string;
+    outcome: string;
+    detail?: string;
+  }>;
+}
+
+export async function getCrmSummary(): Promise<CrmSummaryResponse> {
+  const res = await authFetch('/api/crm/summary', { method: 'GET' });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to load CRM summary.');
+  }
+  return body as CrmSummaryResponse;
+}
+
+export async function markOrderPurchaseTracked(
+  orderId: string
+): Promise<{ alreadyTracked: boolean; eventId: string; firedAt: string }> {
+  const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/mark-purchase-tracked`, {
+    method: 'POST',
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to record purchase event state.');
+  }
+  return body;
+}
+
+export async function listTrackingOutbox(limit = 100): Promise<any[]> {
+  const res = await authFetch(`/api/tracking/outbox?limit=${encodeURIComponent(String(limit))}`, {
+    method: 'GET',
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to load tracking outbox.');
+  }
+  return Array.isArray(body?.events) ? body.events : [];
+}
+
+export async function claimPurchaseTrackingOutbox(orderId: string): Promise<{
+  status: 'claimed' | 'already_sent';
+  alreadyTracked: boolean;
+  eventId: string;
+  outbox: any;
+}> {
+  const res = await authFetch(
+    `/api/orders/${encodeURIComponent(orderId)}/tracking/purchase/claim`,
+    { method: 'POST' }
+  );
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Could not claim Purchase tracking event.');
+  }
+  return body;
+}
+
+export async function confirmPurchaseTrackingOutbox(
+  orderId: string,
+  confirmationRef = 'client_confirmed'
+): Promise<{ eventId: string; sentAt: string; outbox: any }> {
+  const res = await authFetch(
+    `/api/orders/${encodeURIComponent(orderId)}/tracking/purchase/confirm`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmationRef }),
+    }
+  );
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Could not confirm Purchase tracking event.');
+  }
+  return body;
+}
+
+export async function failPurchaseTrackingOutbox(
+  orderId: string,
+  error: string
+): Promise<void> {
+  await authFetch(`/api/orders/${encodeURIComponent(orderId)}/tracking/purchase/fail`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ error }),
+  });
+}
+
+export async function runMaintenanceCleanup(hardDeleteAfterDays = 30): Promise<{
+  redactedCount: number;
+  hardDeletedCount: number;
+  noncesPurged: number;
+}> {
+  const res = await authFetch('/api/admin/maintenance/cleanup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ hardDeleteAfterDays }),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(body?.error || 'Failed to run retention cleanup.');
+  }
+  return {
+    redactedCount: Number(body.redactedCount) || 0,
+    hardDeletedCount: Number(body.hardDeletedCount) || 0,
+    noncesPurged: Number(body.noncesPurged) || 0,
+  };
+}
+

@@ -3,6 +3,7 @@ import { ShieldCheck, Sparkles, CheckCircle2, Truck, Users, Award, ArrowRight } 
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
 import { StoreSettings } from '../types';
+import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
 
 interface AboutPageProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
@@ -12,7 +13,7 @@ interface AboutPageProps {
 
 export const AboutPage: React.FC<AboutPageProps> = ({
   onNavigate,
-  whatsappNumber = '+2348140008921',
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
   settings,
 }) => {
   const content = settings?.pagesContent;

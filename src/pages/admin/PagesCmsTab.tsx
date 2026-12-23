@@ -11,6 +11,13 @@ import {
 import { SiteFaq, SitePagesContent, StoreSettings } from '../../types';
 import { updateStoreSettings } from '../../firebase/services';
 import { DEFAULT_PAGES_CONTENT } from '../../data/initialCatalog';
+import {
+  SUPPORT_EMAIL,
+  SUPPORT_PHONE_DISPLAY,
+  SUPPORT_WHATSAPP_NUMBER,
+  resolveSupportPhoneDisplay,
+  resolveSupportWhatsAppNumber,
+} from '../../constants/supportConfig';
 
 interface PagesCmsTabProps {
   settings: StoreSettings;
@@ -27,9 +34,9 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
 
   // Store-wide contact, branding & hero fields (synced directly to top-level StoreSettings)
   const [storeName, setStoreName] = useState(settings.storeName || 'BORICART');
-  const [whatsappNumber, setWhatsappNumber] = useState(settings.whatsappNumber || '+2348140008921');
-  const [supportPhone, setSupportPhone] = useState(settings.supportPhone || '+234 814 000 8921');
-  const [supportEmail, setSupportEmail] = useState(settings.supportEmail || 'support@boricart.com.ng');
+  const [whatsappNumber, setWhatsappNumber] = useState(resolveSupportWhatsAppNumber(settings.whatsappNumber));
+  const [supportPhone, setSupportPhone] = useState(resolveSupportPhoneDisplay(settings.supportPhone));
+  const [supportEmail, setSupportEmail] = useState(settings.supportEmail || SUPPORT_EMAIL);
   const [customDomain, setCustomDomain] = useState(settings.customDomain || 'https://www.boricart.com.ng');
   const [heroTagline, setHeroTagline] = useState(settings.heroTagline || 'Welcome to Boricart');
   const [heroHeadline, setHeroHeadline] = useState(settings.heroHeadline || 'Everyday Solutions.');
@@ -101,9 +108,9 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
 
   useEffect(() => {
     setStoreName(settings.storeName || 'BORICART');
-    setWhatsappNumber(settings.whatsappNumber || '+2348140008921');
-    setSupportPhone(settings.supportPhone || '+234 814 000 8921');
-    setSupportEmail(settings.supportEmail || 'support@boricart.com.ng');
+    setWhatsappNumber(resolveSupportWhatsAppNumber(settings.whatsappNumber));
+    setSupportPhone(resolveSupportPhoneDisplay(settings.supportPhone));
+    setSupportEmail(settings.supportEmail || SUPPORT_EMAIL);
     setCustomDomain(settings.customDomain || 'https://www.boricart.com.ng');
     if (settings.heroTagline) setHeroTagline(settings.heroTagline);
     if (settings.heroHeadline) setHeroHeadline(settings.heroHeadline);
@@ -204,7 +211,7 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
 
       await updateStoreSettings({
         storeName: storeName.trim() || 'BORICART',
-        whatsappNumber: whatsappNumber.trim() || '+2348140008921',
+        whatsappNumber: whatsappNumber.trim() || SUPPORT_WHATSAPP_NUMBER,
         supportPhone: supportPhone.trim(),
         supportEmail: supportEmail.trim(),
         customDomain: customDomain.trim() || 'https://www.boricart.com.ng',
@@ -353,11 +360,11 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
                   type="text"
                   value={whatsappNumber}
                   onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="+2348140008921"
+                  placeholder={SUPPORT_WHATSAPP_NUMBER}
                   className="w-full text-xs sm:text-sm font-bold bg-emerald-50/40 border border-emerald-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                 />
                 <span className="text-[11px] text-gray-400 mt-1 block">
-                  Include country code (e.g. +2348012345678).
+                  Include country code (e.g. {SUPPORT_WHATSAPP_NUMBER}).
                 </span>
               </div>
 
@@ -369,7 +376,7 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
                   type="text"
                   value={supportPhone}
                   onChange={(e) => setSupportPhone(e.target.value)}
-                  placeholder="+234 814 000 8921"
+                  placeholder={SUPPORT_PHONE_DISPLAY}
                   className="w-full text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                 />
               </div>
@@ -793,7 +800,7 @@ export const PagesCmsTab: React.FC<PagesCmsTabProps> = ({ settings, onRefreshDat
                   type="text"
                   value={content.homeDeliveryBannerTitle || ''}
                   onChange={(e) => handleFieldChange('homeDeliveryBannerTitle', e.target.value)}
-                  placeholder="Nationwide Online Doorstep Delivery • Orders above ₦15,000 get FREE Delivery"
+                  placeholder="Free Delivery on Bundle Offers & Single Orders ₦25,000+"
                   className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
                 />
               </div>

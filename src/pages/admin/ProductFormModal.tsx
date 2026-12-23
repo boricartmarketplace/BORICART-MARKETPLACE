@@ -446,11 +446,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setProblem('');
       setSolution('');
       setBenefitsList([]);
-      setUrgencyNotice('⚡ Special Promo Offer Today • Free Boricart Delivery on orders above ₦15,000!');
+      setUrgencyNotice('⚡ Special Promo Offer Today • Free Boricart Delivery on orders of ₦25,000 or above!');
       setEnableTimer(true);
       setTimerHeadline('🔥 LIMITED PROMOTIONAL SALE ENDS IN:');
       setTimerHours(24);
-      setGuaranteeText('Quality inspection & 7-Day Replacement Warranty. Free Boricart Delivery on orders above ₦15,000.');
+      setGuaranteeText('Quality inspection & 7-Day Replacement Warranty. Free Boricart Delivery on orders of ₦25,000 or above.');
       setReviewsList([]);
       setFaqsList([]);
       setSalesPageConfig({});
@@ -1700,7 +1700,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Direct-to-Consumer Live Price & ₦15,000 Delivery Policy Preview */}
+                  {/* Direct-to-Consumer Live Price & ₦25,000 Delivery Policy Preview */}
                   <div className="p-3.5 bg-white rounded-xl border border-amber-200 space-y-2 text-xs">
                     {offerMode === 'tiered' && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-gray-100">
@@ -1772,8 +1772,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                       {[
                         {
                           id: 'standard' as const,
-                          title: 'Standard State Rates',
-                          desc: 'Full state delivery fee (and FREE > ₦15,000).',
+                          title: 'Standard Flat Nationwide Rate (₦5,000)',
+                          desc: 'Flat ₦5,000 across all 36 states & FCT (FREE >= ₦25,000).',
                           accent: 'border-[#F5A623] ring-[#F5A623]',
                         },
                         {
@@ -1785,7 +1785,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                         {
                           id: 'free_50' as const,
                           title: '50% Free Delivery',
-                          desc: 'Customer pays 50% of the state delivery fee.',
+                          desc: 'Customer pays 50% of the flat nationwide delivery fee.',
                           accent: 'border-emerald-500 ring-emerald-500',
                         },
                         {

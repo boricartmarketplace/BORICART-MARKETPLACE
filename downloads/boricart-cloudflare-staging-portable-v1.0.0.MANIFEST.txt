@@ -1,0 +1,107 @@
+Package: boricart-cloudflare-staging-portable-v1.0.0.zip
+Location (workspace private downloads): /downloads/boricart-cloudflare-staging-portable-v1.0.0.zip
+Size: 5499996 bytes (5.25 MiB)
+SHA-256: 8468f68f96d2e056fbfa4b774f2d036b64c0f311cc52f134468b5e0df0db3338
+File count: 97
+Staging D1 database_id referenced in 3 files (wrangler configs + README)
+Zip CRC test: PASS
+Security/PII audit findings: 0 real secrets, PII, staff emails, prod IDs, margins, or backups found (1 regex test assertion literal `BEGIN PRIVATE KEY` inside scripts/cloudflare-d1-staging-test.ts:685).
+
+Top-level contents:
+  - boricart-cloudflare-staging-portable-v1.0.0/.env.example
+  - boricart-cloudflare-staging-portable-v1.0.0/.gitignore
+  - boricart-cloudflare-staging-portable-v1.0.0/README-STAGING-DEPLOY.md
+  - boricart-cloudflare-staging-portable-v1.0.0/bun.lock
+  - boricart-cloudflare-staging-portable-v1.0.0/firebase-applet-config.example.json
+  - boricart-cloudflare-staging-portable-v1.0.0/index.html
+  - boricart-cloudflare-staging-portable-v1.0.0/metadata.json
+  - boricart-cloudflare-staging-portable-v1.0.0/package.json
+  - boricart-cloudflare-staging-portable-v1.0.0/tsconfig.json
+  - boricart-cloudflare-staging-portable-v1.0.0/vite.config.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/wrangler.staging.toml.example
+  - boricart-cloudflare-staging-portable-v1.0.0/deploy/cloudflare-staging/README.md
+  - boricart-cloudflare-staging-portable-v1.0.0/deploy/cloudflare-staging/d1-sqlite-adapter.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/deploy/cloudflare-staging/schema.sql
+  - boricart-cloudflare-staging-portable-v1.0.0/deploy/cloudflare-staging/worker.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/deploy/cloudflare-staging/wrangler.toml.example
+  - boricart-cloudflare-staging-portable-v1.0.0/public/404.html
+  - boricart-cloudflare-staging-portable-v1.0.0/public/_headers
+  - boricart-cloudflare-staging-portable-v1.0.0/public/_redirects
+  - boricart-cloudflare-staging-portable-v1.0.0/public/assets/aistudio/boricart_logo.png
+  - boricart-cloudflare-staging-portable-v1.0.0/public/assets/aistudio/boricart_logo_transparent.png
+  - boricart-cloudflare-staging-portable-v1.0.0/public/assets/aistudio/image_11326346.png
+  - boricart-cloudflare-staging-portable-v1.0.0/public/assets/aistudio/image_58c04f55.png
+  - boricart-cloudflare-staging-portable-v1.0.0/public/assets/aistudio/image_af74bfee.png
+  - boricart-cloudflare-staging-portable-v1.0.0/scripts/cloudflare-d1-staging-test.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/scripts/prerender.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/App.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/index.css
+  - boricart-cloudflare-staging-portable-v1.0.0/src/main.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/admin/SniperCrmWorkspace.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/bundles/BundleOfferCard.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/bundles/PremiumBundleLandingTemplate.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/AbandonedRecoveryConsent.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/CartDrawer.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/CustomerReviewsSection.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/Footer.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/Header.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/MobileBottomBar.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/ProductCard.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/common/WhatsAppButton.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/components/home/HeroAdsSlider.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/constants/deliveryConstants.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/constants/deliveryPolicy.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/constants/supportConfig.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/context/AuthContext.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/context/CartContext.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/context/WishlistContext.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/data/crmDemoFixtures.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/data/initialCatalog.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/data/premiumBundles.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/data/upgradedCatalogCopy.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/data/verifiedReviews.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/firebase/config.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/firebase/services.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/AboutPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/CartPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/CheckoutPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/ContactPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/DevCrmOverviewPreviewPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/DevQuickWipeNativeTestPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/DevQuickWipePilotPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/DevSp6NativeTestPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/HomePage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/NativeBundleOfferPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/OrderConfirmationPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/PolicyPages.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/ProductDetailPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/ShopPage.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/AdLinksCampaignTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/AdminDashboard.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/AdminLogin.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/BundleItemsBuilder.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/CategoryFormModal.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/CrmDashboardTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/CustomSectionsBuilder.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/OfflinePosModal.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/OfflineSalesTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/OrderDetailsModal.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/PagesCmsTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/PixelCodeInput.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/PixelSettingsCard.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/ProductFormModal.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/ProductReviewsTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/ProfitReportsTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/SalesPageEditorPanel.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/SalesPageManagerTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/StaffFormModal.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/StaffManagementTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/pages/admin/TrafficAnalyticsTab.tsx
+  - boricart-cloudflare-staging-portable-v1.0.0/src/services/aiSalesPageService.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/services/pixelService.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/types/index.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/utils/crmMetrics.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/utils/salesCopyAudit.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/utils/seoMetaInjector.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/utils/videoEmbed.ts
+  - boricart-cloudflare-staging-portable-v1.0.0/src/utils/youtube.ts

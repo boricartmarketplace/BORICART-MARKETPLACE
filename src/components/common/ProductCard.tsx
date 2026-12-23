@@ -20,53 +20,37 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   const isWishlisted = isInWishlist(product.id);
 
-  const isDiscounted =
-    product.promotionalPrice && product.promotionalPrice < product.regularPrice;
-  const currentPrice = product.promotionalPrice || product.regularPrice;
-  const discountPercent = isDiscounted
-    ? Math.round(((product.regularPrice - product.promotionalPrice!) / product.regularPrice) * 100)
-    : 0;
+  const hasPromo =
+    typeof product.promotionalPrice === 'number' &&
+    product.promotionalPrice > 0 &&
+    product.promotionalPrice < product.regularPrice;
+  const currentPrice =
+    typeof product.promotionalPrice === 'number' && product.promotionalPrice > 0
+      ? product.promotionalPrice
+      : product.regularPrice;
 
   const isOutOfStock = product.stockStatus === 'out_of_stock' || product.stockQuantity === 0;
   const isBundle =
     product.offerMode === 'bundle' ||
     product.productType === 'bundle' ||
     Boolean(product.bundleItems && product.bundleItems.length > 0);
-  const isSingleOffer = product.offerMode === 'single' && !isBundle;
+  const reviewCount = typeof product.reviewCount === 'number' ? product.reviewCount : 0;
 
   return (
-    <div className="group bg-white rounded-2xl border border-gray-100 hover:border-amber-300/80 shadow-xs hover:shadow-xl transition-all duration-300 flex flex-col overflow-hidden relative">
-      {/* Top Left: Type & Discount Badges */}
-      <div className="absolute top-2.5 left-2.5 z-10 flex flex-col items-start gap-1">
-        {isBundle && (
-          <span className="bg-purple-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-2xs">
-            Bundle{product.bundleItems?.length ? ` • ${product.bundleItems.length} Items` : ' Offer'}
-          </span>
-        )}
-        {isSingleOffer && (
-          <span className="bg-sky-700 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-2xs">
-            Single Offer
-          </span>
-        )}
-        {isDiscounted && (
-          <span className="bg-[#F5A623] text-black text-[11px] font-black px-2 py-0.5 rounded-full shadow-2xs">
-            -{discountPercent}%
-          </span>
-        )}
-      </div>
-
-      {/* Top Right: Wishlist Icon (Exact match from screenshot) */}
+    <article className="group bg-white rounded-2xl border border-neutral-200/90 hover:border-neutral-300 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden relative">
+      {/* Wishlist Button */}
       <button
+        type="button"
         onClick={(e) => {
           e.stopPropagation();
           toggleWishlist(product);
         }}
-        className="absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-gray-700 hover:text-[#F5A623] flex items-center justify-center shadow-xs transition-transform active:scale-90"
+        className="absolute top-2.5 right-2.5 z-10 w-10 h-10 rounded-full bg-white/95 hover:bg-white text-neutral-700 hover:text-[#F5A623] border border-neutral-200/80 flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
         aria-label="Save to Wishlist"
       >
         <Heart
           className={`w-4 h-4 transition-colors ${
-            isWishlisted ? 'fill-[#F5A623] text-[#F5A623]' : 'text-gray-600'
+            isWishlisted ? 'fill-[#F5A623] text-[#F5A623]' : 'text-neutral-500'
           }`}
         />
       </button>
@@ -74,7 +58,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Image Area */}
       <div
         onClick={() => onNavigate('product', { slug: product.slug, id: product.id })}
-        className="w-full aspect-square bg-white flex items-center justify-center p-3 overflow-hidden cursor-pointer relative"
+        className="w-full aspect-[4/5] bg-[#F7F6F3] flex items-center justify-center p-4 overflow-hidden cursor-pointer relative"
       >
         <img
           src={product.mainImage || PRODUCT_IMAGE_FALLBACK}
@@ -89,19 +73,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </div>
 
       {/* Product Details */}
-      <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between border-t border-gray-50">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
         <div>
-          {/* Title */}
+          <p className="text-[11px] font-medium text-neutral-500 mb-1 truncate">
+            {isBundle ? 'Bundle Offer · Free Delivery' : product.categoryName || 'Single Offer'}
+          </p>
+
           <h3
             onClick={() => onNavigate('product', { slug: product.slug, id: product.id })}
-            className="font-bold text-[#222222] text-xs sm:text-sm line-clamp-1 hover:text-[#F5A623] cursor-pointer transition-colors leading-snug mb-1"
+            className="font-semibold text-[#111111] text-sm line-clamp-2 hover:text-[#D98200] cursor-pointer transition-colors leading-snug min-h-[2.5rem] mb-2"
             title={product.name}
           >
             {product.name}
           </h3>
 
           {isBundle && product.bundleItems && product.bundleItems.length > 0 && (
-            <p className="text-[11px] text-purple-700 font-semibold line-clamp-1 mb-1">
+            <p className="text-[11px] text-neutral-600 line-clamp-1 mb-2">
               Includes{' '}
               {product.bundleItems
                 .slice(0, 2)
@@ -110,48 +97,44 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               {product.bundleItems.length > 2 ? ` +${product.bundleItems.length - 2} more` : ''}
             </p>
           )}
+        </div>
 
-          {/* Pricing (Bold orange, exactly as in screenshot: ₦4,500) */}
-          <div className="flex items-baseline gap-2 mb-1">
-            <span className="text-base sm:text-lg font-black text-[#F5A623]">
-              {formatNaira(currentPrice)}
-            </span>
-            {isDiscounted && (
-              <span className="text-[11px] text-gray-400 line-through">
-                {formatNaira(product.regularPrice)}
+        <div className="space-y-3 pt-1">
+          <div className="flex items-baseline justify-between gap-2 tabular-nums">
+            <div className="flex items-baseline gap-2">
+              <span className="text-base sm:text-[17px] font-bold text-[#111111]">
+                {formatNaira(currentPrice)}
               </span>
+              {hasPromo && (
+                <span className="text-xs text-neutral-400 line-through">
+                  {formatNaira(product.regularPrice)}
+                </span>
+              )}
+            </div>
+
+            {reviewCount > 0 && (
+              <div className="flex items-center gap-1 text-[11px] text-neutral-500 tabular-nums shrink-0">
+                <Star className="w-3 h-3 fill-[#F5A623] text-[#F5A623]" />
+                <span>({reviewCount})</span>
+              </div>
             )}
           </div>
 
-          {/* Customer Rating: Yellow Stars + Count e.g. ★★★★★ (245) */}
-          <div className="flex items-center gap-1 text-[11px] text-gray-500 mb-3">
-            <div className="flex items-center text-amber-400">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="w-3 h-3 fill-current" />
-              ))}
-            </div>
-            <span className="font-semibold text-gray-400">
-              ({product.reviewCount || 120})
-            </span>
-          </div>
-        </div>
-
-        {/* Buttons: Full width solid orange Add to Cart button */}
-        <div className="space-y-1.5 pt-1">
           <button
+            type="button"
             onClick={() => addToCart(product, 1)}
             disabled={isOutOfStock}
-            className={`w-full flex items-center justify-center gap-1.5 font-bold text-xs py-2 px-3 rounded-lg transition-all shadow-xs ${
+            className={`w-full h-11 flex items-center justify-center gap-2 font-semibold text-xs rounded-full transition-colors cursor-pointer whitespace-nowrap ${
               isOutOfStock
-                ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                : 'bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white'
+                ? 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                : 'bg-[#111111] hover:bg-[#F5A623] text-white hover:text-[#111111]'
             }`}
           >
-            <ShoppingBag className="w-3.5 h-3.5" />
+            <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
             <span>{isOutOfStock ? 'Sold Out' : 'Add to Cart'}</span>
           </button>
         </div>
       </div>
-    </div>
+    </article>
   );
 };

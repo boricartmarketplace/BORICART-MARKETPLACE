@@ -18,6 +18,11 @@ import { AboutPage } from './pages/AboutPage';
 import { PolicyPages } from './pages/PolicyPages';
 import { AdminLogin } from './pages/admin/AdminLogin';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { DevQuickWipePilotPage } from './pages/DevQuickWipePilotPage';
+import { DevQuickWipeNativeTestPage } from './pages/DevQuickWipeNativeTestPage';
+import { DevSp6NativeTestPage } from './pages/DevSp6NativeTestPage';
+import { DevCrmOverviewPreviewPage } from './pages/DevCrmOverviewPreviewPage';
+import { NativeBundleOfferPage } from './pages/NativeBundleOfferPage';
 import { Product, Category, Order, StoreSettings, PageVisit } from './types';
 import {
   getProducts,
@@ -141,7 +146,45 @@ function parseRouteFromLocation(isAdminUser: boolean): { route: string; params: 
     if (slug) return { route: 'category', params: { categoryId: slug, slug } };
   }
 
-  // 4. Standard Static Pages
+  // 4. Dedicated Native Premium Bundle Offer pages (/offers/:slug, feature-flagged OFF in production)
+  if (pLower.startsWith('/offers/')) {
+    const rawSlug = pathname.slice('/offers/'.length).split('/')[0].split('?')[0];
+    const slug = decodeURIComponent(rawSlug).trim();
+    if (slug) return { route: 'offer', params: { slug } };
+  }
+  if (hLower.startsWith('#/offers/')) {
+    const rawSlug = hash.slice('#/offers/'.length).split('/')[0].split('?')[0];
+    const slug = decodeURIComponent(rawSlug).trim();
+    if (slug) return { route: 'offer', params: { slug } };
+  }
+
+  // 4B. DEV-only QuickWipe Pilot diagnostic & native test routes (never enabled in production builds)
+  if (
+    import.meta.env.DEV &&
+    (pLower === '/dev/quickwipe-pilot' || hLower === '#/dev/quickwipe-pilot')
+  ) {
+    return { route: 'dev-quickwipe-pilot', params: {} };
+  }
+  if (
+    import.meta.env.DEV &&
+    (pLower === '/dev/quickwipe-native' || hLower === '#/dev/quickwipe-native')
+  ) {
+    return { route: 'dev-quickwipe-native', params: {} };
+  }
+  if (
+    import.meta.env.DEV &&
+    (pLower === '/dev/sp6-native' || hLower === '#/dev/sp6-native')
+  ) {
+    return { route: 'dev-sp6-native', params: {} };
+  }
+  if (
+    import.meta.env.DEV &&
+    (pLower === '/dev/crm-overview-preview' || hLower === '#/dev/crm-overview-preview')
+  ) {
+    return { route: 'dev-crm-overview-preview', params: {} };
+  }
+
+  // 5. Standard Static Pages
   if (pLower === '/shop' || hLower === '#/shop') return { route: 'shop', params: {} };
   if (pLower === '/cart' || hLower === '#/cart') return { route: 'cart', params: {} };
   if (pLower === '/checkout' || hLower === '#/checkout') return { route: 'checkout', params: {} };
@@ -156,7 +199,7 @@ function parseRouteFromLocation(isAdminUser: boolean): { route: string; params: 
 }
 
 function MainApp() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user, isLoading: authLoading } = useAuth();
   const { toastMessage, clearToast } = useCart();
 
   const [currentRoute, setCurrentRoute] = useState<string>(() => parseRouteFromLocation(false).route);
@@ -174,34 +217,47 @@ function MainApp() {
     }
   }, [settings.pixels]);
 
-  // Load store data from Firestore
-  const loadData = useCallback(async () => {
-    try {
-      const [fetchedProducts, fetchedCategories, fetchedSettings, fetchedOrders] = await Promise.all([
-        getProducts(!isAdmin),
-        getCategories(),
-        getStoreSettings(),
-        getOrders(),
-      ]);
+  const isIsolatedDevRoute =
+    import.meta.env.DEV &&
+    (currentRoute === 'dev-quickwipe-pilot' ||
+      currentRoute === 'dev-quickwipe-native' ||
+      currentRoute === 'dev-sp6-native' ||
+      currentRoute === 'dev-crm-overview-preview');
 
-      setProducts(fetchedProducts);
-      setCategories(fetchedCategories);
-      setSettings(fetchedSettings);
-      setOrders(fetchedOrders);
-
-      if (fetchedSettings?.pixels) {
-        initPixels(fetchedSettings.pixels);
+  // Load store catalog/categories/settings from Firestore (orders come from subscribeToOrders without duplicate getDocs)
+  const loadData = useCallback(
+    async (forceRefresh = false) => {
+      if (isIsolatedDevRoute) {
+        setIsLoading(false);
+        return;
       }
-    } catch (err) {
-      console.error('Data loading error:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isAdmin]);
+      try {
+        const [fetchedProducts, fetchedCategories, fetchedSettings] = await Promise.all([
+          getProducts(!isAdmin, forceRefresh),
+          getCategories(forceRefresh),
+          getStoreSettings(forceRefresh),
+        ]);
+
+        setProducts(fetchedProducts);
+        setCategories(fetchedCategories);
+        setSettings(fetchedSettings);
+
+        if (fetchedSettings?.pixels) {
+          initPixels(fetchedSettings.pixels);
+        }
+      } catch (err) {
+        console.error('Data loading error:', err);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [isAdmin, isIsolatedDevRoute]
+  );
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (authLoading || isIsolatedDevRoute) return;
+    void loadData(false);
+  }, [authLoading, isIsolatedDevRoute, loadData]);
 
   // Listen to live events across store (orders, new products, deleted products, cross-tab admin updates)
   useEffect(() => {
@@ -210,7 +266,6 @@ function MainApp() {
       if (customEvent.detail) {
         setOrders((prev) => [customEvent.detail, ...prev.filter((o) => o.id !== customEvent.detail.id)]);
       }
-      loadData();
     };
 
     const handleProductSaved = (event: Event) => {
@@ -235,12 +290,13 @@ function MainApp() {
         const { id, slug } = customEvent.detail;
         setProducts((prev) => prev.filter((p) => p.id !== id && (!slug || p.slug !== slug)));
       }
-      loadData();
     };
 
     const handleStorageSync = (e: StorageEvent) => {
-      if (e.key === 'boricart_catalog_products' || e.key === 'boricart_store_settings') {
-        loadData();
+      if (e.key === 'boricart_catalog_products') {
+        setProducts(getInitialFastProducts());
+      } else if (e.key === 'boricart_store_settings') {
+        void getStoreSettings(false).then(setSettings);
       }
     };
 
@@ -255,11 +311,11 @@ function MainApp() {
       window.removeEventListener('boricart:product_deleted', handleProductDeleted);
       window.removeEventListener('storage', handleStorageSync);
     };
-  }, [loadData]);
+  }, []);
 
   // Real-time Firestore listener on the active Direct-to-Consumer product page so price/offer edits update live
   useEffect(() => {
-    if (currentRoute !== 'product') return;
+    if (currentRoute !== 'product' || isIsolatedDevRoute) return;
     const targetSlugOrId = String(routeParams.slug || routeParams.id || '').trim();
     if (!targetSlugOrId) return;
 
@@ -283,19 +339,32 @@ function MainApp() {
     return () => unsubscribe();
   }, [currentRoute, routeParams.slug, routeParams.id]);
 
-  // Real-time live order subscription when viewing Admin Dashboard so orders appear immediately
+  // Real-time live order subscription ONLY for verified authenticated staff
   useEffect(() => {
-    if (!isAdmin && currentRoute !== 'admin-dashboard') return;
+    if (!isAdmin || !user) {
+      setOrders([]);
+      return;
+    }
     const unsubscribe = subscribeToOrders((liveOrders) => {
       setOrders(liveOrders);
     });
     return () => unsubscribe();
-  }, [isAdmin, currentRoute]);
+  }, [isAdmin, user]);
 
   // Automatic storefront traffic, per-link visits & traffic source analytics recorder
   const lastTrackedVisitRef = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
-    if (currentRoute === 'admin-dashboard' || currentRoute === 'admin-login') return;
+    if (
+      currentRoute === 'admin-dashboard' ||
+      currentRoute === 'admin-login' ||
+      currentRoute === 'dev-quickwipe-pilot' ||
+      currentRoute === 'dev-quickwipe-native' ||
+      currentRoute === 'dev-sp6-native' ||
+      currentRoute === 'dev-crm-overview-preview' ||
+      (currentRoute === 'offer' && import.meta.env.DEV)
+    ) {
+      return;
+    }
 
     let normalizedPath = '/';
     let pageLabel = 'Homepage';
@@ -368,7 +437,17 @@ function MainApp() {
   // on BOTH direct ad landings and in-app navigation (never fires on admin routes).
   const lastPixelPageKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (currentRoute === 'admin-dashboard' || currentRoute === 'admin-login') return;
+    if (
+      currentRoute === 'admin-dashboard' ||
+      currentRoute === 'admin-login' ||
+      currentRoute === 'dev-quickwipe-pilot' ||
+      currentRoute === 'dev-quickwipe-native' ||
+      currentRoute === 'dev-sp6-native' ||
+      currentRoute === 'dev-crm-overview-preview' ||
+      (currentRoute === 'offer' && import.meta.env.DEV)
+    ) {
+      return;
+    }
 
     let normalizedPath = '/';
     let pageLabel = 'Homepage';
@@ -527,22 +606,46 @@ function MainApp() {
   // Navigate handler that synchronizes clean URLs, history, and pixel tracking
   const handleNavigate = useCallback(
     (page: string, params: Record<string, any> = {}) => {
-      setCurrentRoute(page);
+      // Normalize defensive slash/hyphen variants for DEV routes
+      const rawNormalized = String(page || '').trim().replace(/^\/+/, '');
+      const normalizedPage =
+        rawNormalized === 'dev/quickwipe-native'
+          ? 'dev-quickwipe-native'
+          : rawNormalized === 'dev/sp6-native'
+          ? 'dev-sp6-native'
+          : rawNormalized === 'dev/quickwipe-pilot'
+          ? 'dev-quickwipe-pilot'
+          : rawNormalized === 'dev/crm-overview-preview'
+          ? 'dev-crm-overview-preview'
+          : rawNormalized || 'home';
+
+      setCurrentRoute(normalizedPage);
       setRouteParams(params);
       window.scrollTo({ top: 0, behavior: 'smooth' });
 
       // Determine clean URL path
       let path = '/';
-      if (page === 'product') {
+      if (normalizedPage === 'product') {
         const slug = params.slug || params.id || '';
         path = `/product/${slug}`;
-      } else if (page === 'category') {
+      } else if (normalizedPage === 'offer') {
+        const slug = params.slug || '';
+        path = `/offers/${slug}`;
+      } else if (normalizedPage === 'category') {
         const slug = params.slug || params.categoryId || '';
         path = `/category/${slug}`;
-      } else if (page === 'admin-dashboard' || page === 'admin-login') {
+      } else if (normalizedPage === 'dev-quickwipe-native') {
+        path = '/dev/quickwipe-native';
+      } else if (normalizedPage === 'dev-sp6-native') {
+        path = '/dev/sp6-native';
+      } else if (normalizedPage === 'dev-quickwipe-pilot') {
+        path = '/dev/quickwipe-pilot';
+      } else if (normalizedPage === 'dev-crm-overview-preview') {
+        path = '/dev/crm-overview-preview';
+      } else if (normalizedPage === 'admin-dashboard' || normalizedPage === 'admin-login') {
         path = '/admin';
-      } else if (page !== 'home') {
-        path = `/${page}`;
+      } else if (normalizedPage !== 'home') {
+        path = `/${normalizedPage}`;
       }
 
       // Update browser URL seamlessly preserving UTM parameters
@@ -551,7 +654,7 @@ function MainApp() {
         currentUrl.pathname = path;
 
         // Keep hash in sync for instant #admin access if requested
-        if (page === 'admin-dashboard' || page === 'admin-login') {
+        if (normalizedPage === 'admin-dashboard' || normalizedPage === 'admin-login') {
           currentUrl.hash = '#admin';
         } else if (currentUrl.hash === '#admin') {
           currentUrl.hash = '';
@@ -688,6 +791,8 @@ function MainApp() {
         return (
           <OrderConfirmationPage
             order={routeParams.order || null}
+            lookupToken={routeParams.lookupToken}
+            isDuplicate={Boolean(routeParams.isDuplicate)}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
           />
@@ -745,7 +850,15 @@ function MainApp() {
         return <AdminLogin onNavigate={handleNavigate} />;
 
       case 'admin-dashboard':
-        if (!isAdmin) {
+        if (authLoading) {
+          return (
+            <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-3">
+              <div className="w-10 h-10 rounded-full border-4 border-[#F5A623] border-t-transparent animate-spin" />
+              <p className="text-xs font-bold text-gray-500">Verifying staff session...</p>
+            </div>
+          );
+        }
+        if (!isAdmin || !user) {
           return <AdminLogin onNavigate={handleNavigate} />;
         }
         return (
@@ -754,8 +867,74 @@ function MainApp() {
             categories={categories}
             orders={orders}
             settings={settings}
-            onRefreshData={loadData}
+            onRefreshData={() => loadData(true)}
             onNavigate={handleNavigate}
+          />
+        );
+
+      case 'offer':
+        return (
+          <NativeBundleOfferPage
+            slug={String(routeParams.slug || '')}
+            products={products}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
+          />
+        );
+
+      case 'dev-quickwipe-pilot':
+        if (import.meta.env.DEV) {
+          return <DevQuickWipePilotPage onNavigate={handleNavigate} />;
+        }
+        return (
+          <HomePage
+            products={products}
+            categories={categories}
+            settings={settings}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
+          />
+        );
+
+      case 'dev-quickwipe-native':
+        if (import.meta.env.DEV) {
+          return <DevQuickWipeNativeTestPage onNavigate={handleNavigate} />;
+        }
+        return (
+          <HomePage
+            products={products}
+            categories={categories}
+            settings={settings}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
+          />
+        );
+
+      case 'dev-sp6-native':
+        if (import.meta.env.DEV) {
+          return <DevSp6NativeTestPage onNavigate={handleNavigate} />;
+        }
+        return (
+          <HomePage
+            products={products}
+            categories={categories}
+            settings={settings}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
+          />
+        );
+
+      case 'dev-crm-overview-preview':
+        if (import.meta.env.DEV) {
+          return <DevCrmOverviewPreviewPage onNavigate={handleNavigate} />;
+        }
+        return (
+          <HomePage
+            products={products}
+            categories={categories}
+            settings={settings}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
           />
         );
 
@@ -773,8 +952,15 @@ function MainApp() {
   };
 
   const isAdminView = currentRoute === 'admin-dashboard';
+  const isDevPilotView =
+    currentRoute === 'dev-quickwipe-pilot' ||
+    currentRoute === 'dev-quickwipe-native' ||
+    currentRoute === 'dev-sp6-native' ||
+    currentRoute === 'dev-crm-overview-preview';
+  const isOfferLandingView = currentRoute === 'offer';
   const isProductSalesPageView = currentRoute === 'product';
-  const showStoreHeaderFooter = !isAdminView && !isProductSalesPageView;
+  const showStoreHeaderFooter =
+    !isAdminView && !isProductSalesPageView && !isDevPilotView && !isOfferLandingView;
 
   return (
     <div className="min-h-screen flex flex-col bg-white">

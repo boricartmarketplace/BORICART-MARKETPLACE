@@ -2,50 +2,308 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ===============================================================
+    // DEFAULT DENY CATCH-ALL (LOCAL HARDENED RULES — DO NOT DEPLOY WITHOUT REVIEW)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // AUTH & ROLE HELPERS (Fail-closed, server-verified Firebase Auth only)
+    // ===============================================================
     function isValidId(id) {
-      return id is string && id.size() > 0 && id.size() <= 128;
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
     }
 
-    // Products collection: allow catalog list, get and writes
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string && request.auth.uid.size() > 0;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() > 3
+        && request.auth.token.email_verified == true;
+    }
+
+    function isRootOwner() {
+      return isVerifiedEmail()
+        && request.auth.token.email == 'boricartmarketplace@gmail.com';
+    }
+
+    function hasActiveStaffDoc() {
+      return isVerifiedEmail()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active'
+        && (
+          !('email' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+          || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.email == request.auth.token.email
+        );
+    }
+
+    function staffRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+    }
+
+    function isOverallAdmin() {
+      return isRootOwner() || (hasActiveStaffDoc() && staffRole() == 'overall_admin');
+    }
+
+    function isStoreKeeper() {
+      return hasActiveStaffDoc() && staffRole() == 'store_keeper';
+    }
+
+    function isOrderDispatcher() {
+      return hasActiveStaffDoc() && staffRole() == 'order_dispatcher';
+    }
+
+    function isActiveStaff() {
+      return isRootOwner()
+        || (hasActiveStaffDoc() && staffRole() in ['overall_admin', 'store_keeper', 'order_dispatcher']);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 100000000;
+    }
+
+    function isValidOrderStatus(status) {
+      return status in [
+        'pending',
+        'confirmed',
+        'processing',
+        'shipped',
+        'out_for_delivery',
+        'delivered',
+        'cancelled',
+        'failed_delivery'
+      ];
+    }
+
+    // ===============================================================
+    // PRODUCTS (Public published catalog; private cost/margin fields belong in /products_private)
+    // ===============================================================
+    function isValidProductWrite(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 200
+        && isNonNegNumber(data.regularPrice)
+        && isNonNegNumber(data.stockQuantity)
+        && data.status in ['draft', 'published'];
+    }
+
     match /products/{productId} {
-      allow list: if true;
-      allow get, write: if isValidId(productId);
+      // Customers may only read published catalog products; staff can inspect drafts too
+      allow get: if isValidId(productId)
+        && (resource.data.status == 'published' || isActiveStaff());
+      allow list: if resource.data.status == 'published' || isActiveStaff();
+
+      // Shopkeepers may ADD new products only; update/delete is Overall Admin ONLY
+      allow create: if isValidId(productId)
+        && (isOverallAdmin() || isStoreKeeper())
+        && isValidProductWrite(request.resource.data);
+      allow update: if isValidId(productId)
+        && isOverallAdmin()
+        && isValidProductWrite(request.resource.data);
+      allow delete: if isValidId(productId) && isOverallAdmin();
     }
 
-    // Categories collection: allow catalog list, get and writes
+    // Private product financials (costPrice, importedCostPrice, localCostPrice, adSpend, offlinePrice, offlineSoldCount)
+    match /products_private/{productId} {
+      allow get, list: if isOverallAdmin() || isStoreKeeper();
+      allow create: if isValidId(productId) && (isOverallAdmin() || isStoreKeeper());
+      allow update, delete: if isValidId(productId) && isOverallAdmin();
+    }
+
+    // ===============================================================
+    // CATEGORIES
+    // ===============================================================
     match /categories/{categoryId} {
-      allow list: if true;
-      allow get, write: if isValidId(categoryId);
+      allow get, list: if true;
+      allow create: if isValidId(categoryId)
+        && (isOverallAdmin() || isStoreKeeper())
+        && isValidString(request.resource.data.name, 1, 100)
+        && isValidString(request.resource.data.slug, 1, 100);
+      allow update: if isValidId(categoryId)
+        && isOverallAdmin()
+        && isValidString(request.resource.data.name, 1, 100)
+        && isValidString(request.resource.data.slug, 1, 100);
+      allow delete: if isValidId(categoryId) && isOverallAdmin();
     }
 
-    // Orders collection: allow admin list, customer get, and writes
+    // ===============================================================
+    // ORDERS (Zero public read/list/create/update/delete — public checkout goes through POST /api/orders/public)
+    // ===============================================================
+    function isValidOfflineOrderCreate(data) {
+      return data.channel == 'offline'
+        && data.status == 'delivered'
+        && data.paymentStatus == 'paid'
+        && data.paymentMethod in ['cash', 'pos_terminal', 'bank_transfer', 'split']
+        && data.salesChannel in ['walk_in', 'offline_pos', 'direct_whatsapp', 'exhibition']
+        && data.cashierUid == request.auth.uid
+        && isValidString(data.customerName, 1, 150)
+        && data.items is list && data.items.size() > 0 && data.items.size() <= 50
+        && isNonNegNumber(data.subtotal)
+        && isNonNegNumber(data.totalAmount)
+        && data.deliveryFee == 0;
+    }
+
     match /orders/{orderId} {
-      allow list: if true;
-      allow get, write: if isValidId(orderId);
+      // Public enumeration and reads are strictly forbidden
+      allow get: if isValidId(orderId) && (
+        isOverallAdmin()
+        || isOrderDispatcher()
+        || (isStoreKeeper() && resource.data.channel == 'offline')
+      );
+      allow list: if isOverallAdmin()
+        || isOrderDispatcher()
+        || (isStoreKeeper() && resource.data.channel == 'offline');
+
+      // Only verified staff may write offline POS orders directly; online orders MUST go through POST /api/orders/public
+      allow create: if isValidId(orderId)
+        && (isOverallAdmin() || isStoreKeeper())
+        && isValidOfflineOrderCreate(request.resource.data);
+
+      // Overall admin can update non-immutable fields; order dispatcher can ONLY update fulfillment status/notes/paymentStatus
+      allow update: if isValidId(orderId) && (
+        (
+          isOverallAdmin()
+          && request.resource.data.orderNumber == resource.data.orderNumber
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.channel == resource.data.channel
+          && isValidOrderStatus(request.resource.data.status)
+          && request.resource.data.paymentStatus in ['unpaid', 'paid']
+        )
+        || (
+          isOrderDispatcher()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paymentStatus', 'notes', 'updatedAt'])
+          && isValidOrderStatus(request.resource.data.status)
+          && request.resource.data.paymentStatus in ['unpaid', 'paid']
+        )
+      );
+
+      // Only Overall Admin may delete orders
+      allow delete: if isValidId(orderId) && isOverallAdmin();
     }
 
-    // Settings collection: allow store settings list, get and writes
+    // ===============================================================
+    // SETTINGS (Public read ONLY on non-secret storefront doc 'general'; NO list enumeration)
+    // ===============================================================
     match /settings/{settingId} {
-      allow list: if true;
-      allow get, write: if isValidId(settingId);
+      allow get: if settingId == 'general' || isActiveStaff();
+      allow list: if isOverallAdmin();
+      allow create, update, delete: if isOverallAdmin();
     }
 
-    // Admins & Staff management collection
+    match /settings_private/{settingId} {
+      allow read, write: if isOverallAdmin();
+    }
+
+    // ===============================================================
+    // ADMINS & STAFF (Strictly private; NO public read/list; NO self-role escalation)
+    // ===============================================================
     match /admins/{adminId} {
-      allow list: if true;
-      allow get, write: if isValidId(adminId);
+      allow get: if isValidId(adminId) && (
+        isOverallAdmin()
+        || (isVerifiedEmail() && request.auth.uid == adminId)
+      );
+      allow list: if isOverallAdmin();
+      allow create, update: if isValidId(adminId)
+        && isOverallAdmin()
+        && isValidString(request.resource.data.email, 3, 150)
+        && request.resource.data.role in ['overall_admin', 'store_keeper', 'order_dispatcher']
+        && request.resource.data.status in ['active', 'suspended'];
+      allow delete: if isValidId(adminId) && isOverallAdmin();
     }
 
-    // Fallback staff collection
+    // Legacy staff collection locked to Overall Admin only
     match /staff/{staffId} {
-      allow list: if true;
-      allow get, write: if isValidId(staffId);
+      allow read, write: if isOverallAdmin();
     }
 
-    // Storefront traffic & per-link visits analytics collection
+    // ===============================================================
+    // AUDIT LOGS (Append-only for active staff; readable by Overall Admin only)
+    // ===============================================================
+    match /audit_logs/{logId} {
+      allow get, list: if isOverallAdmin();
+      allow create: if isValidId(logId)
+        && isActiveStaff()
+        && request.resource.data.actorUid == request.auth.uid
+        && isValidString(request.resource.data.action, 1, 100);
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // STOREFRONT VISITS ANALYTICS (Public write-only with strict schema; Admin-only read)
+    // ===============================================================
     match /visits/{visitId} {
-      allow list: if true;
-      allow get, create: if isValidId(visitId);
+      allow get, list: if isOverallAdmin();
+      allow create: if isValidId(visitId)
+        && request.resource.data.keys().hasOnly([
+          'id', 'dateKey', 'visitorId', 'path', 'pageLabel', 'pageType',
+          'productSlug', 'source', 'medium', 'campaign', 'referrer',
+          'deviceType', 'createdAt'
+        ])
+        && isValidString(request.resource.data.dateKey, 8, 16)
+        && isValidString(request.resource.data.visitorId, 4, 100)
+        && isValidString(request.resource.data.path, 1, 300)
+        && isValidString(request.resource.data.pageLabel, 1, 200)
+        && request.resource.data.pageType in ['home', 'product', 'shop', 'category', 'checkout', 'other']
+        && isValidString(request.resource.data.source, 1, 100)
+        && request.resource.data.deviceType in ['Mobile', 'Desktop']
+        && isValidString(request.resource.data.createdAt, 10, 40);
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // PHASE 2 SERVER-ONLY COLLECTIONS (Never directly readable/writable by client SDKs)
+    // Accessed exclusively via authenticated server endpoints using IAM / server credentials.
+    // ===============================================================
+    match /orders_server/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /abandoned_leads/{leadId} {
+      allow read, write: if false;
+    }
+
+    match /audit_logs_server/{logId} {
+      allow read, write: if false;
+    }
+
+    match /webhook_nonces/{nonceId} {
+      allow read, write: if false;
+    }
+
+    match /orders_idempotency/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /orders_external/{keyId} {
+      allow read, write: if false;
+    }
+
+    match /orders_number/{numId} {
+      allow read, write: if false;
+    }
+
+    match /abandoned_phone_index/{phoneHash} {
+      allow read, write: if false;
+    }
+
+    match /tracking_outbox/{eventId} {
+      allow read, write: if false;
+    }
+
+    match /inventory_packs/{productId} {
+      allow read, write: if false;
+    }
+
+    match /inventory_reservations/{orderId} {
+      allow read, write: if false;
     }
   }
 }

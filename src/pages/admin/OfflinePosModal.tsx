@@ -18,7 +18,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { Product, Order, OrderItem } from '../../types';
-import { formatNaira, createOrder } from '../../firebase/services';
+import { formatNaira, createOfflineOrder, generateClientRequestId } from '../../firebase/services';
 import confetti from 'canvas-confetti';
 
 interface OfflinePosModalProps {
@@ -77,7 +77,9 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
   const [saleDate, setSaleDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
+  const posIdempotencyRef = React.useRef<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -152,43 +154,34 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
     e.preventDefault();
     if (selectedItems.length === 0) return;
 
+    if (isSubmitting) return;
+    setSubmitError(null);
+
     try {
       setIsSubmitting(true);
-      const orderNumber = `BC-POS-${Date.now().toString().slice(-6)}`;
-      const orderItems: OrderItem[] = selectedItems.map((i) => ({
-        productId: i.product.id,
-        productName: i.product.name,
-        productImage: i.product.mainImage,
-        price: i.price,
-        costPrice: i.costPrice,
-        adSpend: i.adSpend,
-        quantity: i.quantity,
-        sku: i.product.sku,
-      }));
+      if (!posIdempotencyRef.current) {
+        posIdempotencyRef.current = await generateClientRequestId('pos');
+      }
 
-      // Create Offline Order (automatically updates stock & offlineSoldCount in Firestore & cache)
-      const newOrder = await createOrder({
-        customerName: customerName.trim() || 'Walk-in Customer',
-        phone: customerPhone.trim() || '+234-Walk-In',
-        state: 'Lagos',
-        city: salesChannel === 'walk_in' ? 'Store Counter' : salesChannel,
-        deliveryAddress: 'Walk-in Store Pickup / Direct Sale',
-        items: orderItems,
-        subtotal,
-        deliveryFee: 0,
-        totalAmount: subtotal,
-        costAmount: totalCogs,
-        adSpendAmount: totalAds,
-        netProfit,
-        paymentMethod,
-        paymentStatus: 'paid',
-        status: 'delivered',
-        channel: 'offline',
-        salesChannel,
-        cashierName,
-        notes: notes.trim() || 'Direct In-store Walk-in Sale',
-      });
+      const newOrder = await createOfflineOrder(
+        {
+          customerName: customerName.trim() || 'Walk-in Customer',
+          phone: customerPhone.trim() || '+234-Walk-In',
+          state: 'In-Store',
+          city: salesChannel === 'walk_in' ? 'Store Counter' : salesChannel,
+          items: selectedItems.map((i) => ({
+            productId: i.product.id,
+            quantity: i.quantity,
+            price: i.price,
+          })),
+          paymentMethod,
+          salesChannel,
+          notes: notes.trim() || 'Direct In-store Walk-in Sale',
+        },
+        posIdempotencyRef.current
+      );
 
+      posIdempotencyRef.current = null;
       await onOrderCreated();
       setCompletedOrder(newOrder);
 
@@ -199,12 +192,12 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
           origin: { y: 0.6 },
           colors: ['#F5A623', '#25D366', '#333333'],
         });
-      } catch (err) {
+      } catch {
         // ignore
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error recording offline sale:', err);
-      alert('Failed to record offline sale. Please try again.');
+      setSubmitError(err?.message || 'Failed to record offline sale. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -215,6 +208,8 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
     setCustomerName('Walk-in Customer');
     setCustomerPhone('');
     setNotes('');
+    setSubmitError(null);
+    posIdempotencyRef.current = null;
     setCompletedOrder(null);
   };
 
@@ -468,6 +463,11 @@ export const OfflinePosModal: React.FC<OfflinePosModalProps> = ({
             {/* Right Column: Customer Details, Payment & Profit Calculation */}
             <form onSubmit={handleCompleteSale} className="lg:col-span-5 space-y-4 flex flex-col justify-between">
               <div className="space-y-3.5">
+                {submitError && (
+                  <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl">
+                    {submitError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Customer Name

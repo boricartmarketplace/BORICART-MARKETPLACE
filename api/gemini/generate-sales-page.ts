@@ -1,8 +1,32 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import { verifyFirebaseIdToken, resolveStaffRoleFromFirestore } from '../../server/auth';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
+    return;
+  }
+
+  const authHeader = String(req.headers?.authorization || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match || !match[1]) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+
+  try {
+    const verified = await verifyFirebaseIdToken(match[1].trim());
+    const roleRecord = await resolveStaffRoleFromFirestore(verified);
+    if (
+      !roleRecord ||
+      roleRecord.status !== 'active' ||
+      !['overall_admin', 'store_keeper'].includes(roleRecord.role)
+    ) {
+      res.status(403).json({ error: 'Access denied.' });
+      return;
+    }
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired authentication token.' });
     return;
   }
 
@@ -60,7 +84,7 @@ Product Tags: ${cleanTags}
 ${bundleContext}
 Existing Product Notes: "${existingDescription || 'None provided — infer accurately from Product Name & Category'}"
 Specifications Hint: "${specifications || 'None provided — write realistic specs strictly matching this exact product type'}"
-Store Policy: We operate 100% online and deliver straight to customers' doorsteps across all 36 states in Nigeria and FCT Abuja. Orders strictly above ₦15,000 get FREE Nationwide Doorstep Delivery; orders of ₦15,000 or less pay the customer's state doorstep delivery fee. Customers inspect their order at their gate/doorstep and pay on delivery, with a 7-day free swap guarantee for faults.
+Store Policy: We operate 100% online and deliver straight to customers' doorsteps across all 36 states in Nigeria and FCT Abuja. Orders of ₦25,000 or above and approved Bundle Offers get FREE Nationwide Doorstep Delivery; Single Offer orders below ₦25,000 pay a flat ₦5,000 nationwide delivery fee. Customers inspect their order at their gate/doorstep and pay on delivery (where eligible), with a 7-day free swap guarantee for faults.
 
 CRITICAL SPECIFICITY & ANTI-GENERIC RULES (MUST FOLLOW):
 1. EVERY SINGLE FIELD (headline, shortDescription, description, storyHeadline, storyText, problem, solution, benefits, specifications, usageInstructions, reviewsList, faqsList) MUST be written 100% specifically around "${cleanName}" (${cleanCat}) and what this exact item actually does in real life!
@@ -83,12 +107,12 @@ Generate JSON matching these fields:
 6. problem: Plain 1-2 sentences describing the exact everyday trouble people face before using "${cleanName}".
 7. solution: Plain 1-2 sentences explaining how "${cleanName}" solves that exact trouble cleanly.
 8. benefits: Array of 5 clear bullet points specific to "${cleanName}", each starting with a short bold-friendly phrase and plain explanation.
-9. urgencyNotice: Friendly promo alert mentioning "${cleanName}", pay on delivery, and FREE Nationwide Doorstep Delivery above ₦15,000.
+9. urgencyNotice: Friendly promo alert mentioning "${cleanName}", pay on delivery, and FREE Nationwide Doorstep Delivery on orders from ₦25,000.
 10. timerHeadline: Simple countdown heading (e.g., "🔥 TODAY'S OFFER ENDS IN:").
 11. timerHours: Number (24).
 12. guaranteeText: Clear promise about checking "${cleanName}" at the doorstep before paying, 7-day free swap for faults, and nationwide doorstep delivery.
 13. reviewsList: Array of 4 realistic Nigerian buyer reviews from different cities/states commenting specifically on using "${cleanName}" in simple everyday English.
-14. faqsList: Array of 4 helpful FAQs — 2 specific to using/buying "${cleanName}" itself plus 2 covering Cash on Delivery inspection and nationwide doorstep delivery (free above ₦15,000).
+14. faqsList: Array of 4 helpful FAQs — 2 specific to using/buying "${cleanName}" itself plus 2 covering Cash on Delivery inspection and nationwide doorstep delivery (free from ₦25,000).
 15. specifications: Clear Key: Value | Key: Value string strictly accurate for "${cleanName}".
 16. usageInstructions: 3-4 short numbered steps (1., 2., 3.) specifically explaining how to use "${cleanName}".`;
 

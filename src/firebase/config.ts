@@ -69,8 +69,28 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Test connection on startup as mandated by skill
+// Test connection on startup (throttled in DEV to avoid repeated server reads on reload/HMR)
 async function testConnection() {
+  if (typeof window === 'undefined') return;
+  if ((import.meta as any).env?.DEV) {
+    const p = window.location.pathname.toLowerCase();
+    if (
+      p === '/dev/crm-overview-preview' ||
+      p === '/dev/quickwipe-pilot' ||
+      p === '/dev/quickwipe-native' ||
+      p === '/dev/sp6-native'
+    ) {
+      return;
+    }
+    try {
+      if (window.sessionStorage.getItem('boricart_dev_conn_checked') === '1') {
+        return;
+      }
+      window.sessionStorage.setItem('boricart_dev_conn_checked', '1');
+    } catch {
+      // ignore storage unavailability
+    }
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

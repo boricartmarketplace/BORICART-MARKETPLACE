@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import { X, ShieldCheck, UserCheck, Package, Truck, AlertCircle } from 'lucide-react';
-import { AdminRole, AdminUser } from '../../types';
+import { AdminRole } from '../../types';
 
 interface StaffFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (staffData: {
+    id?: string;
     name: string;
     email: string;
     role: AdminRole;
     phone?: string;
-    password?: string;
   }) => Promise<void>;
 }
 
@@ -21,9 +21,9 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [firebaseUid, setFirebaseUid] = useState('');
   const [role, setRole] = useState<AdminRole>('store_keeper');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,25 +38,29 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
       return;
     }
     if (!email.trim() || !email.includes('@')) {
-      setError('Please provide a valid company email address.');
+      setError('Please provide a valid email address.');
+      return;
+    }
+    const cleanUid = firebaseUid.trim();
+    if (cleanUid && !/^[a-zA-Z0-9_-]{4,128}$/.test(cleanUid)) {
+      setError('Firebase User UID may only contain letters, numbers, dashes, and underscores.');
       return;
     }
 
     try {
       setIsSubmitting(true);
       await onSave({
+        ...(cleanUid ? { id: cleanUid } : {}),
         name: name.trim(),
         email: email.trim().toLowerCase(),
         role,
         phone: phone.trim(),
-        password: password.trim() || undefined,
       });
-      // Reset form
       setName('');
       setEmail('');
+      setFirebaseUid('');
       setRole('store_keeper');
       setPhone('');
-      setPassword('');
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Failed to save staff member. Please try again.');
@@ -80,9 +84,9 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="font-extrabold text-lg text-[#333333]">Add Staff & Grant Privileges</h3>
+            <h3 className="font-extrabold text-lg text-[#333333]">Add Staff &amp; Grant Privileges</h3>
             <p className="text-xs text-gray-500">
-              Provision internal administrative access for Boricart team members.
+              Assign roles to verified Firebase Auth accounts (no plaintext passwords stored).
             </p>
           </div>
         </div>
@@ -108,17 +112,17 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Company Email</label>
+            <label className="block text-xs font-bold text-gray-700 mb-1">Verified Google / Auth Email</label>
             <input
               type="email"
               required
-              placeholder="staff@boricart.com"
+              placeholder="staff@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
             />
             <span className="text-[11px] text-gray-400 mt-1 block">
-              Staff will log in using this email address.
+              Staff sign in via Google Sign-In or Firebase Auth using this exact verified email.
             </span>
           </div>
 
@@ -135,19 +139,19 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Initial Password</label>
+              <label className="block text-xs font-bold text-gray-700 mb-1">Firebase User UID</label>
               <input
                 type="text"
-                placeholder="Set initial password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623]"
+                placeholder="From Firebase Auth console"
+                value={firebaseUid}
+                onChange={(e) => setFirebaseUid(e.target.value)}
+                className="w-full text-xs bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2.5 focus:bg-white focus:outline-none focus:border-[#F5A623] font-mono"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-gray-700 mb-1">Assigned Role & Privilege</label>
+            <label className="block text-xs font-bold text-gray-700 mb-1">Assigned Role &amp; Privilege</label>
             <div className="grid grid-cols-1 gap-2.5 mt-2">
               <label
                 className={`p-3 rounded-2xl border flex items-start gap-3 cursor-pointer transition-all ${
@@ -222,7 +226,7 @@ export const StaffFormModal: React.FC<StaffFormModalProps> = ({
                     <span className="font-extrabold text-xs text-gray-900">Order Dispatcher</span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-0.5">
-                    Fulfillment & logistics: Access order destination addresses, customer contact details, WhatsApp dispatch calls, and delivery status updates.
+                    Fulfillment &amp; logistics: Access order destination addresses, customer contact details, WhatsApp dispatch calls, and delivery status updates.
                   </p>
                 </div>
               </label>

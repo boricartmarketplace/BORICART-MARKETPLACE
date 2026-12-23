@@ -260,6 +260,89 @@ export type OrderStatus =
 
 export type PaymentStatus = 'unpaid' | 'paid';
 
+export type OrderSourceDomain =
+  | 'boricart.com.ng'
+  | 'shopatboricart.com.ng'
+  | 'in_store_pos'
+  | 'legacy';
+
+export type OrderOfferType =
+  | 'single'
+  | 'marketplace_bundle'
+  | 'premium_bundle'
+  | 'pos_sale';
+
+export type FulfillmentStage =
+  | 'new'
+  | 'awaiting_confirmation'
+  | 'confirmed'
+  | 'dispatched'
+  | 'in_transit'
+  | 'delivered'
+  | 'returned'
+  | 'cancelled';
+
+export type RemittanceStatus =
+  | 'not_applicable'
+  | 'pending_collection'
+  | 'collected_by_agent'
+  | 'remitted'
+  | 'disputed';
+
+export type AbandonedLeadStatus =
+  | 'pending_followup'
+  | 'contacted'
+  | 'recovered'
+  | 'opted_out'
+  | 'expired'
+  | 'suppressed_converted';
+
+export interface AbandonedLead {
+  id: string;
+  sourceDomain: OrderSourceDomain;
+  formType: 'general_store' | 'premium_sales';
+  customerFirstName: string;
+  customerName?: string;
+  phone?: string;
+  whatsappNumber?: string;
+  phoneHash: string;
+  state?: string;
+  productId?: string;
+  productSlug?: string;
+  offerSlug?: string;
+  crmSourceTag?: string;
+  productName?: string;
+  packageId?: string;
+  packageTitle?: string;
+  estimatedValue?: number;
+  consentGiven: boolean;
+  consentVersion: string;
+  consentTimestamp: string;
+  consentTextHash: string;
+  status: AbandonedLeadStatus;
+  attemptCount: number;
+  followupAttempts: number;
+  assignedAgentUid?: string;
+  assignedAgentName?: string;
+  lastContactedAt?: string;
+  lastContactedBy?: string;
+  notes?: string;
+  convertedOrderNumber?: string;
+  convertedAt?: string;
+  optedOutAt?: string;
+  contactPurgedAt?: string;
+  expiresAt: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  utmContent?: string;
+  fbclid?: string;
+  ttclid?: string;
+  gclid?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Order {
   id: string;
   orderNumber: string;
@@ -280,11 +363,60 @@ export interface Order {
   paymentMethod: 'cash_on_delivery' | 'cash' | 'pos_terminal' | 'bank_transfer' | 'split';
   paymentStatus: PaymentStatus;
   status: OrderStatus;
-  deliveryMode?: 'free_delivery' | 'self_arranged'; // > ₦15,000 qualifies for Boricart free delivery; <= ₦15,000 customer arranges delivery
+  deliveryMode?: 'free_delivery' | 'self_arranged'; // >= ₦25,000 or approved bundle qualifies for Boricart free delivery; < ₦25,000 single order applies flat ₦5,000 nationwide delivery fee
   channel?: 'online' | 'offline';
   salesChannel?: 'online_store' | 'walk_in' | 'offline_pos' | 'direct_whatsapp' | 'exhibition';
   cashierName?: string;
   notes?: string;
+
+  // Phase 2 Source Separation & Unified CRM
+  sourceDomain?: OrderSourceDomain;
+  offerType?: OrderOfferType;
+  offerSlug?: string;
+  crmSourceTag?: string;
+  externalOrderId?: string;
+  assignedAgentUid?: string;
+  assignedAgentName?: string;
+  assignedAt?: string;
+  fulfillmentStage?: FulfillmentStage;
+  remittanceStatus?: RemittanceStatus;
+  collectedAmount?: number;
+  remittedAmount?: number;
+  agentBalanceDue?: number;
+  remittanceRef?: string;
+  remittedAt?: string;
+  crmVersion?: number;
+
+  // QuickWipe / Bundle COD Deposit, Dispatch Feasibility & Delivery Attempt Cost Tracking
+  currency?: 'NGN';
+  paymentTerm?: 'cod_full' | 'deposit_required';
+  depositRequired?: boolean;
+  depositStatus?: 'not_required' | 'pending' | 'paid';
+  depositAmount?: number | null;
+  depositRecordedAt?: string;
+  depositRef?: string;
+  dispatchConfirmationRequired?: boolean;
+  dispatchFeasibilityNote?: string;
+  inventoryReservedPacks?: number;
+  inventoryStatus?: 'none' | 'reserved' | 'released' | 'deducted';
+  deliveryAttempts?: Array<{
+    attemptNumber: number;
+    outcome: 'failed' | 'rescheduled' | 'delivered';
+    cost: number;
+    reason?: string;
+    at: string;
+    riderOrHub?: string;
+  }>;
+  deliveryAttemptCount?: number;
+  totalDeliveryTripCost?: number;
+  rescheduledFor?: string;
+  recognizedRevenue?: number;
+
+  // Stable conversion tracking event IDs (Lead on COD submit, Purchase ONLY on verified paid)
+  trackingLeadEventId?: string;
+  trackingLeadFiredAt?: string;
+  trackingPurchaseEventId?: string;
+  trackingPurchaseFiredAt?: string;
 
   // Ad Tracking & Attribution (Facebook, TikTok, Google)
   utmSource?: string;
@@ -303,6 +435,19 @@ export interface Order {
 export interface CartItem {
   product: Product;
   quantity: number;
+}
+
+export interface CrmAuditEntry {
+  at: string;
+  action: string;
+  actorUid?: string;
+  actorEmail?: string;
+  actorRole?: string;
+  targetType?: string;
+  targetId?: string;
+  sourceDomain?: string;
+  outcome: string;
+  detail?: string;
 }
 
 export type AdminRole = 'overall_admin' | 'store_keeper' | 'order_dispatcher';
@@ -492,7 +637,7 @@ export interface StoreSettings {
   deliveryDiscountPercent?: number; // Optional global adjustable delivery discount % (100 = 100% free, 50 = 50% free, 30 = 30% free, 90 = pay 10% of fee)
   lagosDeliveryFee?: number;
   nationwideDeliveryFee?: number;
-  stateDeliveryFees?: Record<string, number>; // Delivery fee per Nigerian state, e.g. { "Lagos": 2000, "FCT - Abuja": 2500, "Rivers": 3000 }
+  stateDeliveryFees?: Record<string, number>; // Standard delivery fee per Nigerian state (flat ₦5,000 across all 36 states & FCT - Abuja)
   deliveryEstimatedDays?: string;
   announcementMessages?: string[];
   heroImage?: string;

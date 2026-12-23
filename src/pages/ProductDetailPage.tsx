@@ -43,9 +43,11 @@ import {
 } from '../types';
 import {
   formatNaira,
-  createOrder,
+  createPublicOrder,
+  generateClientRequestId,
   evaluateDeliveryPolicy,
   FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
   PRODUCT_IMAGE_FALLBACK,
 } from '../firebase/services';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
@@ -54,12 +56,17 @@ import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { getProductReviewsWithMinimum } from '../data/verifiedReviews';
 import {
   trackViewContent,
-  trackPurchase,
+  trackLead,
   getAdAttribution,
   generateShareUrl,
   detectAdTrafficSource,
 } from '../services/pixelService';
+import { AbandonedRecoveryConsent } from '../components/common/AbandonedRecoveryConsent';
 import { parseVideoUrl } from '../utils/videoEmbed';
+import {
+  SUPPORT_WHATSAPP_NUMBER,
+  buildSupportWhatsAppUrl,
+} from '../constants/supportConfig';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -74,8 +81,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   product,
   allProducts,
   onNavigate,
-  whatsappNumber = '+2348140008921',
-  deliveryFee = 2500,
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
+  deliveryFee = STANDARD_SINGLE_DELIVERY_FEE,
   settings,
 }) => {
   const { addToCart, setIsCartOpen, totalItems } = useCart();
@@ -158,6 +165,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   });
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+  const orderIdempotencyKeyRef = React.useRef<string | null>(null);
 
   // Smooth scroll to in-page order form / #checkout
   const scrollToOrderForm = (behavior?: ScrollBehavior | React.MouseEvent) => {
@@ -541,7 +549,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const activeQuantity = isDirectSingleMode ? Math.max(1, quantity) : currentDeal.units;
   const itemSubtotal = isDirectSingleMode ? basePrice * activeQuantity : currentDeal.totalPrice;
 
-  // Enforce Boricart Delivery Arrangement Policy (> ₦15,000 Free Delivery; customized location rate below threshold)
+  // Enforce Boricart Delivery Arrangement Policy (₦25,000+ or Approved Bundles FREE; flat ₦5,000 nationwide below threshold)
   const deliveryPolicy = evaluateDeliveryPolicy(itemSubtotal, settings, product, orderForm.state);
   const isSelfArrangedDelivery = deliveryPolicy.deliveryMode === 'self_arranged';
   const isFreeDelivery = deliveryPolicy.isEligibleForBoricartDelivery;
@@ -594,6 +602,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   // Handle Form Submission
   const handleQuickOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingOrder) return;
     setOrderError(null);
 
     if (!orderForm.fullName.trim() || orderForm.fullName.trim().length < 3) {
@@ -620,55 +629,49 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setIsSubmittingOrder(true);
     try {
       const attribution = getAdAttribution();
+      if (!orderIdempotencyKeyRef.current) {
+        orderIdempotencyKeyRef.current = await generateClientRequestId('pdp');
+      }
+      const idempotencyKey: string = orderIdempotencyKeyRef.current;
 
       const selectedLabel = isDirectSingleMode
         ? `${isBundleProduct ? 'Bundle Offer' : 'Single Product'} × ${activeQuantity}`
         : currentDeal.title;
 
-      const orderPayload = {
-        customerName: orderForm.fullName.trim(),
-        phone: orderForm.phone.trim(),
-        whatsappNumber: orderForm.whatsapp.trim() || orderForm.phone.trim(),
-        state: orderForm.state,
-        city: orderForm.city.trim(),
-        deliveryAddress: orderForm.address.trim(),
-        items: [
-          {
-            productId: product.id,
-            productName: isDirectSingleMode
-              ? `${product.name}${isBundleProduct ? ' (Bundle Pack)' : ''}`
-              : `${product.name} (${currentDeal.title})`,
-            productImage: product.mainImage,
-            price: isDirectSingleMode ? basePrice : currentDeal.pricePerUnit,
-            quantity: activeQuantity,
-            sku: product.sku,
-            packageTitle: isDirectSingleMode
-              ? isBundleProduct
-                ? 'Bundle Offer'
-                : 'Single Offer'
-              : currentDeal.title,
-            gift: !isDirectSingleMode ? currentDeal.gift || undefined : undefined,
-          },
-        ],
-        subtotal: itemSubtotal,
-        deliveryFee: currentDeliveryFee,
-        deliveryMode: deliveryPolicy.deliveryMode,
-        totalAmount: totalAmountDue,
-        notes: `Offer: ${selectedLabel}. Delivery Policy: ${deliveryPolicy.shortLabel}.${!isDirectSingleMode && currentDeal.gift ? ` Included Free Gift: ${currentDeal.gift}.` : ''} Preference: ${orderForm.deliveryDay}. ${orderForm.notes ? 'Notes: ' + orderForm.notes.trim() : ''}`,
-        utmSource: attribution?.utmSource,
-        utmMedium: attribution?.utmMedium,
-        utmCampaign: attribution?.utmCampaign,
-        utmContent: attribution?.utmContent,
-        utmTerm: attribution?.utmTerm,
-        fbclid: attribution?.fbclid,
-        ttclid: attribution?.ttclid,
-        gclid: attribution?.gclid,
-      };
+      const result = await createPublicOrder(
+        {
+          customerName: orderForm.fullName.trim(),
+          phone: orderForm.phone.trim(),
+          whatsappNumber: orderForm.whatsapp.trim() || orderForm.phone.trim(),
+          state: orderForm.state,
+          city: orderForm.city.trim(),
+          deliveryAddress: orderForm.address.trim(),
+          items: [
+            {
+              productId: product.id,
+              quantity: activeQuantity,
+              packageId: !isDirectSingleMode ? String(currentDeal.id) : undefined,
+              packageTitle: !isDirectSingleMode ? currentDeal.title : undefined,
+            },
+          ],
+          notes: `Offer: ${selectedLabel}. Preference: ${orderForm.deliveryDay}. ${orderForm.notes ? 'Notes: ' + orderForm.notes.trim() : ''}`,
+          utmSource: attribution?.utmSource,
+          utmMedium: attribution?.utmMedium,
+          utmCampaign: attribution?.utmCampaign,
+          utmContent: attribution?.utmContent,
+          utmTerm: attribution?.utmTerm,
+          fbclid: attribution?.fbclid,
+          ttclid: attribution?.ttclid,
+          gclid: attribution?.gclid,
+        },
+        idempotencyKey
+      );
 
-      const savedOrder = await createOrder(orderPayload);
+      // Clear idempotency key after server accepts the order so a brand-new attempt gets a fresh key
+      orderIdempotencyKeyRef.current = null;
 
-      // Trigger Pixel Purchase Event across Global, All-Product-Pages & This Product's Dedicated Pixels
-      trackPurchase(savedOrder, product);
+      // Trigger Pixel Lead Event exactly once for qualified COD submission (Purchase fires only when paid/delivered)
+      trackLead(result.order, product, { isDuplicate: result.duplicate });
 
       try {
         confetti({
@@ -681,9 +684,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         console.warn(err);
       }
 
-      onNavigate('order-confirmation', { order: savedOrder, orderId: savedOrder.id });
+      onNavigate('order-confirmation', {
+        order: result.order,
+        orderId: result.order.id,
+        lookupToken: result.lookupToken,
+        isDuplicate: result.duplicate,
+      });
     } catch (err: any) {
-      setOrderError('Failed to submit order. Please check connection or order directly via WhatsApp.');
+      setOrderError(
+        err?.message ||
+          'Failed to submit order. Please check connection or order directly via WhatsApp.'
+      );
     } finally {
       setIsSubmittingOrder(false);
     }
@@ -1366,8 +1377,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 {heroPolicy.isEligibleForBoricartDelivery
                   ? `🚚 ${heroPolicy.badgeLabel}`
                   : heroPolicy.deliveryFee > 0
-                  ? `🚚 ${orderForm.state ? `${orderForm.state} Doorstep Delivery` : 'Nationwide Doorstep Delivery'}: ${formatNaira(heroPolicy.deliveryFee)} • Order above ${formatNaira(heroPolicy.threshold)} for FREE Delivery!`
-                  : `🚚 Nationwide Doorstep Delivery • Order above ${formatNaira(heroPolicy.threshold)} for FREE Delivery!`}
+                  ? `🚚 Flat Nationwide Delivery: ${formatNaira(heroPolicy.deliveryFee)} • Order ${formatNaira(heroPolicy.threshold)} or above for FREE Delivery!`
+                  : `🚚 Nationwide Doorstep Delivery • Order ${formatNaira(heroPolicy.threshold)} or above for FREE Delivery!`}
               </div>
             );
           })()}
@@ -1376,7 +1387,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <Lock className="w-3.5 h-3.5 text-emerald-600" />
             <span>
               {cfg.dealSecurityNote ||
-                'Guaranteed Safe Shopping • Combine Items Above ₦15,000 for Free Delivery'}
+                `Guaranteed Safe Shopping • Orders ${formatNaira(settings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD)} or above get Free Delivery`}
             </span>
           </div>
         </div>
@@ -1828,7 +1839,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               </span>
                             ) : dealPolicy.deliveryFee > 0 ? (
                               <span className="text-[10px] font-bold text-amber-400 block">
-                                + {formatNaira(dealPolicy.deliveryFee)} ({orderForm.state || 'Nationwide'} Doorstep Delivery)
+                                + {formatNaira(dealPolicy.deliveryFee)} (Flat Nationwide Delivery)
                               </span>
                             ) : (
                               <span className="text-[10px] font-bold text-amber-400 block">
@@ -2012,6 +2023,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
+            {/* Optional consent-based abandoned checkout follow-up */}
+            <div className="bg-white rounded-2xl p-1">
+              <AbandonedRecoveryConsent
+                formType="premium_sales"
+                customerName={orderForm.fullName}
+                phone={orderForm.phone}
+                whatsappNumber={orderForm.whatsapp}
+                state={orderForm.state}
+                productId={product.id}
+                productSlug={product.slug}
+                productName={product.name}
+                packageId={!isDirectSingleMode ? String(currentDeal.id) : undefined}
+                packageTitle={!isDirectSingleMode ? currentDeal.title : undefined}
+                estimatedValue={totalAmountDue}
+              />
+            </div>
+
             {/* Big Action Submit Button */}
             <button
               type="submit"
@@ -2047,7 +2075,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
           <div className="pt-1">
             <a
-              href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, '')}?text=Hello%20Boricart,%20I%20have%20a%20question%20about%20${encodeURIComponent(product.name)}`}
+              href={buildSupportWhatsAppUrl(
+                whatsappNumber,
+                `Hello Boricart, I have a question about ${product.name}`
+              )}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 text-emerald-600 hover:text-emerald-700 font-bold text-xs"

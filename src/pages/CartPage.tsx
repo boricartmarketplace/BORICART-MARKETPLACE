@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
 import { ShoppingBag, ArrowLeft, Trash2, Plus, Minus, ArrowRight, ShieldCheck, Truck } from 'lucide-react';
 import { useCart } from '../context/CartContext';
-import { formatNaira, evaluateCartDeliveryPolicy, FREE_DELIVERY_THRESHOLD, PRODUCT_IMAGE_FALLBACK } from '../firebase/services';
+import {
+  formatNaira,
+  evaluateCartDeliveryPolicy,
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+  PRODUCT_IMAGE_FALLBACK,
+} from '../firebase/services';
 import { StoreSettings } from '../types';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
+import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
 
 interface CartPageProps {
   onNavigate: (page: string, params?: Record<string, any>) => void;
@@ -17,8 +24,8 @@ interface CartPageProps {
 
 export const CartPage: React.FC<CartPageProps> = ({
   onNavigate,
-  whatsappNumber = '+2348140008921',
-  deliveryFee: _deliveryFee = 2500,
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
+  deliveryFee: _deliveryFee = STANDARD_SINGLE_DELIVERY_FEE,
   freeDeliveryThreshold = FREE_DELIVERY_THRESHOLD,
   settings,
 }) => {
@@ -183,7 +190,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                   onChange={(e) => setSelectedState(e.target.value)}
                   className="text-xs font-bold bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1.5 text-gray-800 focus:outline-none focus:border-[#F5A623]"
                 >
-                  <option value="">Nationwide (Select State)</option>
+                  <option value="">All 36 States &amp; FCT (Flat Rate)</option>
                   {NIGERIAN_STATES.map((st) => (
                     <option key={st} value={st}>
                       {st}
@@ -212,7 +219,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 leading-snug space-y-1">
                   <p className="font-bold">
                     {effectiveDeliveryFee > 0
-                      ? `${selectedState ? `${selectedState} Doorstep` : 'Nationwide Doorstep'} Rate: ${formatNaira(effectiveDeliveryFee)}`
+                      ? `Flat Nationwide Delivery Rate: ${formatNaira(effectiveDeliveryFee)}`
                       : `Nationwide Online Doorstep Delivery`}
                   </p>
                   <p>

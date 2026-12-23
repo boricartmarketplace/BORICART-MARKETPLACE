@@ -945,7 +945,49 @@ export function resolveActivePixelsForContext(
   };
 }
 
+export function isPixelDispatchSuppressed(): boolean {
+  try {
+    if (typeof import.meta !== 'undefined' && (import.meta as any).env?.DEV) {
+      return true;
+    }
+    if (
+      typeof import.meta !== 'undefined' &&
+      (import.meta as any).env?.MODE &&
+      (import.meta as any).env.MODE !== 'production'
+    ) {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof process !== 'undefined' && process.env && process.env.NODE_ENV !== 'production') {
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const host = String(window.location.hostname || '').toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.endsWith('.local') ||
+        host.startsWith('ais-dev-') ||
+        host.startsWith('ais-pre-')
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 function ensureResolvedPixelsInitialized(resolved: ResolvedPagePixels) {
+  if (isPixelDispatchSuppressed()) return;
   resolved.facebook.forEach((p) => ensureMetaPixelLoaded(p.id, p.scope));
   resolved.google.forEach((p) => ensureGoogleTagLoaded(p.id, p.scope));
   resolved.tiktok.forEach((p) => ensureTikTokPixelLoaded(p.id, p.scope));
@@ -959,8 +1001,9 @@ function fireScopedMetaEvent(
   isCustom = false,
   meta?: { pageName?: string; pagePath?: string; eventID?: string }
 ) {
+  const suppressed = isPixelDispatchSuppressed();
   targets.forEach(({ id, scope }) => {
-    if (typeof window !== 'undefined' && window.fbq) {
+    if (!suppressed && typeof window !== 'undefined' && window.fbq) {
       try {
         const cmd = isCustom ? 'trackSingleCustom' : 'trackSingle';
         const hasPayload = Boolean(payload && Object.keys(payload).length > 0);
@@ -990,8 +1033,9 @@ function fireScopedGoogleEvent(
   payload?: Record<string, any>,
   meta?: { pageName?: string; pagePath?: string }
 ) {
+  const suppressed = isPixelDispatchSuppressed();
   targets.forEach(({ id, scope }) => {
-    if (typeof window !== 'undefined' && window.gtag) {
+    if (!suppressed && typeof window !== 'undefined' && window.gtag) {
       try {
         window.gtag('event', eventName, {
           ...(payload || {}),
@@ -1016,8 +1060,9 @@ function fireScopedTikTokEvent(
   payload?: Record<string, any>,
   meta?: { pageName?: string; pagePath?: string }
 ) {
+  const suppressed = isPixelDispatchSuppressed();
   targets.forEach(({ id, scope }) => {
-    if (typeof window !== 'undefined' && window.ttq) {
+    if (!suppressed && typeof window !== 'undefined' && window.ttq) {
       try {
         const instance =
           typeof window.ttq.instance === 'function' ? window.ttq.instance(id) : window.ttq;
@@ -1052,7 +1097,7 @@ function fireScopedPinterestEvent(
   meta?: { pageName?: string; pagePath?: string }
 ) {
   if (targets.length === 0) return;
-  if (typeof window !== 'undefined' && window.pintrk) {
+  if (!isPixelDispatchSuppressed() && typeof window !== 'undefined' && window.pintrk) {
     try {
       if (eventName === 'page') {
         window.pintrk('page');
@@ -1321,43 +1366,79 @@ export function trackInitiateCheckout(itemsCount: number, totalAmount: number, p
 }
 
 const FIRED_PURCHASES_SESSION_KEY = 'boricart_fired_purchases';
+const FIRED_LEADS_SESSION_KEY = 'boricart_fired_leads';
 const firedPurchaseOrderKeys = new Set<string>();
+const firedLeadOrderKeys = new Set<string>();
 
-function hasPurchaseAlreadyFired(orderKey: string): boolean {
-  if (!orderKey) return false;
-  if (firedPurchaseOrderKeys.has(orderKey)) return true;
+function readStoredKeyList(storageKey: string): string[] {
+  const keys = new Set<string>();
   try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(FIRED_PURCHASES_SESSION_KEY);
-      if (raw) {
+    if (typeof window !== 'undefined') {
+      for (const store of [window.sessionStorage, window.localStorage]) {
+        if (!store) continue;
+        const raw = store.getItem(storageKey);
+        if (!raw) continue;
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.includes(orderKey)) {
-          firedPurchaseOrderKeys.add(orderKey);
-          return true;
+        if (Array.isArray(parsed)) {
+          parsed.forEach((k) => {
+            if (typeof k === 'string' && k) keys.add(k);
+          });
         }
       }
     }
   } catch {
     // Ignore storage access errors in restricted WebViews
   }
-  return false;
+  return Array.from(keys);
 }
 
-function markPurchaseAsFired(orderKey: string): void {
-  if (!orderKey) return;
-  firedPurchaseOrderKeys.add(orderKey);
+function writeStoredKey(storageKey: string, orderKey: string): void {
   try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const raw = window.sessionStorage.getItem(FIRED_PURCHASES_SESSION_KEY);
-      const parsed: string[] = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && !parsed.includes(orderKey)) {
-        parsed.push(orderKey);
-        window.sessionStorage.setItem(FIRED_PURCHASES_SESSION_KEY, JSON.stringify(parsed.slice(-50)));
+    if (typeof window !== 'undefined') {
+      const merged = readStoredKeyList(storageKey);
+      if (!merged.includes(orderKey)) {
+        merged.push(orderKey);
       }
+      const serialized = JSON.stringify(merged.slice(-100));
+      if (window.sessionStorage) window.sessionStorage.setItem(storageKey, serialized);
+      if (window.localStorage) window.localStorage.setItem(storageKey, serialized);
     }
   } catch {
     // Ignore storage access errors in restricted WebViews
   }
+}
+
+export function buildStableLeadEventId(orderKey: string): string {
+  const clean = String(orderKey || '').trim().toUpperCase();
+  return clean ? `lead_${clean}` : '';
+}
+
+export function buildStablePurchaseEventId(orderKey: string): string {
+  const clean = String(orderKey || '').trim().toUpperCase();
+  return clean ? `purchase_${clean}` : '';
+}
+
+export function isOrderEligibleForPurchaseEvent(order: Partial<Order> | null | undefined): boolean {
+  if (!order) return false;
+  // STRICT: Delivery alone with unpaid status is NOT enough — payment must be verified 'paid'
+  return order.paymentStatus === 'paid';
+}
+
+function hasKeyAlreadyFired(memSet: Set<string>, storageKey: string, orderKey: string): boolean {
+  if (!orderKey) return false;
+  if (memSet.has(orderKey)) return true;
+  const stored = readStoredKeyList(storageKey);
+  if (stored.includes(orderKey)) {
+    memSet.add(orderKey);
+    return true;
+  }
+  return false;
+}
+
+function markKeyAsFired(memSet: Set<string>, storageKey: string, orderKey: string): void {
+  if (!orderKey) return;
+  memSet.add(orderKey);
+  writeStoredKey(storageKey, orderKey);
 }
 
 function mergeResolvedPixelTargets(a: ResolvedPagePixels, b: ResolvedPagePixels): ResolvedPagePixels {
@@ -1379,17 +1460,51 @@ function mergeResolvedPixelTargets(a: ResolvedPagePixels, b: ResolvedPagePixels)
 }
 
 /**
- * Track Purchase event ONCE per unique order on order completion.
- * Deduplicates across both ProductDetailPage/CheckoutPage and OrderConfirmationPage
- * so a single order never fires 2 conversions in Meta Ads Manager.
+ * Pure deduplication helper ensuring Lead tracking fires exactly once per qualified COD order.
  */
-export function trackPurchase(order: Order, product?: Product | null) {
+export function shouldTrackLeadOnce(
+  orderKey: string,
+  options?: { isDuplicate?: boolean }
+): boolean {
+  if (options?.isDuplicate) return false;
+  const eventId = buildStableLeadEventId(orderKey);
+  if (!eventId) return false;
+  if (hasKeyAlreadyFired(firedLeadOrderKeys, FIRED_LEADS_SESSION_KEY, eventId)) return false;
+  markKeyAsFired(firedLeadOrderKeys, FIRED_LEADS_SESSION_KEY, eventId);
+  return true;
+}
+
+/**
+ * Pure deduplication helper ensuring Purchase conversion tracking fires exactly once per paid/delivered order.
+ */
+export function shouldTrackPurchaseOnce(
+  orderKey: string,
+  options?: { isDuplicate?: boolean }
+): boolean {
+  if (options?.isDuplicate) return false;
+  const eventId = buildStablePurchaseEventId(orderKey);
+  if (!eventId) return false;
+  if (hasKeyAlreadyFired(firedPurchaseOrderKeys, FIRED_PURCHASES_SESSION_KEY, eventId)) return false;
+  markKeyAsFired(firedPurchaseOrderKeys, FIRED_PURCHASES_SESSION_KEY, eventId);
+  return true;
+}
+
+/**
+ * Track Lead event ONCE per qualified submitted COD order (after successful server persistence).
+ * Pending/unpaid COD submissions MUST fire Lead, NOT Purchase.
+ */
+export function trackLead(
+  order: Order,
+  product?: Product | null,
+  options?: { isDuplicate?: boolean }
+): { fired: boolean; eventID?: string } {
   const dedupeKey = String(order.orderNumber || order.id || '').trim();
-  if (dedupeKey && hasPurchaseAlreadyFired(dedupeKey)) {
-    return;
+  const eventID = order.trackingLeadEventId || buildStableLeadEventId(dedupeKey);
+  if (options?.isDuplicate) {
+    return { fired: false, eventID };
   }
-  if (dedupeKey) {
-    markPurchaseAsFired(dedupeKey);
+  if (!dedupeKey || !shouldTrackLeadOnce(dedupeKey, options)) {
+    return { fired: false, eventID };
   }
 
   const resolvedProductCtx = resolveActivePixelsForContext({
@@ -1405,7 +1520,80 @@ export function trackPurchase(order: Order, product?: Product | null) {
   const resolved = mergeResolvedPixelTargets(resolvedProductCtx, resolvedConfirmationCtx);
   ensureResolvedPixelsInitialized(resolved);
 
-  const eventID = dedupeKey ? `purchase_${dedupeKey}` : undefined;
+  fireScopedMetaEvent(
+    resolved.facebook,
+    'Lead',
+    {
+      value: order.totalAmount,
+      currency: 'NGN',
+      content_type: 'product',
+      content_ids: (order.items || []).map((i) => i.productId),
+      num_items: (order.items || []).length,
+      order_id: order.orderNumber,
+      source_domain: order.sourceDomain || 'boricart.com.ng',
+    },
+    false,
+    { eventID }
+  );
+
+  fireScopedGoogleEvent(resolved.google, 'generate_lead', {
+    transaction_id: order.orderNumber,
+    value: order.totalAmount,
+    currency: 'NGN',
+    event_id: eventID,
+  });
+
+  fireScopedTikTokEvent(resolved.tiktok, 'SubmitForm', {
+    content_type: 'product',
+    value: order.totalAmount,
+    currency: 'NGN',
+    order_id: order.orderNumber,
+    event_id: eventID,
+  });
+
+  fireScopedPinterestEvent(resolved.pinterest, 'lead', {
+    lead_type: 'COD_Order',
+    value: order.totalAmount,
+    currency: 'NGN',
+    order_id: order.orderNumber,
+  });
+
+  return { fired: true, eventID };
+}
+
+/**
+ * Track Purchase event ONCE per unique order ONLY when verified PAID (paymentStatus === 'paid').
+ * Delivery alone while unpaid and pending/unpaid COD orders are strictly rejected.
+ */
+export function trackPurchase(
+  order: Order,
+  product?: Product | null,
+  options?: { isDuplicate?: boolean; allowConfirmedOverride?: boolean }
+): { fired: boolean; eventID?: string } {
+  const dedupeKey = String(order.orderNumber || order.id || '').trim();
+  const eventID = order.trackingPurchaseEventId || buildStablePurchaseEventId(dedupeKey);
+  if (options?.isDuplicate) {
+    return { fired: false, eventID };
+  }
+  if (!options?.allowConfirmedOverride && !isOrderEligibleForPurchaseEvent(order)) {
+    return { fired: false, eventID };
+  }
+  if (!dedupeKey || !shouldTrackPurchaseOnce(dedupeKey, options)) {
+    return { fired: false, eventID };
+  }
+
+  const resolvedProductCtx = resolveActivePixelsForContext({
+    ...currentPageContext,
+    pageKey: product ? 'product' : currentPageContext.pageKey || 'checkout',
+    product: product || currentPageContext.product,
+  });
+  const resolvedConfirmationCtx = resolveActivePixelsForContext({
+    ...currentPageContext,
+    pageKey: 'order-confirmation',
+    product: product || currentPageContext.product,
+  });
+  const resolved = mergeResolvedPixelTargets(resolvedProductCtx, resolvedConfirmationCtx);
+  ensureResolvedPixelsInitialized(resolved);
 
   fireScopedMetaEvent(
     resolved.facebook,
@@ -1414,9 +1602,10 @@ export function trackPurchase(order: Order, product?: Product | null) {
       value: order.totalAmount,
       currency: 'NGN',
       content_type: 'product',
-      content_ids: order.items.map((i) => i.productId),
-      num_items: order.items.length,
+      content_ids: (order.items || []).map((i) => i.productId),
+      num_items: (order.items || []).length,
       order_id: order.orderNumber,
+      source_domain: order.sourceDomain || 'boricart.com.ng',
     },
     false,
     { eventID }
@@ -1427,7 +1616,7 @@ export function trackPurchase(order: Order, product?: Product | null) {
     value: order.totalAmount,
     currency: 'NGN',
     shipping: order.deliveryFee,
-    items: order.items.map((i) => ({
+    items: (order.items || []).map((i) => ({
       item_id: i.productId,
       item_name: i.productName,
       price: i.price,
@@ -1444,10 +1633,12 @@ export function trackPurchase(order: Order, product?: Product | null) {
 
   fireScopedPinterestEvent(resolved.pinterest, 'checkout', {
     value: order.totalAmount,
-    order_quantity: order.items.length,
+    order_quantity: (order.items || []).length,
     currency: 'NGN',
     order_id: order.orderNumber,
   });
+
+  return { fired: true, eventID };
 }
 
 /**

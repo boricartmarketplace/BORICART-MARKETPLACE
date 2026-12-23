@@ -4,39 +4,52 @@
   --color-bori-orange: #F5A623;
   --color-bori-orange-dark: #D98200;
   --color-bori-orange-light: #FFF8EE;
-  --color-bori-charcoal: #333333;
-  --color-bori-charcoal-dark: #1F1F1F;
-  --color-bori-charcoal-light: #555555;
+  --color-bori-charcoal: #1A1A1A;
+  --color-bori-charcoal-dark: #111111;
+  --color-bori-charcoal-light: #525252;
   --color-bori-bg: #FFFFFF;
-  --color-bori-surface: #F9FAFB;
+  --color-bori-surface: #F7F7F5;
+
+  --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
   color-scheme: light;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
   padding: 0;
   background-color: #FFFFFF;
-  color: #333333;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #111111;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom scrollbar */
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Custom subtle scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f1f1;
+  background: #f5f5f4;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #ccc;
-  border-radius: 4px;
+  background: #d4d4d4;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

@@ -1,0 +1,34 @@
+# Boricart $0 Free-Tier Staging Configuration (Cloudflare Workers + D1)
+# COPY to wrangler.toml locally ONLY for isolated staging — DO NOT commit real IDs or secrets.
+# Zero paid services, zero AI API billing, native bundle routes locked closed by default.
+
+name = "boricart-staging"
+main = "worker.ts"
+compatibility_date = "2025-10-01"
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# Bind an isolated STAGING D1 database (Free tier: 5 GB storage, 5M reads/day, 100k writes/day)
+# Create with: npx wrangler d1 create boricart-staging-db
+[[d1_databases]]
+binding = "DB"
+database_name = "boricart-staging-db"
+database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+
+[vars]
+ENVIRONMENT = "staging"
+ALLOWED_ORIGINS = "https://boricart-staging.YOUR_SUBDOMAIN.workers.dev,http://localhost:8787"
+ROOT_ADMIN_EMAIL = "boricartmarketplace@gmail.com"
+FIREBASE_PROJECT_ID = "gen-lang-client-0630508096"
+FIRESTORE_DATABASE_ID = "ai-studio-boricart-dbbcf3bb-8078-4f1c-8219-8c11f57f99de"
+# Keep strictly locked closed until isolated staging verification passes
+ENABLE_NATIVE_BUNDLES = "false"
+NATIVE_BUNDLES_STAGING_VERIFIED = "false"
+ENABLE_NATIVE_BUNDLE_SP6 = "false"
+NATIVE_BUNDLE_SP6_STAGING_VERIFIED = "false"
+# Zero live pixels & zero AI billing in staging
+DISABLE_LIVE_TRACKING = "true"
+DISABLE_AI_BILLING = "true"

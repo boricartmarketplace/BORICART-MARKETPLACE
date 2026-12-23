@@ -1,34 +1,17 @@
-import React, { useState } from 'react';
-import {
-  ArrowRight,
-  ShieldCheck,
-  Truck,
-  Headphones,
-  Smile,
-  Home,
-  Sparkles,
-  Headphones as GadgetIcon,
-  Smartphone,
-  Shirt,
-  Activity,
-  Grid,
-  ChevronRight,
-  ShoppingBag,
-  Heart,
-  MessageCircle,
-  Star,
-  CheckCircle2,
-  Flame,
-  Crown,
-  Package,
-} from 'lucide-react';
-import { Product, Category, CollectionItem, StoreSettings } from '../types';
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, ChevronRight } from 'lucide-react';
+import { Category, Product, StoreSettings } from '../types';
 import { ProductCard } from '../components/common/ProductCard';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
-import { BORICART_COLLECTIONS } from '../data/initialCatalog';
-import { formatNaira, FREE_DELIVERY_THRESHOLD } from '../firebase/services';
-import { HeroAdsSlider } from '../components/home/HeroAdsSlider';
-import { CustomerReviewsSection } from '../components/common/CustomerReviewsSection';
+import {
+  formatNaira,
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+  PRODUCT_IMAGE_FALLBACK,
+} from '../firebase/services';
+import { BundleOfferCard } from '../components/bundles/BundleOfferCard';
+import { getVisiblePremiumBundles } from '../data/premiumBundles';
+import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
 
 interface HomePageProps {
   products: Product[];
@@ -43,29 +26,19 @@ export const HomePage: React.FC<HomePageProps> = ({
   categories,
   settings,
   onNavigate,
-  whatsappNumber = '+2348140008921',
+  whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
 }) => {
-  // Always sort published products newest first so created items appear immediately
-  const publishedProducts = React.useMemo(() => {
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+
+  // Preserve live catalog ordering (newest published first) without altering items or prices
+  const publishedProducts = useMemo(() => {
     return products
       .filter((p) => p.status === 'published')
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
   }, [products]);
 
-  // Filter New Arrivals (items marked as featured or the newest additions)
-  const newArrivals = React.useMemo(() => {
-    const featured = publishedProducts.filter((p) => p.isFeatured);
-    return featured.length > 0 ? featured : publishedProducts.slice(0, 8);
-  }, [publishedProducts]);
-
-  // Filter top sellers (items marked as best seller or fallback)
-  const bestSellers = React.useMemo(() => {
-    const sellers = publishedProducts.filter((p) => p.isBestSeller);
-    return sellers.length > 0 ? sellers : publishedProducts.slice(0, 8);
-  }, [publishedProducts]);
-
-  // Bundle Offers (multi-product combos of 3-4+ items or productType === 'bundle')
-  const bundleOffers = React.useMemo(() => {
+  // Catalog bundle products
+  const catalogBundleOffers = useMemo(() => {
     return publishedProducts.filter(
       (p) =>
         p.offerMode === 'bundle' ||
@@ -74,10 +47,11 @@ export const HomePage: React.FC<HomePageProps> = ({
     );
   }, [publishedProducts]);
 
-  // Single Product Offers (direct single products or standard individual items)
-  const singleOffers = React.useMemo(() => {
-    const explicitSingles = publishedProducts.filter((p) => p.offerMode === 'single');
-    if (explicitSingles.length > 0) return explicitSingles;
+  // Feature-flagged native bundle offers (default OFF in production, visible in DEV preview)
+  const visibleNativeBundles = useMemo(() => getVisiblePremiumBundles(), []);
+
+  // Single Offers strictly exclude bundles and keep existing prices/stock unchanged
+  const singleOffers = useMemo(() => {
     return publishedProducts.filter(
       (p) =>
         p.offerMode !== 'bundle' &&
@@ -86,164 +60,324 @@ export const HomePage: React.FC<HomePageProps> = ({
     );
   }, [publishedProducts]);
 
-  const thresholdAmount = settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD;
-
-  // Category Icon Resolver matching the screenshot icons
-  const getCategoryIcon = (slug: string, name: string) => {
-    const s = slug.toLowerCase();
-    if (s.includes('home')) return <Home className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('clean')) return <Sparkles className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('gadget')) return <GadgetIcon className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('elect')) return <Smartphone className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('fashion')) return <Shirt className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('beauty')) return <Sparkles className="w-6 h-6 text-[#F5A623]" />;
-    if (s.includes('sport')) return <Activity className="w-6 h-6 text-[#F5A623]" />;
-    return <Grid className="w-6 h-6 text-[#F5A623]" />;
-  };
-
-  // Helper to dynamically get thumbnails for collection cards from real published products
-  const getCollectionThumbnails = (col: typeof BORICART_COLLECTIONS[0]) => {
-    const matching = publishedProducts.filter(
-      (p) =>
-        p.collectionId === col.id ||
-        (col.id === 'cleaning-mastery' && p.categoryId.toLowerCase().includes('clean')) ||
-        (col.id === 'culinary-essentials' && (p.categoryId.toLowerCase().includes('kitchen') || p.categoryId.toLowerCase().includes('cook'))) ||
-        (col.id === 'smart-living-tools' && (p.categoryId.toLowerCase().includes('gadget') || p.categoryId.toLowerCase().includes('smart'))) ||
-        (col.id === 'lifestyle-wellbeing' && (p.categoryId.toLowerCase().includes('beauty') || p.categoryId.toLowerCase().includes('well')))
+  // Authentic catalog imagery for the editorial right-hand hero composition
+  const heroShowcaseProducts = useMemo(() => {
+    const withPhotos = singleOffers.filter(
+      (p) => typeof p.mainImage === 'string' && p.mainImage.trim().length > 0
     );
-    const productImgs = matching.map((p) => p.mainImage).filter(Boolean);
-    const combined = [...productImgs, ...col.productThumbnails];
-    return Array.from(new Set(combined)).slice(0, 4);
+    // Prioritize distinct categories so the editorial triptych looks varied and balanced
+    const picked: Product[] = [];
+    const seenCategories = new Set<string>();
+    for (const item of withPhotos) {
+      if (picked.length >= 3) break;
+      const catKey = (item.categoryId || item.categoryName || item.id).toLowerCase();
+      if (!seenCategories.has(catKey)) {
+        seenCategories.add(catKey);
+        picked.push(item);
+      }
+    }
+    for (const item of withPhotos) {
+      if (picked.length >= 3) break;
+      if (!picked.some((x) => x.id === item.id)) {
+        picked.push(item);
+      }
+    }
+    return picked;
+  }, [singleOffers]);
+
+  const activeSingleCategories = useMemo(() => {
+    const usedIds = new Set(singleOffers.map((p) => p.categoryId).filter(Boolean));
+    return categories.filter((c) => usedIds.has(c.id) || usedIds.has(c.slug));
+  }, [categories, singleOffers]);
+
+  const displayedSingles = useMemo(() => {
+    if (selectedCategoryId === 'all') return singleOffers;
+    return singleOffers.filter(
+      (p) => p.categoryId === selectedCategoryId || p.categoryName === selectedCategoryId
+    );
+  }, [singleOffers, selectedCategoryId]);
+
+  const thresholdAmount = settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD;
+  const totalBundlesCount = visibleNativeBundles.length + catalogBundleOffers.length;
+
+  const scrollToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
+
+  const getProductDisplayPrice = (prod: Product) =>
+    typeof prod.promotionalPrice === 'number' && prod.promotionalPrice > 0
+      ? prod.promotionalPrice
+      : prod.regularPrice;
 
   return (
-    <div className="space-y-10 sm:space-y-14 pb-20 sm:pb-24">
+    <div className="bg-white text-[#111111] pb-20 sm:pb-24">
       {/* =========================================================================
-          1. HERO ADS & PRODUCTS SPOTLIGHT CAROUSEL (Scrolling Different Products & Promotional Deals)
+          1. IMAGE-LED EDITORIAL HERO (RESTRAINED LUXURY BLACK / WHITE / WARM GOLD)
          ========================================================================= */}
-      <HeroAdsSlider
-        products={publishedProducts}
-        settings={settings}
-        onNavigate={onNavigate}
-      />
+      <section className="bg-[#FAF9F6] border-b border-neutral-200/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+            {/* Editorial Copy & Dual Pill CTAs */}
+            <div className="lg:col-span-6 space-y-6">
+              <p className="text-xs font-semibold tracking-wider text-neutral-500">
+                Boricart Nigeria · Doorstep Delivery
+              </p>
 
-      {/* =========================================================================
-          2. SHOP BY CATEGORY SHORTCUTS (Horizontal row with soft cream cards)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto pb-3 scrollbar-none">
-          {categories.slice(0, 8).map((cat) => {
-            const count = publishedProducts.filter(
-              (p) =>
-                p.categoryId === cat.id ||
-                p.categoryId === cat.slug ||
-                (p.categoryName && p.categoryName.toLowerCase() === cat.name.toLowerCase())
-            ).length;
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[#111111] text-balance">
+                Everyday essentials.
+                <br />
+                Better value.
+              </h1>
 
-            return (
-              <button
-                key={cat.id}
-                onClick={() => onNavigate('category', { categoryId: cat.id, slug: cat.slug })}
-                className="flex-1 min-w-[105px] sm:min-w-[125px] bg-[#FFF9F2] hover:bg-[#FDE8C5]/80 border border-amber-200/50 hover:border-amber-300 rounded-2xl p-3 sm:p-4 flex flex-col items-center justify-center text-center gap-1.5 transition-all group shadow-2xs hover:shadow-xs shrink-0 cursor-pointer"
-              >
-                <div className="w-12 h-12 rounded-xl bg-white flex items-center justify-center shadow-2xs group-hover:scale-110 transition-transform">
-                  {getCategoryIcon(cat.slug, cat.name)}
-                </div>
-                <span className="text-xs font-bold text-gray-800 group-hover:text-[#F5A623] transition-colors leading-tight line-clamp-2">
-                  {cat.name}
+              <p className="text-sm sm:text-base text-neutral-600 leading-relaxed max-w-lg">
+                Thoughtfully selected home, cleaning, and smart living items — order individual
+                products or save on multi-pack bundles delivered nationwide.
+              </p>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('single-offers')}
+                  className="h-12 px-7 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-semibold text-sm inline-flex items-center justify-center gap-2.5 shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <span>Shop Single Offers</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('bundle-offers')}
+                  className="h-12 px-7 rounded-full bg-[#F5A623] hover:bg-[#D98200] text-[#111111] font-semibold text-sm inline-flex items-center justify-center gap-2.5 shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <span>Shop Bundle Offers</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+
+              <div className="pt-5 border-t border-neutral-200/90 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-neutral-600">
+                <span className="font-medium text-[#111111]">Free delivery on Bundles</span>
+                <span aria-hidden="true" className="text-neutral-300">
+                  ·
                 </span>
-                {count > 0 && (
-                  <span className="text-[10px] font-semibold text-amber-700 bg-amber-100/80 px-2 py-0.5 rounded-full">
-                    {count} {count === 1 ? 'item' : 'items'}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* =========================================================================
-          2B. DELIVERY ARRANGEMENT POLICY STRIP (> ₦15,000 FREE DELIVERY)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="rounded-2xl bg-gradient-to-r from-emerald-950 via-[#16271F] to-[#111111] text-white p-4 sm:p-5 border border-emerald-800/60 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-              <Truck className="w-5 h-5" />
+                <span>
+                  Free Single delivery at{' '}
+                  <strong className="font-semibold text-[#111111] tabular-nums">
+                    {formatNaira(thresholdAmount)}+
+                  </strong>
+                </span>
+                <span aria-hidden="true" className="text-neutral-300">
+                  ·
+                </span>
+                <span>Pay on Delivery on eligible locations</span>
+              </div>
             </div>
-            <div className="text-xs sm:text-sm leading-snug">
-              <p className="font-black text-white">
-                {settings?.pagesContent?.homeDeliveryBannerTitle ? (
-                  settings.pagesContent.homeDeliveryBannerTitle
-                ) : (
-                  <>
-                    Nationwide Online Doorstep Delivery • Orders above{' '}
-                    <span className="text-[#F5A623]">{formatNaira(thresholdAmount)}</span> get{' '}
-                    <span className="text-emerald-400">FREE Delivery</span>
-                  </>
-                )}
-              </p>
-              <p className="text-[11px] sm:text-xs text-gray-300 mt-0.5">
-                {settings?.pagesContent?.homeDeliveryBannerSubtitle ||
-                  `Everything is 100% online — we bring your order directly to your doorstep across all 36 Nigerian states & FCT Abuja at your state delivery rate, or FREE above ${formatNaira(thresholdAmount)}!`}
-              </p>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              onClick={() => onNavigate('shop', { filter: 'single' })}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              Single Offers
-            </button>
-            <button
-              onClick={() => onNavigate('shop', { filter: 'bundle' })}
-              className="px-3.5 py-2 rounded-xl bg-[#F5A623] hover:bg-[#D98200] text-black text-xs font-black transition-colors cursor-pointer"
-            >
-              Bundle Offers
-            </button>
-          </div>
-        </div>
-      </section>
+            {/* Right Column: Authentic Catalog Photography Composition */}
+            <div className="lg:col-span-6">
+              {heroShowcaseProducts.length >= 2 ? (
+                <div className="grid grid-cols-12 gap-3.5 sm:gap-4 items-stretch">
+                  {/* Lead Studio Frame */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNavigate('product', {
+                        slug: heroShowcaseProducts[0].slug,
+                        id: heroShowcaseProducts[0].id,
+                      })
+                    }
+                    className="col-span-7 group relative aspect-[4/5] rounded-3xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
+                  >
+                    <img
+                      src={heroShowcaseProducts[0].mainImage || PRODUCT_IMAGE_FALLBACK}
+                      alt={heroShowcaseProducts[0].name}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                    />
+                    <div className="absolute inset-x-3 bottom-3 sm:inset-x-4 sm:bottom-4 bg-white/95 backdrop-blur-xs rounded-2xl p-3 sm:p-3.5 border border-neutral-200/70">
+                      <p className="text-[11px] text-neutral-500 truncate">
+                        {heroShowcaseProducts[0].categoryName || 'Single Offer'}
+                      </p>
+                      <div className="flex items-baseline justify-between gap-2 mt-0.5">
+                        <p className="text-xs sm:text-sm font-semibold text-[#111111] truncate">
+                          {heroShowcaseProducts[0].name}
+                        </p>
+                        <span className="text-xs sm:text-sm font-bold text-[#111111] tabular-nums shrink-0">
+                          {formatNaira(getProductDisplayPrice(heroShowcaseProducts[0]))}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
 
-      {/* =========================================================================
-          3. NEW ARRIVALS & FRESH INNOVATIONS (Directly pushed from Admin upon creation)
-         ========================================================================= */}
-      {newArrivals.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center font-black text-sm">
-                ⚡
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-                    New Arrivals & Fresh Innovations
-                  </h2>
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                    Just Added
-                  </span>
+                  {/* Right Twin Studio Stack */}
+                  <div className="col-span-5 flex flex-col gap-3.5 sm:gap-4">
+                    {heroShowcaseProducts.slice(1, 3).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() =>
+                          onNavigate('product', { slug: item.slug, id: item.id })
+                        }
+                        className="group relative flex-1 min-h-[140px] rounded-2xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
+                      >
+                        <img
+                          src={item.mainImage || PRODUCT_IMAGE_FALLBACK}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
+                          }}
+                          className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
+                        />
+                        <div className="absolute inset-x-2.5 bottom-2.5 bg-white/95 backdrop-blur-xs rounded-xl px-3 py-2 border border-neutral-200/70">
+                          <p className="text-[11px] font-semibold text-[#111111] truncate">
+                            {item.name}
+                          </p>
+                          <p className="text-[11px] font-bold text-[#B45309] tabular-nums">
+                            {formatNaira(getProductDisplayPrice(item))}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <p className="text-xs text-gray-500">
-                  Practical problem-solvers & direct-response solutions newly in stock
+              ) : heroShowcaseProducts.length === 1 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate('product', {
+                      slug: heroShowcaseProducts[0].slug,
+                      id: heroShowcaseProducts[0].id,
+                    })
+                  }
+                  className="group relative w-full aspect-[4/3] rounded-3xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
+                >
+                  <img
+                    src={heroShowcaseProducts[0].mainImage || PRODUCT_IMAGE_FALLBACK}
+                    alt={heroShowcaseProducts[0].name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                  />
+                  <div className="absolute inset-x-4 bottom-4 bg-white/95 rounded-2xl p-4 border border-neutral-200/70 flex items-baseline justify-between gap-3">
+                    <span className="text-sm font-semibold text-[#111111] truncate">
+                      {heroShowcaseProducts[0].name}
+                    </span>
+                    <span className="text-sm font-bold text-[#111111] tabular-nums shrink-0">
+                      {formatNaira(getProductDisplayPrice(heroShowcaseProducts[0]))}
+                    </span>
+                  </div>
+                </button>
+              ) : (
+                /* Refined Brand Graphic Fallback when no catalog photography is present */
+                <div className="aspect-[4/3] rounded-3xl bg-[#111111] text-white border border-neutral-800 p-8 sm:p-10 flex flex-col justify-between">
+                  <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
+                    <img
+                      src="/assets/aistudio/boricart_logo_transparent.png"
+                      alt="BORICART"
+                      className="h-9 w-auto object-contain"
+                    />
+                    <span className="text-xs font-medium text-[#F5A623]">Nationwide Delivery</span>
+                  </div>
+                  <div className="space-y-2">
+                    <p className="font-display text-2xl sm:text-3xl font-semibold text-white">
+                      Single items &amp; curated multi-pack value.
+                    </p>
+                    <p className="text-xs sm:text-sm text-neutral-400">
+                      Flat {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)} nationwide delivery below {formatNaira(thresholdAmount)}, free at {formatNaira(thresholdAmount)}+, and free on approved bundles.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          2. CLEAN DELIVERY POLICY COMPARISON BAND
+         ========================================================================= */}
+      <section className="border-b border-neutral-200/80 bg-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-10">
+            <div className="flex items-start justify-between gap-4 md:pr-6 md:border-r md:border-neutral-200/80">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-[#B45309]">Single Offers Delivery</p>
+                <p className="text-sm font-semibold text-[#111111]">
+                  Free doorstep delivery at{' '}
+                  <span className="tabular-nums">{formatNaira(thresholdAmount)}+</span>
+                </p>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  Orders below {formatNaira(thresholdAmount)} carry a flat{' '}
+                  <strong className="font-semibold text-[#111111] tabular-nums">
+                    {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)}
+                  </strong>{' '}
+                  nationwide delivery fee across all 36 states &amp; FCT Abuja.
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => onNavigate('shop', { sortBy: 'newest' })}
-              className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1"
-            >
-              <span>View All New</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
+
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-[#B45309]">Bundle Offers Delivery</p>
+                <p className="text-sm font-semibold text-[#111111]">
+                  Free nationwide delivery on approved bundles
+                </p>
+                <p className="text-xs text-neutral-600 leading-relaxed">
+                  Full Pay on Delivery applies to Lagos, Abuja &amp; Port Harcourt on pilot bundles; other locations confirm commitment deposit manually before dispatch.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          3. BUNDLE OFFERS SECTION
+         ========================================================================= */}
+      <section
+        id="bundle-offers"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-6 space-y-6 scroll-mt-24"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/90 pb-4">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-[#B45309]">Free Nationwide Delivery</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111] tracking-tight">
+              Bundle Offers
+            </h2>
+            <p className="text-xs sm:text-sm text-neutral-600">
+              Multi-pack packages with dedicated checkout, priced separately from Single Offers.
+            </p>
           </div>
 
-          {/* 4-column product grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-            {newArrivals.slice(0, 8).map((product) => (
+          {totalBundlesCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('shop', { filter: 'bundle' })}
+              className="text-xs sm:text-sm font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>View all ({totalBundlesCount})</span>
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {totalBundlesCount > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
+            {visibleNativeBundles.slice(0, 4).map((offer) => (
+              <BundleOfferCard
+                key={offer.id}
+                offer={offer}
+                catalogProducts={products}
+                isDevPreview={Boolean(import.meta.env?.DEV)}
+                onOpenOffer={(slug) => onNavigate('offer', { slug })}
+              />
+            ))}
+            {catalogBundleOffers.slice(0, Math.max(0, 4 - visibleNativeBundles.length)).map((product) => (
               <ProductCard
                 key={product.id}
                 product={product}
@@ -252,105 +386,89 @@ export const HomePage: React.FC<HomePageProps> = ({
               />
             ))}
           </div>
-        </section>
-      )}
-
-      {/* =========================================================================
-          4. BORICART COLLECTIONS (Section 7: In place of multi-vendor marketplace)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2">
-            <Crown className="w-5 h-5 text-[#F5A623] fill-[#F5A623]" />
-            <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-              Shop by Collection
-            </h2>
+        ) : (
+          <div className="bg-[#FAF9F6] border border-neutral-200/90 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-[#111111]">
+                Bundle packages are currently being prepared
+              </p>
+              <p className="text-xs text-neutral-600">
+                Shop Single Offers below or message our team on WhatsApp about upcoming multi-pack bundles.
+              </p>
+            </div>
+            <WhatsAppButton
+              phone={whatsappNumber}
+              label="Ask on WhatsApp"
+              variant="outline"
+              className="text-xs font-semibold rounded-full shrink-0"
+            />
           </div>
-          <button
-            onClick={() => onNavigate('shop')}
-            className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1"
-          >
-            <span>View All Collections</span>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* 4 Collection Cards (Populated dynamically from active store products) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-          {BORICART_COLLECTIONS.map((col) => {
-            const previewThumbs = getCollectionThumbnails(col);
-
-            return (
-              <div
-                key={col.id}
-                className="bg-white rounded-2xl border border-gray-200/90 hover:border-[#F5A623]/80 p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-              >
-                <div>
-                  {/* Header with Title and Boricart Badge */}
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] font-bold bg-amber-100 text-[#D98200] px-2 py-0.5 rounded-full uppercase">
-                      {col.badge || 'Official'}
-                    </span>
-                    <span className="text-[11px] font-semibold text-gray-400">Boricart Line</span>
-                  </div>
-
-                  <div className="text-center py-1">
-                    <h3 className="font-black text-sm text-[#111111]">{col.name}</h3>
-                    <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-1">{col.description}</p>
-                  </div>
-
-                  {/* 4 Preview Product Thumbnails (Dynamic from catalog) */}
-                  <div className="grid grid-cols-4 gap-2 my-3.5 bg-gray-50 p-2 rounded-xl border border-gray-100">
-                    {previewThumbs.map((thumb, idx) => (
-                      <div
-                        key={idx}
-                        className="aspect-square rounded-lg overflow-hidden bg-white border border-gray-200/80 p-0.5"
-                      >
-                        <img src={thumb} alt="Preview" className="w-full h-full object-cover rounded-md" />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Action Buttons: Orange Explore Collection button */}
-                <div className="space-y-2 pt-1 border-t border-gray-100">
-                  <button
-                    onClick={() => onNavigate('shop', { collection: col.id })}
-                    className="w-full bg-[#F5A623] hover:bg-[#D98200] text-black hover:text-white font-extrabold text-xs py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
-                  >
-                    <span>Explore Collection</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        )}
       </section>
 
       {/* =========================================================================
-          5. TOP SELLING PRODUCTS (OUR BEST SELLERS & HOTTEST OFFERS)
+          4. SINGLE OFFERS SECTION
          ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2">
-            <Flame className="w-5 h-5 text-[#F5A623] fill-[#F5A623]" />
-            <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-              Top Selling Products
+      <section
+        id="single-offers"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-10 space-y-6 scroll-mt-24"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/90 pb-4">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-neutral-500">
+              Free Delivery at {formatNaira(thresholdAmount)}+
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111] tracking-tight">
+              Single Offers
             </h2>
+            <p className="text-xs sm:text-sm text-neutral-600">
+              Individual essentials at everyday single-unit pricing you can combine in one cart.
+            </p>
           </div>
+
           <button
-            onClick={() => onNavigate('shop', { filter: 'deals' })}
-            className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1"
+            type="button"
+            onClick={() => onNavigate('shop', { filter: 'single' })}
+            className="text-xs sm:text-sm font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
-            <span>See More</span>
+            <span>View all ({singleOffers.length})</span>
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 4-column product grid */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-          {bestSellers.slice(0, 8).map((product) => (
+        {/* Clean Underline Category Navigation */}
+        {activeSingleCategories.length > 0 && (
+          <div className="flex items-center gap-5 overflow-x-auto border-b border-neutral-200 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId('all')}
+              className={`pb-3 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                selectedCategoryId === 'all'
+                  ? 'border-[#F5A623] text-[#111111]'
+                  : 'border-transparent text-neutral-500 hover:text-[#111111]'
+              }`}
+            >
+              All Singles ({singleOffers.length})
+            </button>
+            {activeSingleCategories.slice(0, 6).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategoryId(cat.id)}
+                className={`pb-3 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                  selectedCategoryId === cat.id
+                    ? 'border-[#F5A623] text-[#111111]'
+                    : 'border-transparent text-neutral-500 hover:text-[#111111]'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+          {displayedSingles.slice(0, 8).map((product) => (
             <ProductCard
               key={product.id}
               product={product}
@@ -359,280 +477,52 @@ export const HomePage: React.FC<HomePageProps> = ({
             />
           ))}
         </div>
+
+        {displayedSingles.length > 8 && (
+          <div className="pt-3 flex justify-center">
+            <button
+              type="button"
+              onClick={() =>
+                selectedCategoryId === 'all'
+                  ? onNavigate('shop', { filter: 'single' })
+                  : onNavigate('category', { categoryId: selectedCategoryId, slug: selectedCategoryId })
+              }
+              className="h-11 px-7 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>View all Single Offers ({displayedSingles.length})</span>
+              <ArrowRight className="w-4 h-4 text-[#F5A623]" />
+            </button>
+          </div>
+        )}
       </section>
 
       {/* =========================================================================
-          5B. BUNDLE OFFERS (3–4+ PRODUCTS COMBINED AT DISCOUNTED BUNDLE VALUE)
+          5. RESTRAINED SUPPORT & DELIVERY BAR
          ========================================================================= */}
-      {bundleOffers.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
-                <Package className="w-4 h-4" />
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-                    Bundle Offers &amp; Value Combos
-                  </h2>
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">
-                    Multi-Item Packs
-                  </span>
-                </div>
-                <p className="text-xs text-gray-500">
-                  Combine 3–4+ essentials in one discounted pack — easily qualifies above {formatNaira(thresholdAmount)} for Free Delivery
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => onNavigate('shop', { filter: 'bundle' })}
-              className="text-xs sm:text-sm font-bold text-purple-700 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>All Bundles ({bundleOffers.length})</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-            {bundleOffers.slice(0, 8).map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                onNavigate={onNavigate}
-                whatsappNumber={whatsappNumber}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* =========================================================================
-          5C. SINGLE PRODUCT OFFERS (PICK INDIVIDUAL ITEMS & COMBINE IN CART)
-         ========================================================================= */}
-      {singleOffers.length > 0 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center">
-                <ShoppingBag className="w-4 h-4" />
-              </span>
-              <div>
-                <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-                  Single Product Offers
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Buy any item individually or combine in your cart above {formatNaira(thresholdAmount)} for free Boricart delivery
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => onNavigate('shop', { filter: 'single' })}
-              className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <span>Browse Singles</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-            {singleOffers.slice(0, 8).map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                onNavigate={onNavigate}
-                whatsappNumber={whatsappNumber}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* =========================================================================
-          6. ALL EVERYDAY ESSENTIALS & PRACTICAL SOLUTIONS (Complete Storefront Grid)
-         ========================================================================= */}
-      {publishedProducts.length > 4 && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="w-5 h-5 text-[#F5A623]" />
-              <div>
-                <h2 className="text-lg sm:text-xl font-black text-[#111111] tracking-tight">
-                  All Everyday Problem Solvers
-                </h2>
-                <p className="text-xs text-gray-500">
-                  Every product delivered with Cash on Delivery & nationwide transit
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => onNavigate('shop')}
-              className="text-xs sm:text-sm font-bold text-[#F5A623] hover:underline flex items-center gap-1"
-            >
-              <span>View All ({publishedProducts.length})</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-            {publishedProducts.slice(0, 12).map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                onNavigate={onNavigate}
-                whatsappNumber={whatsappNumber}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* =========================================================================
-          5. PROMOTIONAL BANNER (Exact dark textured banner from screenshot)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-[#1A1A1A] rounded-3xl overflow-hidden shadow-lg border border-gray-800 text-white p-6 sm:p-10 relative">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-            {/* Left Brand Badge */}
-            <div className="md:col-span-4 flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-[#F5A623] flex items-center justify-center text-black shadow-sm shrink-0">
-                <ShoppingBag className="w-6 h-6 stroke-[2.5]" />
-              </div>
-              <div>
-                <h3 className="text-xl font-black tracking-tight text-white">
-                  {settings?.storeName || 'Boricart'}
-                </h3>
-                <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider block">
-                  {settings?.pagesContent?.homePromoTag || 'Everyday Solutions'}
-                </span>
-              </div>
-            </div>
-
-            {/* Center Messaging */}
-            <div className="md:col-span-5 space-y-1">
-              <h2 className="text-2xl sm:text-3xl font-black text-[#F5A623] tracking-tight">
-                {settings?.pagesContent?.homePromoTitle || 'Shop Smart. Save More.'}
-              </h2>
-              <p className="text-xs sm:text-sm text-gray-300">
-                {settings?.pagesContent?.homePromoDesc ||
-                  'Discover practical everyday products at great prices with nationwide delivery.'}
-              </p>
-            </div>
-
-            {/* Right Action */}
-            <div className="md:col-span-3 flex justify-start md:justify-end">
-              <button
-                onClick={() => onNavigate('shop')}
-                className="bg-[#F5A623] hover:bg-[#D98200] text-black font-extrabold px-6 py-3 rounded-full text-xs sm:text-sm transition-all shadow-md inline-flex items-center gap-2"
-              >
-                <span>{settings?.pagesContent?.homePromoBtn || 'Start Shopping'}</span>
-                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          6. WHY SHOP WITH BORICART? (4 Benefit Cards from screenshot)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-2xl border border-gray-100 p-6 sm:p-8 shadow-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* 1. Secure Shopping */}
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-[#111111] shrink-0">
-                <ShieldCheck className="w-6 h-6 text-[#111111]" />
-              </div>
-              <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
-                  {settings?.pagesContent?.homeWhy1Title || 'Secure Shopping'}
-                </h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {settings?.pagesContent?.homeWhy1Desc || 'Your data is safe'}
-                </p>
-              </div>
-            </div>
-
-            {/* 2. Fast Delivery */}
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-[#111111] shrink-0">
-                <Truck className="w-6 h-6 text-[#111111]" />
-              </div>
-              <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
-                  {settings?.pagesContent?.homeWhy2Title || 'Fast Delivery'}
-                </h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {settings?.pagesContent?.homeWhy2Desc || 'Across Nigeria'}
-                </p>
-              </div>
-            </div>
-
-            {/* 3. Dedicated Support */}
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-[#111111] shrink-0">
-                <Headphones className="w-6 h-6 text-[#111111]" />
-              </div>
-              <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
-                  {settings?.pagesContent?.homeWhy3Title || 'Dedicated Support'}
-                </h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {settings?.pagesContent?.homeWhy3Desc || "We're here to help"}
-                </p>
-              </div>
-            </div>
-
-            {/* 4. Satisfaction Guaranteed */}
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-gray-100 flex items-center justify-center text-[#111111] shrink-0">
-                <Smile className="w-6 h-6 text-[#111111]" />
-              </div>
-              <div>
-                <h4 className="font-extrabold text-xs sm:text-sm text-[#111111]">
-                  {settings?.pagesContent?.homeWhy4Title || 'Satisfaction Guaranteed'}
-                </h4>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {settings?.pagesContent?.homeWhy4Desc || 'Shop with confidence'}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          6B. VERIFIED CUSTOMER REVIEWS ACROSS NIGERIA
-         ========================================================================= */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <CustomerReviewsSection />
-      </div>
-
-      {/* =========================================================================
-          7. WHATSAPP COMMUNITY & UPDATES (Section 12)
-         ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-gradient-to-r from-[#FFF9F2] to-amber-50 rounded-3xl p-6 sm:p-10 border border-amber-200/60 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xs">
-          <div className="space-y-1 text-center md:text-left">
-            <span className="text-xs font-bold text-[#F5A623] uppercase tracking-wider">
-              {settings?.pagesContent?.homeVipEyebrow || 'Stay Connected With Boricart'}
-            </span>
-            <h3 className="text-2xl font-black text-[#111111]">
-              {settings?.pagesContent?.homeVipTitle || 'Join Our VIP WhatsApp Community'}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
+        <div className="bg-[#111111] text-white rounded-3xl p-7 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-6 border border-neutral-800">
+          <div className="space-y-1.5 max-w-xl">
+            <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
+              Questions before ordering?
             </h3>
-            <p className="text-xs sm:text-sm text-gray-600 max-w-lg">
-              {settings?.pagesContent?.homeVipDesc ||
-                'Discover new products, practical solutions, and receive special discount offers directly on your WhatsApp.'}
+            <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+              Reach our support team on WhatsApp or review nationwide delivery terms before checking out.
             </p>
           </div>
 
-          <div className="shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('delivery-policy')}
+              className="h-11 px-5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Delivery Policy
+            </button>
             <WhatsAppButton
               phone={whatsappNumber}
-              label={settings?.pagesContent?.homeVipBtn || 'Join WhatsApp Community'}
+              label="Chat on WhatsApp"
               variant="primary"
-              className="text-xs sm:text-sm font-bold px-6 py-3.5 shadow-sm"
+              className="h-11 text-xs font-semibold px-6 rounded-full whitespace-nowrap"
             />
           </div>
         </div>

@@ -11,7 +11,7 @@ import {
   Gift,
 } from 'lucide-react';
 import { Order, OrderStatus, PaymentStatus } from '../../types';
-import { formatNaira } from '../../firebase/services';
+import { formatNaira, FREE_DELIVERY_THRESHOLD } from '../../firebase/services';
 
 interface OrderDetailsModalProps {
   order: Order | null;
@@ -180,15 +180,15 @@ export const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
                   {order.city}, {order.state} State
                 </p>
                 {order.deliveryMode === 'self_arranged' ||
-                (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000) ? (
+                (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal < FREE_DELIVERY_THRESHOLD) ? (
                   <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2.5 py-1 rounded-lg mt-1">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Self-Arranged Delivery / Pickup (Order ≤ ₦15,000 — Arrange Product Only)</span>
+                    <span>Self-Arranged Delivery / Pickup (Order &lt; {formatNaira(FREE_DELIVERY_THRESHOLD)} — Arrange Product Only)</span>
                   </p>
                 ) : (
                   <p className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg mt-1">
                     <Truck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Free Boricart Delivery (&gt; ₦15,000)</span>
+                    <span>Free Boricart Delivery ({formatNaira(FREE_DELIVERY_THRESHOLD)}+ / Eligible Bundle)</span>
                   </p>
                 )}
                 {order.notes && (
@@ -263,10 +263,10 @@ export const OrderDetailsModal: React.FC<OrderDetailsModalProps> = ({
                 <span>Delivery Arrangement</span>
                 <span className="font-bold text-gray-800">
                   {order.deliveryMode === 'self_arranged' ||
-                  (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal <= 15000)
+                  (!order.deliveryMode && order.deliveryFee === 0 && order.subtotal < FREE_DELIVERY_THRESHOLD)
                     ? 'Customer Self-Arranged (₦0 Boricart Fee)'
                     : order.deliveryFee === 0
-                    ? 'FREE Boricart Delivery (> ₦15,000)'
+                    ? `FREE Boricart Delivery (${formatNaira(FREE_DELIVERY_THRESHOLD)}+)`
                     : formatNaira(order.deliveryFee)}
                 </span>
               </div>

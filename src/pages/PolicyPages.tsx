@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Truck, ShieldCheck, RotateCcw, FileText, ArrowLeft } from 'lucide-react';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { StoreSettings } from '../types';
-import { formatNaira } from '../firebase/services';
+import {
+  formatNaira,
+  FREE_DELIVERY_THRESHOLD,
+  STANDARD_SINGLE_DELIVERY_FEE,
+} from '../firebase/services';
+import { resolveSupportWhatsAppNumber } from '../constants/supportConfig';
 
 interface PolicyPagesProps {
   initialPolicy?: 'delivery' | 'privacy' | 'terms';
@@ -17,10 +22,10 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
   whatsappNumber: propWhatsapp,
   settings,
 }) => {
-  const whatsappNumber = settings?.whatsappNumber || propWhatsapp || '+2348140008921';
+  const whatsappNumber = resolveSupportWhatsAppNumber(settings?.whatsappNumber || propWhatsapp);
   const content = settings?.pagesContent;
-  const deliveryFee = settings?.deliveryFee ?? 2500;
-  const freeThreshold = settings?.freeDeliveryThreshold ?? 15000;
+  const deliveryFee = STANDARD_SINGLE_DELIVERY_FEE;
+  const freeThreshold = settings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD;
   const deliveryHeadline = content?.deliveryHeadline || 'Boricart Delivery & Returns Policy';
   const deliveryHubsTitle = content?.deliveryHubsTitle || 'Major Hubs Express Dispatch';
   const deliveryNationwideTitle = content?.deliveryNationwideTitle || 'Nationwide (All 36 States & FCT)';
@@ -156,16 +161,17 @@ export const PolicyPages: React.FC<PolicyPagesProps> = ({
             <div className="space-y-4">
               <h3 className="text-base font-bold text-[#333333]">3. Nationwide Online Doorstep Delivery &amp; Pricing</h3>
               <p>
-                Boricart operates <strong>100% online nationwide</strong> — we bring every order directly to your
-                doorstep across all 36 states &amp; FCT Abuja. Orders strictly above{' '}
-                <strong>{formatNaira(freeThreshold)}</strong> automatically qualify for{' '}
+                Boricart operates <strong>100% online nationwide</strong> — we bring orders directly to your
+                doorstep across all 36 states &amp; FCT Abuja. Single Offer orders of{' '}
+                <strong>{formatNaira(freeThreshold)} or above</strong> automatically qualify for{' '}
                 <strong>FREE Nationwide Doorstep Delivery</strong>.
               </p>
               <p>
-                For orders of <strong>{formatNaira(freeThreshold)} or less</strong>, our location-based state
-                doorstep delivery rate applies (starting around {formatNaira(deliveryFee)} depending on your
-                selected state at checkout). You can also combine single items in your cart or pick a bundle
-                offer above <strong>{formatNaira(freeThreshold)}</strong> to enjoy FREE Nationwide Delivery.
+                For Single Offer orders <strong>below {formatNaira(freeThreshold)}</strong>, a flat{' '}
+                <strong>{formatNaira(deliveryFee)} nationwide delivery fee</strong> applies across all
+                36 Nigerian states &amp; FCT Abuja (including Lagos &amp; Abuja), visible clearly in your
+                cart before checkout. Approved Bundle Offers include{' '}
+                <strong>FREE Nationwide Delivery</strong>; for dedicated bundles such as QuickWipe, full Pay on Delivery applies strictly to Lagos, FCT - Abuja, and Port Harcourt, while other locations require a commitment deposit confirmed by our team before dispatch.
               </p>
             </div>
 
