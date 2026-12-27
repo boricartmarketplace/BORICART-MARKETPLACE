@@ -1823,6 +1823,27 @@ export async function handleWorkerRequest(
     return jsonResponse({ ok: true, id: leadId, status: 'opted_out', piiRedacted: true }, 200, request, env);
   }
 
+  // Staff identity handshake shared with the storefront AuthProvider.
+  // Use precisely the same cryptographically verified, server-side role check
+  // as the protected staff endpoints, without granting or modifying any role.
+  if (method === 'GET' && path === '/api/auth/me') {
+    const auth = await authenticateStaff(request, env);
+    if (!auth.staff) {
+      return jsonResponse(
+        { error: auth.error || 'Unauthorized', code: auth.code || 'UNAUTHORIZED' },
+        auth.status || 401, request, env
+      );
+    }
+    const { staff } = auth;
+    if (!['overall_admin', 'store_keeper', 'order_dispatcher'].includes(staff.role)) {
+      return jsonResponse({ error: 'Access denied.', code: 'FORBIDDEN' }, 403, request, env);
+    }
+    return jsonResponse({
+      uid: staff.uid, email: staff.email, emailVerified: true,
+      name: staff.displayName, role: staff.role, status: 'active',
+    }, 200, request, env);
+  }
+
   // 8b. Protected overall_admin media, banners, category & product/bundle CRUD routes
   if (
     path.startsWith('/api/admin/media') ||
