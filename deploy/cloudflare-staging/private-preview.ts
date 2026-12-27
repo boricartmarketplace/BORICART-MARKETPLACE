@@ -42,7 +42,7 @@ function loginPage(error = false) {
   // No user input is reflected into this HTML.
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Boricart Private Preview</title><style>body{margin:0;display:grid;min-height:100vh;place-items:center;background:linear-gradient(140deg,#ffe5ab,#e0f2ed);font:16px system-ui;color:#171717}.box{width:min(88vw,420px);box-sizing:border-box;padding:32px;border-radius:24px;background:#fff;box-shadow:0 12px 60px #243f3825}h1{font-size:30px;margin:0 0 12px}p{line-height:1.55;color:#475569}label{display:block;font-weight:600;margin:24px 0 8px}input,button{width:100%;font:inherit;padding:14px;border-radius:12px;box-sizing:border-box}input{border:1px solid #cbd5e1}button{margin-top:16px;border:0;background:#f5a623;color:#171717;font-weight:700;cursor:pointer}.error{color:#b42318}.tag{font-weight:700;color:#985600;font-size:13px;letter-spacing:.12em}</style></head><body><main class="box"><div class="tag">BORICART · PRIVATE PREVIEW</div><h1>Everyday solutions.</h1><p>This is a protected staging website for the Boricart team. It is not the live shop.</p>${error ? '<p class="error" role="alert">Incorrect access code. Please try again.</p>' : ''}<form method="post" action="${LOGIN}"><label for="code">Preview access code</label><input id="code" name="code" type="password" autocomplete="current-password" required maxlength="128"><button type="submit">Open preview</button></form></main></body></html>`, {
     status: error ? 401 : 200,
-    headers: {...headers, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"},
+    headers: {...headers, 'Referrer-Policy': 'same-origin', 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"},
   });
 }
 function deny(status = 401) {
@@ -55,8 +55,9 @@ export async function fetchPrivatePreview(request: Request, env: PreviewEnv) {
   if (env.ENVIRONMENT !== 'staging' || secret.length < 24) return deny(503);
   if (url.pathname === LOGIN && request.method === 'GET') return loginPage();
   if (url.pathname === LOGIN && request.method === 'POST') {
-    if (request.headers.get('Origin') !== url.origin ||
-      !request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return deny(403);
+    const origin = request.headers.get('Origin');
+    const sameOrigin = origin === url.origin || ((!origin || origin === 'null') && request.headers.get('Sec-Fetch-Site') === 'same-origin');
+    if (!sameOrigin || !request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded')) return deny(403);
     const raw = await request.text();
     if (raw.length > 512) return deny(413);
     const code = new URLSearchParams(raw).get('code') || '';
