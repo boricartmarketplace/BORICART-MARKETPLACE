@@ -25,7 +25,7 @@ jobs:
         run: bun install
       - name: Typecheck
         run: bunx tsc --noEmit
-      - name: Verify private preview access
+      - name: Verify private preview access (browser same-origin)
         run: node --import tsx scripts/private-preview-test.ts
       - name: Build and deploy guarded staging Worker
         env:
