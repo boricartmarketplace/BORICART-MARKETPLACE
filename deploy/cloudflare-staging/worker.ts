@@ -863,6 +863,9 @@ export async function handleWorkerRequest(
           );
         }
       }
+      if (env.CATALOG_SOURCE === 'd1') {
+        return jsonResponse({ error: 'Catalogue database is not configured.', code: 'STORAGE_NOT_CONFIGURED' }, 503, request, env);
+      }
       const products = await fetchPublicCatalog(env);
       return jsonResponse(
         {
