@@ -40,6 +40,7 @@ interface HomePageProps {
   bannersSource?: BannersSource;
   bannersError?: string | null;
   settings?: StoreSettings;
+  releaseMode?: boolean;
   onNavigate: (page: string, params?: Record<string, any>) => void;
   whatsappNumber?: string;
 }
@@ -77,6 +78,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   bannersSource = 'dev_preview',
   bannersError = null,
   settings,
+  releaseMode = false,
   onNavigate,
   whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
 }) => {
@@ -425,7 +427,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="rounded-2xl bg-[#FFF3CC] border border-[#F0D98C] px-3.5 py-2.5 sm:px-5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 text-[11px] sm:text-xs shadow-2xs">
           <div className="flex items-center gap-2 text-[#111111] min-w-0">
             <Truck className="w-3.5 h-3.5 text-[#D98200] shrink-0" />
-            <span className="truncate sm:whitespace-normal">
+            <span className={releaseMode ? "whitespace-normal leading-relaxed" : "truncate sm:whitespace-normal"}>
               <strong className="font-semibold">Singles:</strong> Flat{' '}
               <span className="tabular-nums font-semibold">
                 {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)}
@@ -453,7 +455,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* =========================================================================
           4. SINGLE OFFERS SECTION (2-COL MOBILE / 4-COL DESKTOP)
          ========================================================================= */}
-      <section
+      {(!releaseMode || singleOffers.length > 0) && <section
         id="single-offers"
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-10 sm:pb-14 space-y-4 sm:space-y-6 scroll-mt-24"
       >
@@ -466,7 +468,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               Single Offers
             </h2>
             <p className="text-xs sm:text-sm text-neutral-600">
-              Individual essentials at clear single-unit prices you can combine in one cart.
+              {releaseMode ? "Individual essentials at clear prices, with delivery confirmed by our team." : "Individual essentials at clear single-unit prices you can combine in one cart."}
             </p>
           </div>
 
@@ -540,12 +542,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
           </div>
         )}
-      </section>
+      </section>}
 
       {/* =========================================================================
           5. BUNDLE OFFERS SECTION (SOFT TEAL BAND, 2-COL MOBILE / 4-COL DESKTOP)
          ========================================================================= */}
-      <section
+      {(!releaseMode || totalBundlesCount > 0) && <section
         id="bundle-offers"
         className="boricart-bundle-band border-y border-[#DCE9E9] scroll-mt-24"
       >
@@ -614,12 +616,12 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
       {/* =========================================================================
           6. RESTRAINED SUPPORT & DELIVERY BAR
          ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
+      {(!releaseMode || publishedProducts.length > 0) && <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
         <div className="boricart-help-panel text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 border border-neutral-800">
           <div className="space-y-1.5 max-w-xl">
             <h3 className="font-display text-lg sm:text-2xl font-bold text-white">
@@ -646,7 +648,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             />
           </div>
         </div>
-      </section>
+      </section>}
     </div>
   );
 };
