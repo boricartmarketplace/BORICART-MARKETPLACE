@@ -59,3 +59,5 @@ jobs:
           JS
 
 # Deploy branded DailyNeed-style card layout to the private staging Worker.
+
+# Verify the hosted /api/auth/me staff login route before banner uploads.
