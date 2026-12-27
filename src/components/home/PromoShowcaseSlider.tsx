@@ -90,9 +90,8 @@ function getPresetColors(key: keyof typeof BANNER_THEME_PRESETS) {
 }
 
 /**
- * Inset rounded promotional banner carousel preserving the approved Jumia/Amazon
- * hybrid visual geometry (16px/22px/26px radius, 3.5:1 desktop / 16:9 mobile,
- * internal translucent prev/next arrows & bottom-center dots + pause/play pill).
+ * Centered promotional card carousel with visible neighboring cards,
+ * responsive rounded corners, previous/next arrows, dots and pause/play.
  *
  * Source behavior:
  * - 'd1': renders strictly published & enabled backend banners (never static fallbacks).
@@ -423,11 +422,21 @@ export const PromoShowcaseSlider: React.FC<PromoShowcaseSliderProps> = ({
   }
 
   const activeSlide = slides[activeIndex] || slides[0];
+  // Add a non-interactive preview at each end, so the active card is
+  // always centered with a real adjacent card visible on either side.
+  const hasNeighbors = slides.length > 1;
+  const displaySlides = hasNeighbors
+    ? [
+        { slide: slides[slides.length - 1], idx: slides.length - 1, clone: 'before' },
+        ...slides.map((slide, idx) => ({ slide, idx, clone: '' })),
+        { slide: slides[0], idx: 0, clone: 'after' },
+      ]
+    : slides.map((slide, idx) => ({ slide, idx, clone: '' }));
 
   return (
     <section
       aria-label="Featured Boricart Offers"
-      className="w-full max-w-7xl mx-auto px-3 pt-3 sm:px-5 sm:pt-4 lg:px-6 lg:pt-5"
+      className="w-full pt-3 sm:pt-4 lg:pt-5"
     >
       <div
         role="region"
@@ -445,35 +454,36 @@ export const PromoShowcaseSlider: React.FC<PromoShowcaseSliderProps> = ({
         onBlur={() => setIsHoveredOrFocused(false)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="relative w-full overflow-hidden rounded-[16px] sm:rounded-[22px] lg:rounded-[26px] shadow-sm border border-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5A623]"
+        className={`boricart-promo-viewport relative w-full overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF6B00] ${hasNeighbors ? "" : "is-single"}`}
       >
         {/* Sliding Track */}
         <div
-          className={`flex w-full ${
+          className={`boricart-promo-track flex w-full ${
             prefersReducedMotion
               ? ''
               : 'transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]'
           }`}
-          style={{ transform: `translateX(-${activeIndex * 100}%)` }}
+          style={{ transform: `translateX(calc((100% - var(--promo-width)) / 2 - ${hasNeighbors ? activeIndex + 1 : 0} * (var(--promo-width) + var(--promo-gap))))` }}
         >
-          {slides.map((slide, idx) => {
+          {displaySlides.map(({ slide, idx, clone }) => {
             const imgFailed = Boolean(failedImages[slide.id]);
             const hasImg = Boolean(slide.image && !imgFailed);
-            const isCurrent = idx === activeIndex;
+            const isCurrent = idx === activeIndex && !clone;
 
             if (slide.renderMode === 'full_image' && hasImg) {
               return (
                 <div
-                  key={slide.id}
+                  key={`${slide.id}-${clone}`}
                   aria-hidden={!isCurrent}
-                  className="w-full shrink-0 bg-[#EAEAEA]"
+                  inert={!isCurrent}
+                  className="boricart-promo-card shrink-0 bg-[#EAEAEA]"
                 >
                   <button
                     type="button"
                     tabIndex={isCurrent ? 0 : -1}
                     onClick={slide.onOpen}
                     aria-label={slide.imageAlt || slide.headline}
-                    className="block w-full aspect-[16/9] sm:aspect-[2.4/1] lg:aspect-[3.5/1] overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#F5A623]"
+                    className="block w-full aspect-[16/9] sm:aspect-[2.4/1] lg:aspect-[2.85/1] overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#F5A623]"
                   >
                     <picture className="block w-full h-full">
                       {slide.mobileImage && (
@@ -498,15 +508,16 @@ export const PromoShowcaseSlider: React.FC<PromoShowcaseSliderProps> = ({
 
             return (
               <div
-                key={slide.id}
+                key={`${slide.id}-${clone}`}
                 aria-hidden={!isCurrent}
-                className="w-full shrink-0"
+                inert={!isCurrent}
+                className="boricart-promo-card shrink-0"
                 style={{
                   backgroundColor: slide.colors.bg,
                   color: slide.colors.fg,
                 }}
               >
-                <div className="w-full aspect-[16/9] sm:aspect-[2.4/1] lg:aspect-[3.5/1] min-h-[192px] sm:min-h-[240px] lg:min-h-0 px-10 sm:px-14 lg:px-16 pt-3.5 pb-10 sm:py-6 lg:py-6 flex items-center">
+                <div className="w-full aspect-[16/9] sm:aspect-[2.4/1] lg:aspect-[2.85/1] min-h-[190px] sm:min-h-[222px] lg:min-h-[260px] px-5 sm:px-8 lg:px-10 py-4 sm:py-6 flex items-center">
                   <div className="w-full h-full grid grid-cols-12 gap-2.5 sm:gap-6 lg:gap-8 items-center">
                     {/* Left: Bold Concise Copy */}
                     <div className="col-span-7 sm:col-span-7 lg:col-span-6 space-y-1.5 sm:space-y-2.5 lg:space-y-3 min-w-0">
@@ -652,7 +663,7 @@ export const PromoShowcaseSlider: React.FC<PromoShowcaseSliderProps> = ({
 
         {/* Subtle Translucent Bottom-Center Pill: Dots + Accessible Pause/Play Inside Banner */}
         {slides.length > 1 && (
-          <div className="absolute bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-xs border border-white/15">
+          <div className="relative z-20 mx-auto mt-2 mb-1 w-fit flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#1C1D23] shadow-sm">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Choose offer slide">
               {slides.map((slide, idx) => {
                 const selected = idx === activeIndex;
@@ -667,7 +678,7 @@ export const PromoShowcaseSlider: React.FC<PromoShowcaseSliderProps> = ({
                     onClick={() => setActiveIndex(idx)}
                     className={`h-2 rounded-full transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-white ${
                       selected
-                        ? 'w-5 bg-[#F5A623]'
+                        ? 'w-5 bg-[#FFBF00]'
                         : 'w-2 bg-white/55 hover:bg-white/85'
                     }`}
                   />
