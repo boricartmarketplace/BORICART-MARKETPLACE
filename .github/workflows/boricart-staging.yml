@@ -38,6 +38,8 @@ jobs:
           for (const value of Object.values(config)) console.log('::add-mask::' + value);
           const env = {...process.env, ...config};
           execFileSync('node', ['scripts/build-cloudflare-staging.mjs'], {stdio:'inherit',env});
+          // The Worker asset router already supplies the SPA fallback.
+          fs.rmSync('dist/_redirects', {force:true});
           const file = 'wrangler.staging.generated.toml';
           const original = fs.readFileSync(file,'utf8');
           if (!original.includes('workers_dev = true') || !original.includes('ENVIRONMENT = "staging"')) throw new Error('Unexpected config');
