@@ -293,7 +293,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   };
 
   return (
-    <div className="bg-[#F1F1F2] text-[#111111] pb-16 sm:pb-24 overflow-x-clip">
+    <div className="boricart-market-home text-[#111111] pb-16 sm:pb-24 overflow-x-clip">
       {/* =========================================================================
           1. INSET ROUNDED COLOURFUL SWIPEABLE PROMOTIONAL BANNER CARD
          ========================================================================= */}
@@ -317,7 +317,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-2"
       >
         <div className="flex items-center justify-between gap-3 mb-2.5 sm:mb-3">
-          <h2 className="font-display text-sm sm:text-base font-bold text-[#111111]">
+          <h2 className="font-display text-lg sm:text-xl font-bold text-[#111111]">
             Browse by Category
           </h2>
 
@@ -372,9 +372,9 @@ export const HomePage: React.FC<HomePageProps> = ({
                   backgroundColor: item.theme.bg,
                   borderColor: item.theme.border,
                 }}
-                className="snap-start shrink-0 w-[108px] sm:w-[124px] lg:w-[138px] rounded-2xl border p-2 sm:p-2.5 text-left transition-all cursor-pointer flex flex-col gap-2 hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5A623]"
+                className="boricart-category-card group snap-start shrink-0 w-[118px] sm:w-[144px] lg:w-[160px] rounded-2xl border p-2.5 sm:p-3 text-left transition-all cursor-pointer flex flex-col gap-2 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5A623]"
               >
-                <div className="w-full aspect-[4/3] rounded-xl bg-white/85 overflow-hidden flex items-center justify-center border border-black/5">
+                <div className="w-full aspect-[4/3] rounded-xl bg-white/85 overflow-hidden flex items-center justify-center border border-black/5 p-1">
                   {item.image && !failedCatImages[item.id] ? (
                     <img
                       src={item.image}
@@ -384,7 +384,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       onError={() =>
                         setFailedCatImages((prev) => ({ ...prev, [item.id]: true }))
                       }
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none"
                     />
                   ) : (
                     renderCategoryFallbackIcon(
@@ -396,7 +396,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
                 <div className="min-w-0 px-0.5">
                   <p
-                    className="text-[11px] sm:text-xs font-bold truncate leading-tight"
+                    className="text-xs sm:text-sm font-bold leading-tight line-clamp-2"
                     style={{ color: item.theme.fg }}
                   >
                     {item.label}
@@ -422,7 +422,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           3. SLIM NATIONWIDE DELIVERY POLICY STRIP
          ========================================================================= */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
-        <div className="rounded-xl bg-white border border-neutral-200/90 px-3.5 py-2.5 sm:px-5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 text-[11px] sm:text-xs shadow-2xs">
+        <div className="rounded-2xl bg-[#FFF3CC] border border-[#F0D98C] px-3.5 py-2.5 sm:px-5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 text-[11px] sm:text-xs shadow-2xs">
           <div className="flex items-center gap-2 text-[#111111] min-w-0">
             <Truck className="w-3.5 h-3.5 text-[#D98200] shrink-0" />
             <span className="truncate sm:whitespace-normal">
@@ -457,7 +457,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         id="single-offers"
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-10 sm:pb-14 space-y-4 sm:space-y-6 scroll-mt-24"
       >
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200/90 pb-3 sm:pb-4">
+        <div className="boricart-section-heading warm flex flex-wrap items-end justify-between gap-3 rounded-2xl px-4 sm:px-6 py-4 sm:py-5">
           <div className="space-y-0.5 sm:space-y-1">
             <p className="text-[11px] sm:text-xs font-semibold text-[#B45309]">
               Free Delivery at {formatNaira(thresholdAmount)}+
@@ -482,14 +482,15 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {/* Clean Underline Category Navigation */}
         {activeSingleCategories.length > 0 && (
-          <div className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-neutral-200 text-xs font-semibold">
+          <div className="flex items-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar text-sm font-semibold pb-2">
             <button
               type="button"
               onClick={() => setSelectedCategoryId('all')}
-              className={`pb-2.5 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+              aria-pressed={selectedCategoryId === 'all'}
+              className={`px-4 py-2.5 rounded-full border whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategoryId === 'all'
-                  ? 'border-[#F5A623] text-[#111111]'
-                  : 'border-transparent text-neutral-500 hover:text-[#111111]'
+                  ? 'border-[#D98200] bg-[#F5A623] text-[#111111]'
+                  : 'bg-white border-[#E6DDD1] text-neutral-700 hover:border-[#D98200]'
               }`}
             >
               All Singles ({singleOffers.length})
@@ -499,10 +500,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategoryId(cat.id)}
-                className={`pb-2.5 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                aria-pressed={selectedCategoryId === cat.id}
+                className={`px-4 py-2.5 rounded-full border whitespace-nowrap transition-colors cursor-pointer ${
                   selectedCategoryId === cat.id
-                    ? 'border-[#F5A623] text-[#111111]'
-                    : 'border-transparent text-neutral-500 hover:text-[#111111]'
+                    ? 'border-[#D98200] bg-[#F5A623] text-[#111111]'
+                    : 'bg-white border-[#E6DDD1] text-neutral-700 hover:border-[#D98200]'
                 }`}
               >
                 {cat.name}
@@ -545,10 +547,10 @@ export const HomePage: React.FC<HomePageProps> = ({
          ========================================================================= */}
       <section
         id="bundle-offers"
-        className="bg-[#F3F8F8] border-y border-[#DCE9E9] scroll-mt-24"
+        className="boricart-bundle-band border-y border-[#DCE9E9] scroll-mt-24"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-14 space-y-4 sm:space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#CFE0E1] pb-3 sm:pb-4">
+          <div className="boricart-section-heading cool flex flex-wrap items-end justify-between gap-3 rounded-2xl px-4 sm:px-6 py-4 sm:py-5">
             <div className="space-y-0.5 sm:space-y-1">
               <p className="text-[11px] sm:text-xs font-semibold text-[#124E57]">
                 Free Nationwide Delivery Included
@@ -618,7 +620,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           6. RESTRAINED SUPPORT & DELIVERY BAR
          ========================================================================= */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
-        <div className="bg-[#111111] text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 border border-neutral-800">
+        <div className="boricart-help-panel text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 border border-neutral-800">
           <div className="space-y-1.5 max-w-xl">
             <h3 className="font-display text-lg sm:text-2xl font-bold text-white">
               Questions before ordering?
