@@ -10,7 +10,8 @@ import type { Category, HomepageBanner, Product } from '../types';
  * - Draft creation is strictly separated from explicit publish/unpublish/archive.
  */
 
-const STAGING_API_BASE = String(
+const CATALOG_RELEASE = import.meta.env.VITE_CATALOG_RELEASE === 'true';
+const STAGING_API_BASE = CATALOG_RELEASE && typeof window !== 'undefined' ? window.location.origin : String(
   (import.meta as unknown as { env?: Record<string, string | undefined> }).env
     ?.VITE_STAGING_API_URL || ''
 )
@@ -759,4 +760,10 @@ export async function seedStagingLearningKitDraft(): Promise<{
     bundle: mapStagingRecordToProduct(data.bundle),
     components: (data.components || []).map(mapStagingRecordToProduct),
   };
+}
+
+export async function fetchPublishedReleaseCatalog(): Promise<Product[]> {
+  const data = await requestJson<{products: Array<Record<string, unknown>>;source:string}>('/api/catalog/public');
+  if (data.source !== 'd1_catalog') throw new Error('The live catalogue is unavailable. Please try again later.');
+  return (data.products || []).map(mapStagingRecordToProduct).filter(p => p.status === 'published');
 }
