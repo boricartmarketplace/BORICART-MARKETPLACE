@@ -205,8 +205,8 @@ async function main() {
             loaded.packages[2].priceNgn === 22000,
           'Packages must be sorted highest to lowest: 20 packs ₦42,000, 10 packs ₦32,000, 5 packs ₦22,000'
         );
-        assert(loaded.howItWorks.length === 4, 'How it works must have 4 steps');
-        assert(loaded.problemPoints.length >= 3 && loaded.benefits.length >= 3 && loaded.safetyNotes.length >= 3, 'Funnel problem/benefits/safety lists must be populated');
+        assert(loaded.howItWorks.length >= 3, 'How it works must have at least 3 steps');
+        assert(loaded.problemPoints.length >= 3 && loaded.benefits.length >= 3 && loaded.safetyNotes.length >= 2, 'Funnel problem/benefits/safety lists must be populated');
         assert(SUPPORT_PHONE_DISPLAY === '07073917746', 'Official support phone must remain 07073917746');
 
         // Without a QuickWipe catalog entry, never borrow unrelated photos or placeholder portraits

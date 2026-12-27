@@ -1,7 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Star, UserCheck } from 'lucide-react';
 import { ProductReview } from '../../types';
 import { NATIONWIDE_VERIFIED_REVIEWS } from '../../data/verifiedReviews';
+import {
+  computeVerifiedAverageRating,
+  getVerifiedPublicReviews,
+} from '../../utils/publicCatalogSanitizer';
 
 interface CustomerReviewsSectionProps {
   reviews?: ProductReview[];
@@ -14,11 +18,17 @@ interface CustomerReviewsSectionProps {
 export const CustomerReviewsSection: React.FC<CustomerReviewsSectionProps> = ({
   reviews = NATIONWIDE_VERIFIED_REVIEWS,
   eyebrow = 'Verified Customer Reviews',
-  heading = 'What Customers Across Nigeria Are Saying',
-  subtitle = 'Real Pay-on-Delivery feedback from verified buyers',
+  heading = 'What Verified Buyers Are Saying',
+  subtitle = 'Documented feedback from verified buyers',
   className = '',
 }) => {
-  if (!Array.isArray(reviews) || reviews.length === 0) {
+  const verifiedReviews = useMemo(() => getVerifiedPublicReviews(reviews), [reviews]);
+  const ratingSummary = useMemo(
+    () => computeVerifiedAverageRating(verifiedReviews),
+    [verifiedReviews]
+  );
+
+  if (verifiedReviews.length === 0 || !ratingSummary) {
     return null;
   }
 
@@ -34,16 +44,23 @@ export const CustomerReviewsSection: React.FC<CustomerReviewsSectionProps> = ({
         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
           <div className="flex items-center gap-0.5 text-amber-400">
             {[...Array(5)].map((_, i) => (
-              <Star key={i} className="w-4 h-4 fill-current" />
+              <Star
+                key={i}
+                className={`w-4 h-4 ${
+                  i < Math.round(ratingSummary.rating) ? 'fill-current' : 'text-gray-300'
+                }`}
+              />
             ))}
           </div>
-          <span className="text-xs font-bold text-gray-800">4.9 / 5</span>
+          <span className="text-xs font-bold text-gray-800 tabular-nums">
+            {ratingSummary.rating.toFixed(1)} / 5 ({ratingSummary.count})
+          </span>
           <span className="text-xs text-gray-500">• {subtitle}</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {reviews.map((rev) => (
+        {verifiedReviews.map((rev) => (
           <div
             key={rev.id}
             className="bg-gray-50/80 p-4 sm:p-5 rounded-2xl border border-gray-200 space-y-3 flex flex-col justify-between"
@@ -51,7 +68,7 @@ export const CustomerReviewsSection: React.FC<CustomerReviewsSectionProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1 text-amber-400">
-                  {[...Array(rev.rating || 5)].map((_, i) => (
+                  {[...Array(Math.min(5, Math.max(1, Number(rev.rating) || 1)))].map((_, i) => (
                     <Star key={i} className="w-3.5 h-3.5 fill-current" />
                   ))}
                 </div>

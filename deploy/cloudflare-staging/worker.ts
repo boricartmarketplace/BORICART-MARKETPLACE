@@ -1,4 +1,22 @@
-import type { D1LikeDatabase } from './d1-sqlite-adapter';
+import type { D1LikeDatabase, D1LikePreparedStatement } from './d1-sqlite-adapter';
+import {
+  getD1CatalogProductForOrder,
+  getPublicD1ProductBySlug,
+  handleAdminCatalogRoute,
+  hasCatalogMigration,
+  listPublicD1Catalog,
+  type OrderCatalogLookupResult,
+} from './catalog-admin';
+import {
+  handleAdminHomepageBannersRoute,
+  handleAdminMediaRoute,
+  handleExtendedAdminCategoriesRoute,
+  handlePublicMediaAssetRequest,
+  hasHomepageBannersTable,
+  hasStagingMediaTable,
+  listPublicHomepageBanners,
+  listPublicHomepageCategories,
+} from './homepage-admin';
 import {
   FREE_DELIVERY_THRESHOLD,
   NIGERIAN_STATES,
@@ -70,10 +88,13 @@ export interface WorkerEnv {
   ROOT_ADMIN_EMAIL?: string;
   FIREBASE_PROJECT_ID?: string;
   FIRESTORE_DATABASE_ID?: string;
+  CATALOG_SOURCE?: string;
   ENABLE_NATIVE_BUNDLES?: string;
   NATIVE_BUNDLES_STAGING_VERIFIED?: string;
   ENABLE_NATIVE_BUNDLE_SP6?: string;
   NATIVE_BUNDLE_SP6_STAGING_VERIFIED?: string;
+  ENABLE_NATIVE_BUNDLE_LEARNING_KIT?: string;
+  NATIVE_BUNDLE_LEARNING_KIT_STAGING_VERIFIED?: string;
   DISABLE_LIVE_TRACKING?: string;
   DISABLE_AI_BILLING?: string;
   /** Test-only injection hooks (never set in Wrangler production/staging config). */
@@ -108,11 +129,14 @@ interface NativeBundleSpec {
   slug: string;
   productId: string;
   name: string;
-  stockUnit: 'pack' | 'tube';
+  stockUnit: 'pack' | 'tube' | 'unit';
   crmSourceTag: string;
   orderNumberPrefix: string;
   devPreviewOnly: boolean;
-  paymentPolicy: 'quickwipe_pod_or_deposit' | 'sp6_nationwide_pod_confirm';
+  paymentPolicy:
+    | 'quickwipe_pod_or_deposit'
+    | 'sp6_nationwide_pod_confirm'
+    | 'nationwide_pod_confirm_all';
   packages: BundlePackageSpec[];
 }
 
@@ -167,6 +191,21 @@ const NATIVE_BUNDLES: Record<string, NativeBundleSpec> = {
       { packageId: 'sp6-3-tubes', title: 'SP-6 3 Tubes Bundle', units: 3, priceNgn: 23000 },
     ],
   },
+  'learning-kit': {
+    slug: 'learning-kit',
+    productId: 'draft-learning-kit',
+    name: '2-in-1 Learning Kit (Draft Bundle)',
+    stockUnit: 'unit',
+    crmSourceTag: 'native_learning_kit_draft',
+    orderNumberPrefix: 'LKN',
+    devPreviewOnly: true,
+    paymentPolicy: 'nationwide_pod_confirm_all',
+    packages: [
+      { packageId: 'lk-1-kit', title: '1 × 2-in-1 Learning Kit', units: 1, priceNgn: 25000 },
+      { packageId: 'lk-2-kits', title: '2 × 2-in-1 Learning Kits', units: 2, priceNgn: 50000 },
+      { packageId: 'lk-3-kits', title: '3 × 2-in-1 Learning Kits', units: 3, priceNgn: 75000 },
+    ],
+  },
 };
 
 const VALID_ORDER_STATUSES = new Set([
@@ -202,7 +241,7 @@ function getCorsHeaders(request: Request, env: WorkerEnv): Record<string, string
   if (allowedList.includes(origin)) {
     return {
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key',
       'Access-Control-Max-Age': '600',
       Vary: 'Origin',
@@ -674,14 +713,22 @@ export async function handleWorkerRequest(
   if (method === 'GET' && path === '/api/health') {
     const qwUnlocked = isNativeBundleUnlocked(env, NATIVE_BUNDLES.quickwipe);
     const sp6Unlocked = isNativeBundleUnlocked(env, NATIVE_BUNDLES.sp6);
+    const lkUnlocked = isNativeBundleUnlocked(env, NATIVE_BUNDLES['learning-kit']);
+    const hasD1Catalog = env.DB ? await hasCatalogMigration(env.DB) : false;
+    const hasBanners = env.DB ? await hasHomepageBannersTable(env.DB) : false;
+    const hasMedia = env.DB ? await hasStagingMediaTable(env.DB) : false;
     return jsonResponse(
       {
         ok: true,
         environment: env.ENVIRONMENT || 'staging',
         storageConfigured: Boolean(env.DB),
         storageBackend: env.DB ? 'd1_staging' : 'unconfigured',
+        catalogBackend: hasD1Catalog ? 'd1_catalog' : 'firestore_readonly_rest',
+        homepageBannersMigrated: hasBanners,
+        mediaAssetsEnabled: hasMedia,
         nativeBundlesLocked: !qwUnlocked,
         sp6Locked: !sp6Unlocked,
+        learningKitLocked: !lkUnlocked,
         livePixelsDisabled: env.DISABLE_LIVE_TRACKING !== 'false',
         aiBillingDisabled: true,
         supportPhone: SUPPORT_PHONE_DISPLAY,
@@ -697,9 +744,125 @@ export async function handleWorkerRequest(
     );
   }
 
-  // 2. Public catalog read-only endpoint (strips financials & fake/unverified reviews)
+  // 2a. Public categories read-only endpoint (strictly published, visible, valid & non-empty D1 categories)
+  if (method === 'GET' && path === '/api/categories/public') {
+    if (env.DB) {
+      const cats = await listPublicHomepageCategories(env.DB);
+      if (cats !== null) {
+        return jsonResponse({ categories: cats, count: cats.length, source: 'd1_catalog' }, 200, request, env);
+      }
+    }
+    return jsonResponse({ categories: [], count: 0, source: 'unmigrated' }, 200, request, env);
+  }
+
+  // 2a-ii. Public homepage banners read-only endpoint (published & enabled only; derived prices)
+  if (method === 'GET' && path === '/api/banners/public') {
+    if (env.DB) {
+      const banners = await listPublicHomepageBanners(env.DB);
+      if (banners !== null) {
+        return jsonResponse(
+          {
+            banners,
+            count: banners.length,
+            source: 'd1_homepage',
+            deliveryPolicy: {
+              singleFlatFeeNgn: STANDARD_SINGLE_DELIVERY_FEE,
+              freeThresholdNgn: FREE_DELIVERY_THRESHOLD,
+              approvedBundleFeeNgn: 0,
+            },
+          },
+          200,
+          request,
+          env
+        );
+      }
+    }
+    return jsonResponse({ banners: [], count: 0, source: 'unmigrated' }, 200, request, env);
+  }
+
+  // 2a-iii. Combined public homepage payload (banners + categories + authoritative delivery policy)
+  if (method === 'GET' && path === '/api/public/homepage') {
+    if (!env.DB) {
+      return jsonResponse(
+        { error: 'Persistent D1 storage is not configured.', code: 'STORAGE_NOT_CONFIGURED' },
+        503,
+        request,
+        env
+      );
+    }
+    const [banners, categories] = await Promise.all([
+      listPublicHomepageBanners(env.DB),
+      listPublicHomepageCategories(env.DB),
+    ]);
+    return jsonResponse(
+      {
+        banners: banners ?? [],
+        categories: categories ?? [],
+        bannersMigrated: banners !== null,
+        categoriesMigrated: categories !== null,
+        source: banners !== null && categories !== null ? 'd1_homepage' : 'partial_migration',
+        deliveryPolicy: {
+          singleFlatFeeNgn: STANDARD_SINGLE_DELIVERY_FEE,
+          freeThresholdNgn: FREE_DELIVERY_THRESHOLD,
+          approvedBundleFeeNgn: 0,
+        },
+      },
+      200,
+      request,
+      env
+    );
+  }
+
+  // 2a-iv. Public read-only staging media asset binary delivery (strict MIME & nosniff)
+  const publicMediaMatch = path.match(/^\/api\/media\/(med_[a-zA-Z0-9_-]{6,64})$/);
+  if (method === 'GET' && publicMediaMatch) {
+    if (!env.DB) {
+      return jsonResponse(
+        { error: 'Persistent D1 storage is not configured.', code: 'STORAGE_NOT_CONFIGURED' },
+        503,
+        request,
+        env
+      );
+    }
+    const asset = await handlePublicMediaAssetRequest(env.DB, publicMediaMatch[1]);
+    if (!asset) {
+      return jsonResponse({ error: 'Media asset not found.', code: 'NOT_FOUND' }, 404, request, env);
+    }
+    return new Response(asset.bytes as BufferSource, {
+      status: 200,
+      headers: securityHeaders({
+        'Content-Type': asset.mimeType,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        ETag: `"${asset.sha256}"`,
+        ...getCorsHeaders(request, env),
+      }),
+    });
+  }
+
+  // 2b. Public catalog read-only endpoint (prefers D1 published catalog when migrated; strips private data)
   if (method === 'GET' && path === '/api/catalog/public') {
     try {
+      const filterType = url.searchParams.get('type');
+      if (env.DB && (env.CATALOG_SOURCE === 'd1' || !Array.isArray(env.CATALOG_OVERRIDE))) {
+        const d1Products = await listPublicD1Catalog(env.DB, filterType);
+        if (d1Products !== null && (env.CATALOG_SOURCE === 'd1' || d1Products.length > 0)) {
+          return jsonResponse(
+            {
+              products: d1Products,
+              count: d1Products.length,
+              source: 'd1_catalog',
+              deliveryPolicy: {
+                singleFlatFeeNgn: STANDARD_SINGLE_DELIVERY_FEE,
+                freeThresholdNgn: FREE_DELIVERY_THRESHOLD,
+                approvedBundleFeeNgn: 0,
+              },
+            },
+            200,
+            request,
+            env
+          );
+        }
+      }
       const products = await fetchPublicCatalog(env);
       return jsonResponse(
         {
@@ -725,6 +888,67 @@ export async function handleWorkerRequest(
           code: 'CATALOG_UNAVAILABLE',
           detail: (err as Error)?.message || 'unknown',
         },
+        502,
+        request,
+        env
+      );
+    }
+  }
+
+  // 2c. Public product detail endpoint by slug (published ONLY; 404 for draft/archived/unknown)
+  const catalogSlugMatch = path.match(/^\/api\/catalog\/public\/([^/]+)$/);
+  if (method === 'GET' && catalogSlugMatch) {
+    const requestedSlug = decodeURIComponent(catalogSlugMatch[1]).trim().toLowerCase();
+    if (env.DB && (await hasCatalogMigration(env.DB))) {
+      const d1Prod = await getPublicD1ProductBySlug(env.DB, requestedSlug);
+      if (d1Prod) {
+        return jsonResponse(
+          {
+            product: d1Prod,
+            source: 'd1_catalog',
+            deliveryPolicy: {
+              singleFlatFeeNgn: STANDARD_SINGLE_DELIVERY_FEE,
+              freeThresholdNgn: FREE_DELIVERY_THRESHOLD,
+              approvedBundleFeeNgn: 0,
+            },
+          },
+          200,
+          request,
+          env
+        );
+      }
+      if (env.CATALOG_SOURCE === 'd1') {
+        return jsonResponse(
+          { error: 'Published product not found.', code: 'NOT_FOUND' },
+          404,
+          request,
+          env
+        );
+      }
+    }
+    try {
+      const products = await fetchPublicCatalog(env);
+      const found = products.find((p) => p.slug.toLowerCase() === requestedSlug);
+      if (!found) {
+        return jsonResponse({ error: 'Published product not found.', code: 'NOT_FOUND' }, 404, request, env);
+      }
+      return jsonResponse(
+        {
+          product: found,
+          source: Array.isArray(env.CATALOG_OVERRIDE) ? 'test_override' : 'firestore_readonly_rest',
+          deliveryPolicy: {
+            singleFlatFeeNgn: STANDARD_SINGLE_DELIVERY_FEE,
+            freeThresholdNgn: FREE_DELIVERY_THRESHOLD,
+            approvedBundleFeeNgn: 0,
+          },
+        },
+        200,
+        request,
+        env
+      );
+    } catch {
+      return jsonResponse(
+        { error: 'Could not read product from catalog source.', code: 'CATALOG_UNAVAILABLE' },
         502,
         request,
         env
@@ -797,15 +1021,33 @@ export async function handleWorkerRequest(
       return jsonResponse({ error: 'Rejected spam submission.', code: 'HONEYPOT' }, 400, request, env);
     }
 
-    const packageId = String(body.packageId || '').trim();
-    const pkg = spec.packages.find((p) => p.packageId === packageId);
+    const rawPackageId = String(body.packageId || '').trim();
+    const hasQty = body.quantity !== undefined && body.quantity !== null && body.quantity !== '';
+    const parsedQty = hasQty ? Number(body.quantity) : undefined;
+    if (hasQty && (!Number.isInteger(parsedQty) || (parsedQty as number) < 1)) {
+      return jsonResponse({ error: 'Quantity must be a positive integer.', code: 'INVALID_QUANTITY' }, 400, request, env);
+    }
+
+    let pkg = rawPackageId
+      ? spec.packages.find((p) => p.packageId === rawPackageId)
+      : undefined;
+    if (!pkg && !rawPackageId && parsedQty !== undefined) {
+      pkg = spec.packages.find((p) => p.units === parsedQty);
+      if (!pkg) {
+        return jsonResponse({ error: `Unsupported quantity: ${parsedQty}`, code: 'INVALID_QUANTITY' }, 400, request, env);
+      }
+    }
     if (!pkg) {
       return jsonResponse({ error: 'Invalid bundle packageId.', code: 'INVALID_PACKAGE' }, 400, request, env);
     }
+    if (parsedQty !== undefined && parsedQty !== pkg.units) {
+      return jsonResponse({ error: 'Quantity does not match selected packageId.', code: 'INVALID_QUANTITY' }, 400, request, env);
+    }
 
     if (
-      body.clientTotal !== undefined &&
-      Number(body.clientTotal) !== pkg.priceNgn
+      (body.clientTotal !== undefined && Number(body.clientTotal) !== pkg.priceNgn) ||
+      (body.expectedPriceNgn !== undefined && Number(body.expectedPriceNgn) !== pkg.priceNgn) ||
+      (body.totalAmount !== undefined && Number(body.totalAmount) !== pkg.priceNgn)
     ) {
       return jsonResponse(
         { error: 'Client price does not match authoritative bundle price.', code: 'PRICE_MISMATCH' },
@@ -900,7 +1142,9 @@ export async function handleWorkerRequest(
 
     const preferred = isPreferredHub(canonicalState, city);
     const isDeposit = spec.paymentPolicy === 'quickwipe_pod_or_deposit' && !preferred;
-    const dispatchConfirmReq = spec.paymentPolicy === 'sp6_nationwide_pod_confirm' && !preferred;
+    const dispatchConfirmReq =
+      spec.paymentPolicy === 'nationwide_pod_confirm_all' ||
+      (spec.paymentPolicy === 'sp6_nationwide_pod_confirm' && !preferred);
     const paymentTerm = isDeposit ? 'deposit_required' : 'cod_full';
     const itemsJson = JSON.stringify([
       {
@@ -1085,18 +1329,14 @@ export async function handleWorkerRequest(
       );
     }
 
-    let catalog: WorkerCatalogItem[];
-    try {
-      catalog = await fetchPublicCatalog(env);
-    } catch {
-      return jsonResponse(
-        { error: 'Unable to verify authoritative product prices right now.', code: 'CATALOG_UNAVAILABLE' },
-        502,
-        request,
-        env
-      );
-    }
-    const catalogById = new Map(catalog.map((p) => [p.id, p]));
+    const hasD1Catalog = await hasCatalogMigration(db);
+    let fallbackCatalog: WorkerCatalogItem[] | null = null;
+    const getFallbackCatalog = async (): Promise<Map<string, WorkerCatalogItem>> => {
+      if (fallbackCatalog === null) {
+        fallbackCatalog = await fetchPublicCatalog(env);
+      }
+      return new Map(fallbackCatalog.map((p) => [p.id, p]));
+    };
 
     let subtotal = 0;
     let allFreeBundle = true;
@@ -1109,6 +1349,7 @@ export async function handleWorkerRequest(
       isFreeBundle: boolean;
       packageId?: string;
     }> = [];
+    const d1LookupByItem = new Map<string, OrderCatalogLookupResult>();
 
     for (const rawItem of rawItems) {
       if (!rawItem || typeof rawItem !== 'object') {
@@ -1120,31 +1361,74 @@ export async function handleWorkerRequest(
       if (!productId || !Number.isFinite(qty) || qty < 1 || qty > 50) {
         return jsonResponse({ error: 'Invalid productId or quantity.', code: 'INVALID_ITEMS' }, 400, request, env);
       }
-      const product = catalogById.get(productId);
-      if (!product) {
-        return jsonResponse(
-          { error: `Unknown or unpublished product: ${productId}`, code: 'UNKNOWN_PRODUCT' },
-          400,
-          request,
-          env
-        );
-      }
 
-      let unitPrice =
-        typeof product.promotionalPrice === 'number' && product.promotionalPrice > 0
-          ? product.promotionalPrice
-          : product.regularPrice;
-      let isFreeBundle = Boolean(product.isFreeDelivery || product.productType === 'bundle');
+      let resolvedName = '';
+      let unitPrice = 0;
+      let isFreeBundle = false;
       let pkgId: string | undefined;
 
-      if (it.packageId && Array.isArray(product.packageOffers)) {
-        const pkg = product.packageOffers.find((p) => p.id === String(it.packageId));
-        if (!pkg) {
-          return jsonResponse({ error: 'Invalid package offer ID.', code: 'INVALID_PACKAGE' }, 400, request, env);
+      const d1Prod = hasD1Catalog ? await getD1CatalogProductForOrder(db, productId) : null;
+      if (d1Prod) {
+        d1LookupByItem.set(productId, d1Prod);
+        resolvedName = d1Prod.name;
+        unitPrice =
+          typeof d1Prod.promotionalPrice === 'number' && d1Prod.promotionalPrice > 0
+            ? d1Prod.promotionalPrice
+            : d1Prod.regularPrice;
+        isFreeBundle = Boolean(d1Prod.isFreeDelivery || d1Prod.offerType === 'bundle');
+        if (it.packageId) {
+          const pkg = d1Prod.packageTiers.find((t) => t.packageId === String(it.packageId));
+          if (!pkg) {
+            return jsonResponse({ error: 'Invalid package offer ID.', code: 'INVALID_PACKAGE' }, 400, request, env);
+          }
+          unitPrice = pkg.priceNgn;
+          pkgId = pkg.packageId;
+          isFreeBundle = Boolean(isFreeBundle || pkg.isFreeDelivery);
         }
-        unitPrice = pkg.price;
-        pkgId = pkg.id;
-        isFreeBundle = Boolean(isFreeBundle || pkg.isFreeDelivery);
+      } else {
+        if (env.CATALOG_SOURCE === 'd1') {
+          return jsonResponse(
+            { error: `Unknown or unpublished product: ${productId}`, code: 'UNKNOWN_PRODUCT' },
+            400,
+            request,
+            env
+          );
+        }
+        let catalogById: Map<string, WorkerCatalogItem>;
+        try {
+          catalogById = await getFallbackCatalog();
+        } catch {
+          return jsonResponse(
+            { error: 'Unable to verify authoritative product prices right now.', code: 'CATALOG_UNAVAILABLE' },
+            502,
+            request,
+            env
+          );
+        }
+        const product = catalogById.get(productId);
+        if (!product) {
+          return jsonResponse(
+            { error: `Unknown or unpublished product: ${productId}`, code: 'UNKNOWN_PRODUCT' },
+            400,
+            request,
+            env
+          );
+        }
+        resolvedName = product.name;
+        unitPrice =
+          typeof product.promotionalPrice === 'number' && product.promotionalPrice > 0
+            ? product.promotionalPrice
+            : product.regularPrice;
+        isFreeBundle = Boolean(product.isFreeDelivery || product.productType === 'bundle');
+        if (it.packageId && Array.isArray(product.packageOffers)) {
+          const pkg = product.packageOffers.find((p) => p.id === String(it.packageId));
+          if (!pkg) {
+            return jsonResponse({ error: 'Invalid package offer ID.', code: 'INVALID_PACKAGE' }, 400, request, env);
+          }
+          unitPrice = pkg.price;
+          pkgId = pkg.id;
+          isFreeBundle = Boolean(isFreeBundle || pkg.isFreeDelivery);
+        }
       }
 
       if (it.clientUnitPrice !== undefined && Number(it.clientUnitPrice) !== unitPrice) {
@@ -1161,7 +1445,7 @@ export async function handleWorkerRequest(
       subtotal += lineTotal;
       normalizedItems.push({
         productId,
-        productName: product.name,
+        productName: resolvedName,
         unitPrice,
         quantity: qty,
         lineTotal,
@@ -1195,24 +1479,71 @@ export async function handleWorkerRequest(
     const lookupToken = randomTokenHex(24);
     const lookupTokenHash = await sha256Hex(lookupToken);
 
-    const statements = [];
+    const statements: D1LikePreparedStatement[] = [];
     let totalTrackedPacks = 0;
+    let legacyPackReservations = 0;
 
-    // Optional atomic inventory reservation if product has an inventory_packs row
+    // Atomic stock deduction without double-counting:
+    // - D1 bundles with linked components decrement ONLY their real component SKU rows in catalog_products
+    // - D1 singles / non-component bundles decrement their own catalog_products row
+    // - Non-D1 legacy items decrement inventory_packs if tracked
     for (const item of normalizedItems) {
-      const inv = await db
-        .prepare('SELECT product_id, available_packs FROM inventory_packs WHERE product_id = ?')
-        .bind(item.productId)
-        .first<{ product_id: string; available_packs: number }>();
-      if (inv) {
-        totalTrackedPacks += item.quantity;
-        statements.push(
-          db
-            .prepare(
-              'UPDATE inventory_packs SET available_packs = available_packs - ?, reserved_packs = reserved_packs + ?, updated_at = ? WHERE product_id = ?'
-            )
-            .bind(item.quantity, item.quantity, now, item.productId)
-        );
+      const d1Prod = d1LookupByItem.get(item.productId);
+      if (d1Prod) {
+        if (d1Prod.offerType === 'bundle' && d1Prod.bundleComponents.length > 0) {
+          for (const comp of d1Prod.bundleComponents) {
+            const unitsToDeduct = comp.quantity * item.quantity;
+            totalTrackedPacks += unitsToDeduct;
+            statements.push(
+              db
+                .prepare(
+                  `UPDATE catalog_products
+                   SET stock_quantity = stock_quantity - ?,
+                       stock_status = CASE
+                         WHEN stock_quantity - ? <= 0 THEN 'out_of_stock'
+                         WHEN stock_quantity - ? <= 5 THEN 'low_stock'
+                         ELSE 'in_stock'
+                       END,
+                       updated_at = ?
+                   WHERE id = ?`
+                )
+                .bind(unitsToDeduct, unitsToDeduct, unitsToDeduct, now, comp.componentProductId)
+            );
+          }
+        } else {
+          totalTrackedPacks += item.quantity;
+          statements.push(
+            db
+              .prepare(
+                `UPDATE catalog_products
+                 SET stock_quantity = stock_quantity - ?,
+                     stock_status = CASE
+                       WHEN stock_quantity - ? <= 0 THEN 'out_of_stock'
+                       WHEN stock_quantity - ? <= 5 THEN 'low_stock'
+                       ELSE 'in_stock'
+                     END,
+                     updated_at = ?
+                 WHERE id = ?`
+              )
+              .bind(item.quantity, item.quantity, item.quantity, now, d1Prod.id)
+          );
+        }
+      } else {
+        const inv = await db
+          .prepare('SELECT product_id, available_packs FROM inventory_packs WHERE product_id = ?')
+          .bind(item.productId)
+          .first<{ product_id: string; available_packs: number }>();
+        if (inv) {
+          totalTrackedPacks += item.quantity;
+          legacyPackReservations += item.quantity;
+          statements.push(
+            db
+              .prepare(
+                'UPDATE inventory_packs SET available_packs = available_packs - ?, reserved_packs = reserved_packs + ?, updated_at = ? WHERE product_id = ?'
+              )
+              .bind(item.quantity, item.quantity, now, item.productId)
+          );
+        }
       }
     }
 
@@ -1254,7 +1585,7 @@ export async function handleWorkerRequest(
         )
     );
 
-    if (totalTrackedPacks > 0) {
+    if (legacyPackReservations > 0) {
       statements.push(
         db
           .prepare(
@@ -1262,7 +1593,7 @@ export async function handleWorkerRequest(
               order_id, order_number, product_id, items_json, total_packs, status, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, 'reserved', ?, ?)`
           )
-          .bind(orderId, orderNumber, normalizedItems[0].productId, itemsJson, totalTrackedPacks, now, now)
+          .bind(orderId, orderNumber, normalizedItems[0].productId, itemsJson, legacyPackReservations, now, now)
       );
     }
 
@@ -1490,6 +1821,53 @@ export async function handleWorkerRequest(
       .run();
 
     return jsonResponse({ ok: true, id: leadId, status: 'opted_out', piiRedacted: true }, 200, request, env);
+  }
+
+  // 8b. Protected overall_admin media, banners, category & product/bundle CRUD routes
+  if (
+    path.startsWith('/api/admin/media') ||
+    path.startsWith('/api/admin/banners') ||
+    path.startsWith('/api/admin/categories') ||
+    path.startsWith('/api/admin/products') ||
+    path.startsWith('/api/admin/catalog')
+  ) {
+    const auth = await authenticateStaff(request, env);
+    if (!auth.staff) {
+      return jsonResponse(
+        { error: auth.error || 'Unauthorized', code: auth.code || 'UNAUTHORIZED' },
+        auth.status || 401,
+        request,
+        env
+      );
+    }
+    const dbOrRes = requireDb(env, request);
+    if (dbOrRes instanceof Response) return dbOrRes;
+    const db = dbOrRes;
+    // Handle media uploads BEFORE readJsonBody so multipart/form-data streams stay intact
+    if (path.startsWith('/api/admin/media')) {
+      const mediaRes = await handleAdminMediaRoute(db, auth.staff, method, path, request);
+      if (mediaRes) {
+        return jsonResponse(mediaRes.body, mediaRes.status, request, env);
+      }
+    }
+    const body =
+      method === 'POST' || method === 'PATCH' ? await readJsonBody(request) : null;
+    if (path.startsWith('/api/admin/banners')) {
+      const bannerRes = await handleAdminHomepageBannersRoute(db, auth.staff, method, path, body);
+      if (bannerRes) {
+        return jsonResponse(bannerRes.body, bannerRes.status, request, env);
+      }
+    }
+    if (path.startsWith('/api/admin/categories')) {
+      const catRes = await handleExtendedAdminCategoriesRoute(db, auth.staff, method, path, body);
+      if (catRes) {
+        return jsonResponse(catRes.body, catRes.status, request, env);
+      }
+    }
+    const result = await handleAdminCatalogRoute(db, auth.staff, method, path, body);
+    if (result) {
+      return jsonResponse(result.body, result.status, request, env);
+    }
   }
 
   // 9. Protected staff CRM routes

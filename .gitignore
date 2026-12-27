@@ -7,9 +7,10 @@ coverage/
 .env*
 !.env.example
 .backups/
-data/
+/data/
 orders_store.json
 orders_store.json.tmp
+custom_products_cache.json
 *.tmp
 *.sqlite*
 *.db

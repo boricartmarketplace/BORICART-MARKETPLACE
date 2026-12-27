@@ -1,34 +1,90 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, ChevronRight } from 'lucide-react';
-import { Category, Product, StoreSettings } from '../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Droplets,
+  Heart,
+  Home,
+  LayoutGrid,
+  Package,
+  Shield,
+  Sparkles,
+  Truck,
+  Utensils,
+  Zap,
+} from 'lucide-react';
+import { Category, HomepageBanner, Product, StoreSettings } from '../types';
 import { ProductCard } from '../components/common/ProductCard';
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
+import { BannersSource, PromoShowcaseSlider } from '../components/home/PromoShowcaseSlider';
 import {
   formatNaira,
   FREE_DELIVERY_THRESHOLD,
   STANDARD_SINGLE_DELIVERY_FEE,
-  PRODUCT_IMAGE_FALLBACK,
 } from '../firebase/services';
 import { BundleOfferCard } from '../components/bundles/BundleOfferCard';
-import { getVisiblePremiumBundles } from '../data/premiumBundles';
+import {
+  getVisiblePremiumBundles,
+  resolveVerifiedBundleMedia,
+} from '../data/premiumBundles';
 import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
+import { filterPublicCategories } from '../utils/publicCatalogSanitizer';
+import { resolveCategoryTheme } from '../utils/themeContrast';
 
 interface HomePageProps {
   products: Product[];
   categories: Category[];
+  homepageBanners?: HomepageBanner[];
+  homepageCategories?: Category[];
+  bannersSource?: BannersSource;
+  bannersError?: string | null;
   settings?: StoreSettings;
   onNavigate: (page: string, params?: Record<string, any>) => void;
   whatsappNumber?: string;
 }
 
+function renderCategoryFallbackIcon(iconName: string | undefined, color: string) {
+  const cls = 'w-6 h-6';
+  const style = { color };
+  switch (iconName) {
+    case 'Sparkles':
+      return <Sparkles className={cls} style={style} />;
+    case 'Home':
+      return <Home className={cls} style={style} />;
+    case 'Utensils':
+      return <Utensils className={cls} style={style} />;
+    case 'Zap':
+      return <Zap className={cls} style={style} />;
+    case 'Heart':
+      return <Heart className={cls} style={style} />;
+    case 'Droplets':
+      return <Droplets className={cls} style={style} />;
+    case 'Shield':
+      return <Shield className={cls} style={style} />;
+    case 'Package':
+      return <Package className={cls} style={style} />;
+    default:
+      return <LayoutGrid className={cls} style={style} />;
+  }
+}
+
 export const HomePage: React.FC<HomePageProps> = ({
   products,
   categories,
+  homepageBanners,
+  homepageCategories,
+  bannersSource = 'dev_preview',
+  bannersError = null,
   settings,
   onNavigate,
   whatsappNumber = SUPPORT_WHATSAPP_NUMBER,
 }) => {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+  const categoryRowRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [failedCatImages, setFailedCatImages] = useState<Record<string, boolean>>({});
 
   // Preserve live catalog ordering (newest published first) without altering items or prices
   const publishedProducts = useMemo(() => {
@@ -60,42 +116,57 @@ export const HomePage: React.FC<HomePageProps> = ({
     );
   }, [publishedProducts]);
 
-  // Authentic catalog imagery for the editorial right-hand hero composition
-  const heroShowcaseProducts = useMemo(() => {
-    const withPhotos = singleOffers.filter(
-      (p) => typeof p.mainImage === 'string' && p.mainImage.trim().length > 0
-    );
-    // Prioritize distinct categories so the editorial triptych looks varied and balanced
-    const picked: Product[] = [];
-    const seenCategories = new Set<string>();
-    for (const item of withPhotos) {
-      if (picked.length >= 3) break;
-      const catKey = (item.categoryId || item.categoryName || item.id).toLowerCase();
-      if (!seenCategories.has(catKey)) {
-        seenCategories.add(catKey);
-        picked.push(item);
+  // Authoritative public categories: prefer backend D1 list when available
+  const activePublicCategories = useMemo(() => {
+    const sourceCats = homepageCategories !== undefined ? homepageCategories : categories;
+    const valid = filterPublicCategories(sourceCats).filter((cat) => {
+      if (cat.status === 'draft' || cat.status === 'archived' || cat.isVisible === false) {
+        return false;
       }
-    }
-    for (const item of withPhotos) {
-      if (picked.length >= 3) break;
-      if (!picked.some((x) => x.id === item.id)) {
-        picked.push(item);
+      if (typeof cat.publishedProductCount === 'number' && homepageCategories !== undefined) {
+        return cat.publishedProductCount > 0;
       }
-    }
-    return picked;
-  }, [singleOffers]);
+      return publishedProducts.some(
+        (p) =>
+          p.categoryId === cat.id ||
+          p.categoryId === cat.slug ||
+          (p.categoryName && p.categoryName.toLowerCase() === cat.name.toLowerCase())
+      );
+    });
 
+    return valid.sort(
+      (a, b) =>
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+        a.name.localeCompare(b.name)
+    );
+  }, [homepageCategories, categories, publishedProducts]);
+
+  // Categories that specifically contain Single Offers (for the Single Offers underline bar)
   const activeSingleCategories = useMemo(() => {
-    const usedIds = new Set(singleOffers.map((p) => p.categoryId).filter(Boolean));
-    return categories.filter((c) => usedIds.has(c.id) || usedIds.has(c.slug));
-  }, [categories, singleOffers]);
+    return activePublicCategories.filter((cat) =>
+      singleOffers.some(
+        (p) =>
+          p.categoryId === cat.id ||
+          p.categoryId === cat.slug ||
+          (p.categoryName && p.categoryName.toLowerCase() === cat.name.toLowerCase())
+      )
+    );
+  }, [activePublicCategories, singleOffers]);
 
   const displayedSingles = useMemo(() => {
     if (selectedCategoryId === 'all') return singleOffers;
-    return singleOffers.filter(
-      (p) => p.categoryId === selectedCategoryId || p.categoryName === selectedCategoryId
+    const matched = activeSingleCategories.find(
+      (c) => c.id === selectedCategoryId || c.slug === selectedCategoryId
     );
-  }, [singleOffers, selectedCategoryId]);
+    return singleOffers.filter(
+      (p) =>
+        p.categoryId === selectedCategoryId ||
+        (matched &&
+          (p.categoryId === matched.id ||
+            p.categoryId === matched.slug ||
+            (p.categoryName && p.categoryName.toLowerCase() === matched.name.toLowerCase())))
+    );
+  }, [singleOffers, selectedCategoryId, activeSingleCategories]);
 
   const thresholdAmount = settings?.freeDeliveryThreshold || FREE_DELIVERY_THRESHOLD;
   const totalBundlesCount = visibleNativeBundles.length + catalogBundleOffers.length;
@@ -107,329 +178,302 @@ export const HomePage: React.FC<HomePageProps> = ({
     }
   };
 
-  const getProductDisplayPrice = (prod: Product) =>
-    typeof prod.promotionalPrice === 'number' && prod.promotionalPrice > 0
-      ? prod.promotionalPrice
-      : prod.regularPrice;
+  // Build colourful single-row sliding category tiles (All Offers + Bundles + dynamic backend categories)
+  const categoryStripItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      label: string;
+      count: number;
+      image?: string;
+      imageAlt: string;
+      iconName?: string;
+      kind: 'all' | 'bundles' | 'category';
+      theme: { bg: string; border: string; fg: string; countColor: string; ring: string };
+      onClick: () => void;
+    }> = [];
+
+    const firstSingleImg = singleOffers.find(
+      (p) => typeof p.mainImage === 'string' && p.mainImage.trim().length > 0
+    )?.mainImage;
+
+    items.push({
+      id: 'all',
+      label: 'All Offers',
+      count: publishedProducts.length,
+      image: firstSingleImg,
+      imageAlt: 'All published Boricart offers',
+      iconName: 'LayoutGrid',
+      kind: 'all',
+      theme: resolveCategoryTheme({ themePreset: 'gold' }, 0),
+      onClick: () => onNavigate('shop'),
+    });
+
+    const leadBundleImg =
+      catalogBundleOffers.find((p) => typeof p.mainImage === 'string' && p.mainImage.trim().length > 0)
+        ?.mainImage ||
+      (visibleNativeBundles[0]
+        ? resolveVerifiedBundleMedia(visibleNativeBundles[0], products).images[0]?.src
+        : undefined);
+
+    items.push({
+      id: 'bundles',
+      label: 'Bundles',
+      count: totalBundlesCount,
+      image: leadBundleImg,
+      imageAlt: 'Boricart Bundle Offers',
+      iconName: 'Package',
+      kind: 'bundles',
+      theme: resolveCategoryTheme({ themePreset: 'teal' }, 2),
+      onClick: () => {
+        const el = document.getElementById('bundle-offers');
+        if (el) scrollToSection('bundle-offers');
+        else onNavigate('shop', { filter: 'bundle' });
+      },
+    });
+
+    activePublicCategories.forEach((cat, idx) => {
+      const catProducts = publishedProducts.filter(
+        (p) =>
+          p.categoryId === cat.id ||
+          p.categoryId === cat.slug ||
+          (p.categoryName && p.categoryName.toLowerCase() === cat.name.toLowerCase())
+      );
+      const count =
+        typeof cat.publishedProductCount === 'number' && homepageCategories !== undefined
+          ? cat.publishedProductCount
+          : catProducts.length;
+      const catImg =
+        (typeof cat.image === 'string' && cat.image.trim().length > 0 ? cat.image : undefined) ||
+        catProducts.find((p) => typeof p.mainImage === 'string' && p.mainImage.trim().length > 0)
+          ?.mainImage;
+
+      items.push({
+        id: cat.id,
+        label: cat.name,
+        count,
+        image: catImg,
+        imageAlt: cat.imageAlt || cat.name,
+        iconName: cat.iconName,
+        kind: 'category',
+        theme: resolveCategoryTheme(cat, idx + 1),
+        onClick: () => onNavigate('category', { categoryId: cat.id, slug: cat.slug }),
+      });
+    });
+
+    return items;
+  }, [
+    singleOffers,
+    publishedProducts,
+    catalogBundleOffers,
+    visibleNativeBundles,
+    products,
+    totalBundlesCount,
+    activePublicCategories,
+    homepageCategories,
+    onNavigate,
+  ]);
+
+  const updateCategoryScrollState = useCallback(() => {
+    const el = categoryRowRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    updateCategoryScrollState();
+    window.addEventListener('resize', updateCategoryScrollState);
+    return () => window.removeEventListener('resize', updateCategoryScrollState);
+  }, [categoryStripItems.length, updateCategoryScrollState]);
+
+  const scrollCategoryRow = (direction: -1 | 1) => {
+    const el = categoryRowRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 320, behavior: 'smooth' });
+  };
 
   return (
-    <div className="bg-white text-[#111111] pb-20 sm:pb-24">
+    <div className="bg-[#F1F1F2] text-[#111111] pb-16 sm:pb-24 overflow-x-clip">
       {/* =========================================================================
-          1. IMAGE-LED EDITORIAL HERO (RESTRAINED LUXURY BLACK / WHITE / WARM GOLD)
+          1. INSET ROUNDED COLOURFUL SWIPEABLE PROMOTIONAL BANNER CARD
          ========================================================================= */}
-      <section className="bg-[#FAF9F6] border-b border-neutral-200/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            {/* Editorial Copy & Dual Pill CTAs */}
-            <div className="lg:col-span-6 space-y-6">
-              <p className="text-xs font-semibold tracking-wider text-neutral-500">
-                Boricart Nigeria · Doorstep Delivery
-              </p>
-
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[3.5rem] font-bold tracking-tight leading-[1.06] text-[#111111] text-balance">
-                Everyday essentials.
-                <br />
-                Better value.
-              </h1>
-
-              <p className="text-sm sm:text-base text-neutral-600 leading-relaxed max-w-lg">
-                Thoughtfully selected home, cleaning, and smart living items — order individual
-                products or save on multi-pack bundles delivered nationwide.
-              </p>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('single-offers')}
-                  className="h-12 px-7 rounded-full bg-[#111111] hover:bg-neutral-800 text-white font-semibold text-sm inline-flex items-center justify-center gap-2.5 shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <span>Shop Single Offers</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => scrollToSection('bundle-offers')}
-                  className="h-12 px-7 rounded-full bg-[#F5A623] hover:bg-[#D98200] text-[#111111] font-semibold text-sm inline-flex items-center justify-center gap-2.5 shadow-sm hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <span>Shop Bundle Offers</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
-              </div>
-
-              <div className="pt-5 border-t border-neutral-200/90 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-neutral-600">
-                <span className="font-medium text-[#111111]">Free delivery on Bundles</span>
-                <span aria-hidden="true" className="text-neutral-300">
-                  ·
-                </span>
-                <span>
-                  Free Single delivery at{' '}
-                  <strong className="font-semibold text-[#111111] tabular-nums">
-                    {formatNaira(thresholdAmount)}+
-                  </strong>
-                </span>
-                <span aria-hidden="true" className="text-neutral-300">
-                  ·
-                </span>
-                <span>Pay on Delivery on eligible locations</span>
-              </div>
-            </div>
-
-            {/* Right Column: Authentic Catalog Photography Composition */}
-            <div className="lg:col-span-6">
-              {heroShowcaseProducts.length >= 2 ? (
-                <div className="grid grid-cols-12 gap-3.5 sm:gap-4 items-stretch">
-                  {/* Lead Studio Frame */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onNavigate('product', {
-                        slug: heroShowcaseProducts[0].slug,
-                        id: heroShowcaseProducts[0].id,
-                      })
-                    }
-                    className="col-span-7 group relative aspect-[4/5] rounded-3xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
-                  >
-                    <img
-                      src={heroShowcaseProducts[0].mainImage || PRODUCT_IMAGE_FALLBACK}
-                      alt={heroShowcaseProducts[0].name}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-                    />
-                    <div className="absolute inset-x-3 bottom-3 sm:inset-x-4 sm:bottom-4 bg-white/95 backdrop-blur-xs rounded-2xl p-3 sm:p-3.5 border border-neutral-200/70">
-                      <p className="text-[11px] text-neutral-500 truncate">
-                        {heroShowcaseProducts[0].categoryName || 'Single Offer'}
-                      </p>
-                      <div className="flex items-baseline justify-between gap-2 mt-0.5">
-                        <p className="text-xs sm:text-sm font-semibold text-[#111111] truncate">
-                          {heroShowcaseProducts[0].name}
-                        </p>
-                        <span className="text-xs sm:text-sm font-bold text-[#111111] tabular-nums shrink-0">
-                          {formatNaira(getProductDisplayPrice(heroShowcaseProducts[0]))}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Right Twin Studio Stack */}
-                  <div className="col-span-5 flex flex-col gap-3.5 sm:gap-4">
-                    {heroShowcaseProducts.slice(1, 3).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() =>
-                          onNavigate('product', { slug: item.slug, id: item.id })
-                        }
-                        className="group relative flex-1 min-h-[140px] rounded-2xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
-                      >
-                        <img
-                          src={item.mainImage || PRODUCT_IMAGE_FALLBACK}
-                          alt={item.name}
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = PRODUCT_IMAGE_FALLBACK;
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500"
-                        />
-                        <div className="absolute inset-x-2.5 bottom-2.5 bg-white/95 backdrop-blur-xs rounded-xl px-3 py-2 border border-neutral-200/70">
-                          <p className="text-[11px] font-semibold text-[#111111] truncate">
-                            {item.name}
-                          </p>
-                          <p className="text-[11px] font-bold text-[#B45309] tabular-nums">
-                            {formatNaira(getProductDisplayPrice(item))}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : heroShowcaseProducts.length === 1 ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNavigate('product', {
-                      slug: heroShowcaseProducts[0].slug,
-                      id: heroShowcaseProducts[0].id,
-                    })
-                  }
-                  className="group relative w-full aspect-[4/3] rounded-3xl bg-[#EFECE6] border border-neutral-200/80 overflow-hidden text-left cursor-pointer shadow-xs hover:shadow-md transition-all"
-                >
-                  <img
-                    src={heroShowcaseProducts[0].mainImage || PRODUCT_IMAGE_FALLBACK}
-                    alt={heroShowcaseProducts[0].name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-                  />
-                  <div className="absolute inset-x-4 bottom-4 bg-white/95 rounded-2xl p-4 border border-neutral-200/70 flex items-baseline justify-between gap-3">
-                    <span className="text-sm font-semibold text-[#111111] truncate">
-                      {heroShowcaseProducts[0].name}
-                    </span>
-                    <span className="text-sm font-bold text-[#111111] tabular-nums shrink-0">
-                      {formatNaira(getProductDisplayPrice(heroShowcaseProducts[0]))}
-                    </span>
-                  </div>
-                </button>
-              ) : (
-                /* Refined Brand Graphic Fallback when no catalog photography is present */
-                <div className="aspect-[4/3] rounded-3xl bg-[#111111] text-white border border-neutral-800 p-8 sm:p-10 flex flex-col justify-between">
-                  <div className="flex items-center justify-between border-b border-neutral-800 pb-4">
-                    <img
-                      src="/assets/aistudio/boricart_logo_transparent.png"
-                      alt="BORICART"
-                      className="h-9 w-auto object-contain"
-                    />
-                    <span className="text-xs font-medium text-[#F5A623]">Nationwide Delivery</span>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="font-display text-2xl sm:text-3xl font-semibold text-white">
-                      Single items &amp; curated multi-pack value.
-                    </p>
-                    <p className="text-xs sm:text-sm text-neutral-400">
-                      Flat {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)} nationwide delivery below {formatNaira(thresholdAmount)}, free at {formatNaira(thresholdAmount)}+, and free on approved bundles.
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </section>
+      <PromoShowcaseSlider
+        singleOffers={singleOffers}
+        catalogBundles={catalogBundleOffers}
+        nativeBundles={visibleNativeBundles}
+        allProducts={products}
+        banners={homepageBanners}
+        bannersSource={bannersSource}
+        bannersError={bannersError}
+        thresholdAmount={thresholdAmount}
+        onNavigate={onNavigate}
+      />
 
       {/* =========================================================================
-          2. CLEAN DELIVERY POLICY COMPARISON BAND
-         ========================================================================= */}
-      <section className="border-b border-neutral-200/80 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-10">
-            <div className="flex items-start justify-between gap-4 md:pr-6 md:border-r md:border-neutral-200/80">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-[#B45309]">Single Offers Delivery</p>
-                <p className="text-sm font-semibold text-[#111111]">
-                  Free doorstep delivery at{' '}
-                  <span className="tabular-nums">{formatNaira(thresholdAmount)}+</span>
-                </p>
-                <p className="text-xs text-neutral-600 leading-relaxed">
-                  Orders below {formatNaira(thresholdAmount)} carry a flat{' '}
-                  <strong className="font-semibold text-[#111111] tabular-nums">
-                    {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)}
-                  </strong>{' '}
-                  nationwide delivery fee across all 36 states &amp; FCT Abuja.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start justify-between gap-4">
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-[#B45309]">Bundle Offers Delivery</p>
-                <p className="text-sm font-semibold text-[#111111]">
-                  Free nationwide delivery on approved bundles
-                </p>
-                <p className="text-xs text-neutral-600 leading-relaxed">
-                  Full Pay on Delivery applies to Lagos, Abuja &amp; Port Harcourt on pilot bundles; other locations confirm commitment deposit manually before dispatch.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          3. BUNDLE OFFERS SECTION
+          2. SINGLE-ROW HORIZONTALLY SLIDING COLOURFUL CATEGORY CARDS
          ========================================================================= */}
       <section
-        id="bundle-offers"
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 sm:pt-16 pb-6 space-y-6 scroll-mt-24"
+        aria-label="Shop by category"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-2"
       >
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/90 pb-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-[#B45309]">Free Nationwide Delivery</p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111] tracking-tight">
-              Bundle Offers
-            </h2>
-            <p className="text-xs sm:text-sm text-neutral-600">
-              Multi-pack packages with dedicated checkout, priced separately from Single Offers.
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-3 mb-2.5 sm:mb-3">
+          <h2 className="font-display text-sm sm:text-base font-bold text-[#111111]">
+            Browse by Category
+          </h2>
 
-          {totalBundlesCount > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Desktop horizontal scroll controls */}
+            <div className="hidden md:flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => scrollCategoryRow(-1)}
+                disabled={!canScrollLeft}
+                aria-label="Scroll categories left"
+                className="w-7 h-7 rounded-full border border-neutral-300 bg-white text-[#111111] hover:bg-neutral-100 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollCategoryRow(1)}
+                disabled={!canScrollRight}
+                aria-label="Scroll categories right"
+                className="w-7 h-7 rounded-full border border-neutral-300 bg-white text-[#111111] hover:bg-neutral-100 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => onNavigate('shop', { filter: 'bundle' })}
-              className="text-xs sm:text-sm font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              onClick={() => onNavigate('shop')}
+              className="text-xs font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>View all ({totalBundlesCount})</span>
-              <ChevronRight className="w-4 h-4" />
+              <span>All products</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
-          )}
+          </div>
         </div>
 
-        {totalBundlesCount > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
-            {visibleNativeBundles.slice(0, 4).map((offer) => (
-              <BundleOfferCard
-                key={offer.id}
-                offer={offer}
-                catalogProducts={products}
-                isDevPreview={Boolean(import.meta.env?.DEV)}
-                onOpenOffer={(slug) => onNavigate('offer', { slug })}
-              />
-            ))}
-            {catalogBundleOffers.slice(0, Math.max(0, 4 - visibleNativeBundles.length)).map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                onNavigate={onNavigate}
-                whatsappNumber={whatsappNumber}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="bg-[#FAF9F6] border border-neutral-200/90 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#111111]">
-                Bundle packages are currently being prepared
-              </p>
-              <p className="text-xs text-neutral-600">
-                Shop Single Offers below or message our team on WhatsApp about upcoming multi-pack bundles.
-              </p>
-            </div>
-            <WhatsAppButton
-              phone={whatsappNumber}
-              label="Ask on WhatsApp"
-              variant="outline"
-              className="text-xs font-semibold rounded-full shrink-0"
-            />
-          </div>
-        )}
+        <div
+          ref={categoryRowRef}
+          onScroll={updateCategoryScrollState}
+          role="region"
+          aria-label="Category carousel"
+          className="flex flex-nowrap gap-2.5 sm:gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-1"
+        >
+          {categoryStripItems.map((item) => {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                style={{
+                  backgroundColor: item.theme.bg,
+                  borderColor: item.theme.border,
+                }}
+                className="snap-start shrink-0 w-[108px] sm:w-[124px] lg:w-[138px] rounded-2xl border p-2 sm:p-2.5 text-left transition-all cursor-pointer flex flex-col gap-2 hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F5A623]"
+              >
+                <div className="w-full aspect-[4/3] rounded-xl bg-white/85 overflow-hidden flex items-center justify-center border border-black/5">
+                  {item.image && !failedCatImages[item.id] ? (
+                    <img
+                      src={item.image}
+                      alt={item.imageAlt}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setFailedCatImages((prev) => ({ ...prev, [item.id]: true }))
+                      }
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    renderCategoryFallbackIcon(
+                      item.iconName || (item.kind === 'bundles' ? 'Package' : undefined),
+                      item.theme.fg
+                    )
+                  )}
+                </div>
+
+                <div className="min-w-0 px-0.5">
+                  <p
+                    className="text-[11px] sm:text-xs font-bold truncate leading-tight"
+                    style={{ color: item.theme.fg }}
+                  >
+                    {item.label}
+                  </p>
+                  <p
+                    className="text-[10px] font-medium tabular-nums truncate mt-0.5"
+                    style={{ color: item.theme.countColor }}
+                  >
+                    {item.kind === 'bundles'
+                      ? item.count > 0
+                        ? `${item.count} ${item.count === 1 ? 'bundle' : 'bundles'} · Free`
+                        : 'Free delivery'
+                      : `${item.count} ${item.count === 1 ? 'item' : 'items'}`}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* =========================================================================
-          4. SINGLE OFFERS SECTION
+          3. SLIM NATIONWIDE DELIVERY POLICY STRIP
+         ========================================================================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
+        <div className="rounded-xl bg-white border border-neutral-200/90 px-3.5 py-2.5 sm:px-5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-4 text-[11px] sm:text-xs shadow-2xs">
+          <div className="flex items-center gap-2 text-[#111111] min-w-0">
+            <Truck className="w-3.5 h-3.5 text-[#D98200] shrink-0" />
+            <span className="truncate sm:whitespace-normal">
+              <strong className="font-semibold">Singles:</strong> Flat{' '}
+              <span className="tabular-nums font-semibold">
+                {formatNaira(STANDARD_SINGLE_DELIVERY_FEE)}
+              </span>{' '}
+              nationwide below{' '}
+              <span className="tabular-nums font-semibold">{formatNaira(thresholdAmount)}</span> ·{' '}
+              <strong className="font-semibold text-[#1F5A41]">Free at {formatNaira(thresholdAmount)}+</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-neutral-700 font-medium">
+              <strong className="font-semibold text-[#124E57]">Bundles:</strong> Free delivery
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate('delivery-policy')}
+              className="font-semibold text-[#111111] underline underline-offset-2 hover:text-[#D98200] cursor-pointer whitespace-nowrap"
+            >
+              Details
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          4. SINGLE OFFERS SECTION (2-COL MOBILE / 4-COL DESKTOP)
          ========================================================================= */}
       <section
         id="single-offers"
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-10 space-y-6 scroll-mt-24"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-10 sm:pb-14 space-y-4 sm:space-y-6 scroll-mt-24"
       >
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/90 pb-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-neutral-500">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-200/90 pb-3 sm:pb-4">
+          <div className="space-y-0.5 sm:space-y-1">
+            <p className="text-[11px] sm:text-xs font-semibold text-[#B45309]">
               Free Delivery at {formatNaira(thresholdAmount)}+
             </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111] tracking-tight">
+            <h2 className="font-display text-xl sm:text-3xl font-bold text-[#111111] tracking-tight">
               Single Offers
             </h2>
             <p className="text-xs sm:text-sm text-neutral-600">
-              Individual essentials at everyday single-unit pricing you can combine in one cart.
+              Individual essentials at clear single-unit prices you can combine in one cart.
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => onNavigate('shop', { filter: 'single' })}
-            className="text-xs sm:text-sm font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            className="text-xs sm:text-sm font-semibold text-[#111111] hover:text-[#D98200] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
           >
             <span>View all ({singleOffers.length})</span>
             <ChevronRight className="w-4 h-4" />
@@ -438,11 +482,11 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {/* Clean Underline Category Navigation */}
         {activeSingleCategories.length > 0 && (
-          <div className="flex items-center gap-5 overflow-x-auto border-b border-neutral-200 text-xs font-semibold">
+          <div className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar border-b border-neutral-200 text-xs font-semibold">
             <button
               type="button"
               onClick={() => setSelectedCategoryId('all')}
-              className={`pb-3 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+              className={`pb-2.5 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategoryId === 'all'
                   ? 'border-[#F5A623] text-[#111111]'
                   : 'border-transparent text-neutral-500 hover:text-[#111111]'
@@ -455,7 +499,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategoryId(cat.id)}
-                className={`pb-3 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                className={`pb-2.5 border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                   selectedCategoryId === cat.id
                     ? 'border-[#F5A623] text-[#111111]'
                     : 'border-transparent text-neutral-500 hover:text-[#111111]'
@@ -467,7 +511,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
           {displayedSingles.slice(0, 8).map((product) => (
             <ProductCard
               key={product.id}
@@ -479,7 +523,7 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         {displayedSingles.length > 8 && (
-          <div className="pt-3 flex justify-center">
+          <div className="pt-2 flex justify-center">
             <button
               type="button"
               onClick={() =>
@@ -487,7 +531,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   ? onNavigate('shop', { filter: 'single' })
                   : onNavigate('category', { categoryId: selectedCategoryId, slug: selectedCategoryId })
               }
-              className="h-11 px-7 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              className="h-10 sm:h-11 px-6 sm:px-7 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
               <span>View all Single Offers ({displayedSingles.length})</span>
               <ArrowRight className="w-4 h-4 text-[#F5A623]" />
@@ -497,12 +541,86 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* =========================================================================
-          5. RESTRAINED SUPPORT & DELIVERY BAR
+          5. BUNDLE OFFERS SECTION (SOFT TEAL BAND, 2-COL MOBILE / 4-COL DESKTOP)
          ========================================================================= */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <div className="bg-[#111111] text-white rounded-3xl p-7 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-6 border border-neutral-800">
+      <section
+        id="bundle-offers"
+        className="bg-[#F3F8F8] border-y border-[#DCE9E9] scroll-mt-24"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-9 sm:py-14 space-y-4 sm:space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#CFE0E1] pb-3 sm:pb-4">
+            <div className="space-y-0.5 sm:space-y-1">
+              <p className="text-[11px] sm:text-xs font-semibold text-[#124E57]">
+                Free Nationwide Delivery Included
+              </p>
+              <h2 className="font-display text-xl sm:text-3xl font-bold text-[#111111] tracking-tight">
+                Bundle Offers
+              </h2>
+              <p className="text-xs sm:text-sm text-[#355459]">
+                Multi-pack packages with dedicated landing pages, priced separately from Single Offers.
+              </p>
+            </div>
+
+            {totalBundlesCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('shop', { filter: 'bundle' })}
+                className="text-xs sm:text-sm font-semibold text-[#124E57] hover:text-[#111111] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>View all ({totalBundlesCount})</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {totalBundlesCount > 0 ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+              {visibleNativeBundles.slice(0, 4).map((offer) => (
+                <BundleOfferCard
+                  key={offer.id}
+                  offer={offer}
+                  catalogProducts={products}
+                  isDevPreview={Boolean(import.meta.env?.DEV)}
+                  onOpenOffer={(slug) => onNavigate('offer', { slug })}
+                />
+              ))}
+              {catalogBundleOffers.slice(0, Math.max(0, 4 - visibleNativeBundles.length)).map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  onNavigate={onNavigate}
+                  whatsappNumber={whatsappNumber}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="bg-white border border-[#DCE9E9] rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-[#111111]">
+                  Bundle packages are currently being prepared
+                </p>
+                <p className="text-xs text-neutral-600">
+                  Shop Single Offers above or message our team on WhatsApp about upcoming multi-pack bundles.
+                </p>
+              </div>
+              <WhatsAppButton
+                phone={whatsappNumber}
+                label="Ask on WhatsApp"
+                variant="outline"
+                className="text-xs font-semibold rounded-full shrink-0"
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* =========================================================================
+          6. RESTRAINED SUPPORT & DELIVERY BAR
+         ========================================================================= */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12">
+        <div className="bg-[#111111] text-white rounded-3xl p-6 sm:p-10 flex flex-col md:flex-row md:items-center justify-between gap-5 border border-neutral-800">
           <div className="space-y-1.5 max-w-xl">
-            <h3 className="font-display text-xl sm:text-2xl font-bold text-white">
+            <h3 className="font-display text-lg sm:text-2xl font-bold text-white">
               Questions before ordering?
             </h3>
             <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
@@ -514,7 +632,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('delivery-policy')}
-              className="h-11 px-5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              className="h-10 sm:h-11 px-5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
               Delivery Policy
             </button>
@@ -522,7 +640,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               phone={whatsappNumber}
               label="Chat on WhatsApp"
               variant="primary"
-              className="h-11 text-xs font-semibold px-6 rounded-full whitespace-nowrap"
+              className="h-10 sm:h-11 text-xs font-semibold px-6 rounded-full whitespace-nowrap"
             />
           </div>
         </div>

@@ -122,6 +122,7 @@ export interface SalesPageConfig {
   // Reviews, Guarantee, FAQs
   showReviews?: boolean;
   customReviewsManaged?: boolean;
+  verifiedCompareAtPrice?: boolean;
   reviewsEyebrow?: string;
   reviewsHeading?: string;
   showGuarantee?: boolean;
@@ -181,7 +182,7 @@ export interface Product {
   adSpend?: number; // Marketing / Ad cost per unit in NGN
   offlinePrice?: number; // In-store / Walk-in selling price in NGN
   offlineSoldCount?: number; // Units sold offline entered by admin
-  status: 'draft' | 'published';
+  status: 'draft' | 'published' | 'archived';
   isFeatured: boolean;
   isBestSeller: boolean;
   showInHeroAds?: boolean; // Display this product in the rotating Hero Ads section
@@ -219,10 +220,61 @@ export interface Category {
   slug: string;
   description: string;
   image: string;
+  imageAlt?: string;
   iconName?: string;
   productCount: number;
+  publishedProductCount?: number;
+  totalProductCount?: number;
   sortOrder: number;
+  status?: 'draft' | 'published' | 'archived';
+  isVisible?: boolean;
+  themePreset?: 'gold' | 'sage' | 'teal' | 'coral' | 'blue' | 'custom';
+  bgColor?: string | null;
+  fgColor?: string | null;
+  cleanupReason?: string | null;
+  updatedBy?: string | null;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export type HomepageBannerTargetType = 'product' | 'bundle' | 'category' | 'shop';
+
+export interface HomepageBanner {
+  id: string;
+  renderMode?: 'full_image' | 'composed';
+  heading: string;
+  subheading: string;
+  eyebrow: string;
+  ctaLabel: string;
+  imageUrl: string;
+  mobileImageUrl?: string;
+  imageAlt: string;
+  themePreset: 'gold' | 'teal' | 'coral' | 'sage' | 'charcoal' | 'custom';
+  bgColor?: string | null;
+  fgColor?: string | null;
+  accentColor?: string | null;
+  btnBgColor?: string | null;
+  btnFgColor?: string | null;
+  targetType: HomepageBannerTargetType;
+  targetRef: string;
+  targetHref?: string;
+  status: 'draft' | 'published' | 'archived';
+  isEnabled: boolean;
+  sortOrder: number;
+  // Derived live from authoritative linked product/bundle — never overridden manually
+  linkedProductId?: string | null;
+  derivedPriceNgn?: number | null;
+  derivedPriceLabel?: string | null;
+  derivedDeliveryText?: string;
+  isFreeDelivery?: boolean;
+  targetExists?: boolean;
+  targetPublished?: boolean;
+  publishedAt?: string | null;
+  publishedBy?: string | null;
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface CollectionItem {

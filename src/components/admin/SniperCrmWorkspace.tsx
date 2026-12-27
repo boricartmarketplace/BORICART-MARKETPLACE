@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  Image as ImageIcon,
   Layers,
   LogOut,
   Menu,
@@ -57,6 +58,7 @@ export type CrmWorkspaceSection =
   | 'orders'
   | 'abandoned'
   | 'products'
+  | 'banners'
   | 'inventory'
   | 'remittance'
   | 'reports'
@@ -121,6 +123,7 @@ interface SniperCrmWorkspaceProps {
     paymentStatus?: PaymentStatus
   ) => Promise<void>;
   renderProductsSection?: (offerFilter: 'all' | 'single' | 'bundle') => React.ReactNode;
+  renderBannersSection?: () => React.ReactNode;
   renderOfflineSalesSection?: () => React.ReactNode;
   renderReportsSection?: () => React.ReactNode;
   renderSettingsSection?: (subTab: CrmSettingsSubTab) => React.ReactNode;
@@ -173,6 +176,7 @@ export const SniperCrmWorkspace: React.FC<SniperCrmWorkspaceProps> = ({
   onUpdateLead,
   onRunRetentionCleanup,
   renderProductsSection,
+  renderBannersSection,
   renderOfflineSalesSection,
   renderReportsSection,
   renderSettingsSection,
@@ -240,6 +244,7 @@ export const SniperCrmWorkspace: React.FC<SniperCrmWorkspaceProps> = ({
       'orders',
       'abandoned',
       'products',
+      'banners',
       'inventory',
       'remittance',
       'reports',
@@ -408,6 +413,7 @@ export const SniperCrmWorkspace: React.FC<SniperCrmWorkspaceProps> = ({
       badge: metrics.abandonedConsented > 0 ? metrics.abandonedConsented : undefined,
     },
     { id: 'products', label: 'Products', icon: <Package className="w-4 h-4" /> },
+    { id: 'banners', label: 'Homepage Banners', icon: <ImageIcon className="w-4 h-4" /> },
     { id: 'inventory', label: 'Inventory', icon: <Layers className="w-4 h-4" /> },
     { id: 'remittance', label: 'Delivery Agents', icon: <Truck className="w-4 h-4" /> },
     { id: 'reports', label: 'Reports', icon: <BarChart3 className="w-4 h-4" /> },
@@ -2062,6 +2068,15 @@ export const SniperCrmWorkspace: React.FC<SniperCrmWorkspaceProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* =================================================================
+              SECTION 7B: HOMEPAGE BANNERS (OVERALL_ADMIN ONLY)
+             ================================================================= */}
+          {effectiveSection === 'banners' && adminRole === 'overall_admin' && (
+            <div className="space-y-6">
+              {renderBannersSection ? renderBannersSection() : null}
             </div>
           )}
 

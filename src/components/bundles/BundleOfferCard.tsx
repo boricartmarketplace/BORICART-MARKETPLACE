@@ -31,64 +31,71 @@ export const BundleOfferCard: React.FC<BundleOfferCardProps> = ({
   );
 
   return (
-    <article className="bg-[#111111] text-white rounded-2xl overflow-hidden border border-neutral-800 flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-      <div className="p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-          <span>Bundle Offer</span>
+    <article className="bg-[#123238] text-white rounded-2xl overflow-hidden border border-[#1E4B53] flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3.5">
+        <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] text-[#B6D4D9]">
+          <span className="truncate">Bundle Offer</span>
           {isDevPreview && offer.status === 'pilot_dev_only' && (
-            <span className="text-[#F5A623] font-medium">Dev preview</span>
+            <span className="text-[#F5A623] font-medium shrink-0">Preview</span>
           )}
         </div>
 
-        <div className="aspect-[4/3] w-full rounded-xl bg-[#1A1A1A] border border-neutral-800 overflow-hidden flex items-center justify-center">
+        <div
+          onClick={() => onOpenOffer(offer.slug)}
+          className="aspect-square sm:aspect-[4/3] w-full rounded-xl bg-[#0C2428] border border-[#1F4E56] overflow-hidden flex items-center justify-center cursor-pointer"
+        >
           {media.hasPhotography ? (
             <img
               src={media.images[0].src}
               alt={media.images[0].alt || offer.name}
+              loading="lazy"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="w-full h-full px-5 py-4 flex flex-col items-center justify-center text-center gap-2 bg-[#161616]">
-              <div className="w-9 h-9 rounded-full bg-[#242424] border border-neutral-700 flex items-center justify-center text-[#F5A623]">
+            <div className="w-full h-full px-3 py-3 sm:px-5 sm:py-4 flex flex-col items-center justify-center text-center gap-1.5 sm:gap-2 bg-[#0E282D]">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#194047] border border-[#2B626C] flex items-center justify-center text-[#F5A623]">
                 <Package className="w-4 h-4" />
               </div>
-              <p className="font-display text-base font-bold text-white leading-snug">
+              <p className="font-display text-xs sm:text-base font-bold text-white leading-snug line-clamp-2">
                 {offer.name}
               </p>
-              <p className="text-[11px] text-neutral-400 tabular-nums">
-                {offer.packages.map((p) => p.unitsCount).join(' / ')} full {(offer.unitNoun || 'Packs').toLowerCase()}
+              <p className="text-[10px] sm:text-[11px] text-[#A8C8CE] tabular-nums">
+                {offer.packages.map((p) => p.unitsCount).join(' / ')} {(offer.unitNoun || 'Packs').toLowerCase()}
               </p>
             </div>
           )}
         </div>
 
-        <div className="space-y-1.5">
-          <h3 className="font-display text-base sm:text-lg font-bold leading-snug">
+        <div className="space-y-1">
+          <h3
+            onClick={() => onOpenOffer(offer.slug)}
+            className="font-display text-xs sm:text-base font-bold leading-snug line-clamp-2 cursor-pointer hover:text-[#F5A623] transition-colors"
+          >
             {offer.name}
           </h3>
-          <p className="text-xs text-neutral-300 leading-relaxed">
+          <p className="hidden sm:block text-xs text-[#C7DFE3] leading-relaxed line-clamp-2">
             {offer.shortCardDescription}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-400 pt-1">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-[#B6D4D9]">
           <span className="text-white font-bold tabular-nums">
             From ₦{lowestPrice.toLocaleString('en-NG')}
           </span>
-          <span aria-hidden="true">·</span>
-          <span>Free delivery</span>
+          <span aria-hidden="true" className="hidden sm:inline">·</span>
+          <span className="text-[#F5A623] font-medium">Free delivery</span>
         </div>
       </div>
 
-      <div className="px-5 pb-5 sm:px-6 sm:pb-6">
+      <div className="px-3 pb-3 sm:px-5 sm:pb-5">
         <button
           type="button"
           onClick={() => onOpenOffer(offer.slug)}
-          className="w-full h-11 rounded-full bg-[#F5A623] hover:bg-[#D98200] text-[#111111] text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#F5A623]"
+          className="w-full h-9 sm:h-10 rounded-full bg-[#F5A623] hover:bg-[#D98200] text-[#111111] text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#F5A623]"
         >
-          <span>View Bundle Offer</span>
-          <ArrowRight className="w-4 h-4 shrink-0" />
+          <span>View Details</span>
+          <ArrowRight className="w-3.5 h-3.5 shrink-0" />
         </button>
       </div>
     </article>

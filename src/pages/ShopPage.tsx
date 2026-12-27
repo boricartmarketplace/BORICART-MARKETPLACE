@@ -7,6 +7,10 @@ import { CustomerReviewsSection } from '../components/common/CustomerReviewsSect
 import { BundleOfferCard } from '../components/bundles/BundleOfferCard';
 import { getVisiblePremiumBundles } from '../data/premiumBundles';
 import { SUPPORT_WHATSAPP_NUMBER } from '../constants/supportConfig';
+import {
+  filterPublicCategories,
+  hasVerifiedCompareAtPrice,
+} from '../utils/publicCatalogSanitizer';
 
 interface ShopPageProps {
   products: Product[];
@@ -82,6 +86,8 @@ export const ShopPage: React.FC<ShopPageProps> = ({
   // Feature-flagged dedicated native bundle landing offers (default OFF in production)
   const visibleNativeBundles = useMemo(() => getVisiblePremiumBundles(), []);
 
+  const publicCategories = useMemo(() => filterPublicCategories(categories), [categories]);
+
   // Active Category details
   const activeCategoryObj = useMemo(
     () => categories.find((c) => c.id === selectedCategory || c.slug === selectedCategory),
@@ -113,9 +119,9 @@ export const ShopPage: React.FC<ShopPageProps> = ({
         if (offerFilter === 'bundle' && !isBundle) return false;
         if (offerFilter === 'single' && isBundle) return false;
 
-        // Deals only
+        // Deals only (strictly verified compare-at discounts only)
         if (dealsOnly) {
-          if (!p.promotionalPrice || p.promotionalPrice >= p.regularPrice) return false;
+          if (!hasVerifiedCompareAtPrice(p)) return false;
         }
         // Search
         if (searchQuery.trim()) {
@@ -274,7 +280,7 @@ export const ShopPage: React.FC<ShopPageProps> = ({
           <span>Deals &amp; Discounts</span>
         </button>
 
-        {categories.map((cat) => (
+        {publicCategories.map((cat) => (
           <button
             key={cat.id}
             onClick={() => {

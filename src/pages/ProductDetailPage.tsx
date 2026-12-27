@@ -9,7 +9,6 @@ import {
   Minus,
   ShoppingBag,
   MessageCircle,
-  Clock,
   Sparkles,
   AlertCircle,
   Flame,
@@ -18,7 +17,6 @@ import {
   ChevronUp,
   UserCheck,
   MapPin,
-  Eye,
   Share2,
   Copy,
   Lock,
@@ -53,7 +51,15 @@ import {
 import { WhatsAppButton } from '../components/common/WhatsAppButton';
 import { useCart } from '../context/CartContext';
 import { NIGERIAN_STATES } from '../data/initialCatalog';
-import { getProductReviewsWithMinimum } from '../data/verifiedReviews';
+import {
+  computeVerifiedAverageRating,
+  getNeutralUsageSummary,
+  getPublicCategoryLabel,
+  getVerifiedPublicReviews,
+  hasVerifiedCompareAtPrice,
+  isInventedCustomerAnecdote,
+  sanitizePublicClaimsText,
+} from '../utils/publicCatalogSanitizer';
 import {
   trackViewContent,
   trackLead,
@@ -137,19 +143,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   }, [product.mainImage, product.images]);
 
-  // Live Countdown Timer state
-  const timerHoursInitial = product.timerHours || 24;
-  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({
-    hours: timerHoursInitial,
-    minutes: 41,
-    seconds: 18,
-  });
-
-  // Live Viewers Counter (Conversion Social Proof)
-  const [activeViewers, setActiveViewers] = useState<number>(31);
-
-  // Live Recent Buyer Notification Corner
-  const [recentBuyer, setRecentBuyer] = useState<{ name: string; city: string; timeAgo: string } | null>(null);
+  // (Removed fabricated countdown timer, viewer counter, and fake buyer popup state)
 
   // In-page Instant Order Form state
   const [orderForm, setOrderForm] = useState({
@@ -234,54 +228,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     };
   }, [product.id]);
 
-  // Countdown timer effect
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev.seconds > 0) {
-          return { ...prev, seconds: prev.seconds - 1 };
-        } else if (prev.minutes > 0) {
-          return { ...prev, minutes: prev.minutes - 1, seconds: 59 };
-        } else if (prev.hours > 0) {
-          return { hours: prev.hours - 1, minutes: 59, seconds: 59 };
-        }
-        return { hours: 23, minutes: 59, seconds: 59 };
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
-
-  // Randomized Live Shoppers Counter
-  useEffect(() => {
-    const viewerInterval = setInterval(() => {
-      setActiveViewers((v) => Math.max(19, Math.min(48, v + (Math.random() > 0.5 ? 1 : -1))));
-    }, 4500);
-
-    return () => clearInterval(viewerInterval);
-  }, []);
-
-  // Subtle social proof notification ticker (Nigerian buyers)
-  useEffect(() => {
-    const buyers = [
-      { name: 'Dr. Musa I.', city: 'Gwarinpa, Abuja', timeAgo: '2 minutes ago' },
-      { name: 'Blessing K.', city: 'Port Harcourt, Rivers', timeAgo: '4 minutes ago' },
-      { name: 'Emeka U.', city: 'Independence Layout, Enugu', timeAgo: '7 minutes ago' },
-      { name: 'Mrs. Funke A.', city: 'Bodija, Ibadan', timeAgo: '9 minutes ago' },
-      { name: 'Alhaji Sani M.', city: 'Nasarawa GRA, Kano', timeAgo: '11 minutes ago' },
-      { name: 'Chidinma O.', city: 'Lekki, Lagos', timeAgo: '14 minutes ago' },
-      { name: 'Engr. Babatunde A.', city: 'Ikeja, Lagos', timeAgo: '16 minutes ago' },
-    ];
-
-    let bIdx = 0;
-    const ticker = setInterval(() => {
-      setRecentBuyer(buyers[bIdx]);
-      bIdx = (bIdx + 1) % buyers.length;
-      setTimeout(() => setRecentBuyer(null), 5500);
-    }, 15000);
-
-    return () => clearInterval(ticker);
-  }, []);
+  // Fabricated countdown timers, randomized viewers, and recent-buyer popups are intentionally disabled.
 
   const images = Array.from(
     new Set(
@@ -451,8 +398,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   };
 
   const basePrice = product.promotionalPrice || product.regularPrice;
-  const isDiscounted =
-    product.promotionalPrice && product.promotionalPrice < product.regularPrice;
+  const isDiscounted = hasVerifiedCompareAtPrice(product);
   const discountPercent = isDiscounted
     ? Math.round(((product.regularPrice - product.promotionalPrice!) / product.regularPrice) * 100)
     : 0;
@@ -471,10 +417,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       product.offerMode !== 'tiered');
 
   const bundleItemsList = Array.isArray(product.bundleItems) ? product.bundleItems : [];
-  const bundleCombinedRetailValue = bundleItemsList.reduce(
-    (sum, item) => sum + (Number(item.regularPrice) || 0) * (Number(item.quantity) || 1),
-    0
-  );
+  const allBundleItemsHaveVerifiedPrices =
+    bundleItemsList.length > 0 &&
+    bundleItemsList.every((item) => Number(item.regularPrice) > 0 && Number(item.quantity || 1) > 0);
+  const bundleCombinedRetailValue = allBundleItemsHaveVerifiedPrices
+    ? bundleItemsList.reduce(
+        (sum, item) => sum + Number(item.regularPrice) * Number(item.quantity || 1),
+        0
+      )
+    : 0;
 
   // Package Deals Configuration (Dynamic from Admin or smart tiered fallbacks for legacy/tiered offers)
   const packageDeals =
@@ -502,41 +453,41 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           {
             id: 'offer-1',
             title: '1 Piece (Single Pack)',
-            subtext: 'Standard Personal Pack',
+            subtext: 'Standard single unit',
             units: 1,
             pricePerUnit: basePrice,
             totalPrice: basePrice,
-            originalPrice: Math.round(basePrice * 1.3),
-            badge: 'Standard Starter Pack',
+            originalPrice: undefined,
+            badge: '',
             gift: '',
             popular: false,
             freeDelivery: false,
           },
           {
             id: 'offer-2',
-            title: 'Buy 2 Pieces (Double Pack - Most Popular)',
-            subtext: '1 for You + 1 for Family / Backup',
+            title: '2 Pieces',
+            subtext: 'Exact single-unit pricing × 2',
             units: 2,
-            pricePerUnit: Math.round(basePrice * 0.92),
-            totalPrice: Math.round(basePrice * 0.92) * 2,
-            originalPrice: Math.round(basePrice * 1.3) * 2,
-            badge: `🔥 MOST POPULAR • SAVE EXTRA ₦${(basePrice * 2 - Math.round(basePrice * 0.92) * 2).toLocaleString()}`,
-            gift: 'Free Extra Attachment + Scrub Cloth',
-            popular: true,
-            freeDelivery: true,
+            pricePerUnit: basePrice,
+            totalPrice: basePrice * 2,
+            originalPrice: undefined,
+            badge: '',
+            gift: '',
+            popular: false,
+            freeDelivery: basePrice * 2 >= (settings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD),
           },
           {
             id: 'offer-3',
-            title: 'Buy 3 Pieces (Family Pack - Best Value)',
-            subtext: 'Complete Household Set + Extra Discount',
+            title: '3 Pieces',
+            subtext: 'Exact single-unit pricing × 3',
             units: 3,
-            pricePerUnit: Math.round(basePrice * 0.85),
-            totalPrice: Math.round(basePrice * 0.85) * 3,
-            originalPrice: Math.round(basePrice * 1.3) * 3,
-            badge: `⚡ BEST VALUE • SAVE EXTRA ₦${(basePrice * 3 - Math.round(basePrice * 0.85) * 3).toLocaleString()}`,
-            gift: 'Free 2 Extra Attachments + VIP Gift Bag',
+            pricePerUnit: basePrice,
+            totalPrice: basePrice * 3,
+            originalPrice: undefined,
+            badge: '',
+            gift: '',
             popular: false,
-            freeDelivery: true,
+            freeDelivery: basePrice * 3 >= (settings?.freeDeliveryThreshold ?? FREE_DELIVERY_THRESHOLD),
           },
         ];
 
@@ -565,10 +516,32 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   };
 
-  // Preserve all existing product reviews intact and ensure at least 10 verified reviews unless admin explicitly managed the list
-  const activeReviews: ProductReview[] = product.salesPageConfig?.customReviewsManaged
-    ? (product.reviewsList || [])
-    : getProductReviewsWithMinimum(product.reviewsList, product.name, 10);
+  // Strictly show genuine documented verified buyer reviews only; omit section & stars when empty
+  const activeReviews: ProductReview[] = getVerifiedPublicReviews(product.reviewsList);
+  const verifiedRatingSummary = computeVerifiedAverageRating(activeReviews);
+  const displayCategoryLabel = getPublicCategoryLabel(product.categoryName, 'Everyday Essential');
+
+  // Moderate health/certification claims and replace invented customer anecdotes with neutral usage examples
+  const sanitizedShortDescription = sanitizePublicClaimsText(product.shortDescription);
+  const sanitizedProblem = sanitizePublicClaimsText(product.problem);
+  const sanitizedSolution = sanitizePublicClaimsText(product.solution);
+  const sanitizedDescription = sanitizePublicClaimsText(product.description);
+  const sanitizedBenefits = Array.isArray(product.benefits)
+    ? product.benefits.map((b) => sanitizePublicClaimsText(b)).filter(Boolean)
+    : [];
+  const sanitizedGuaranteeText = sanitizePublicClaimsText(product.guaranteeText);
+
+  const hasInventedStory = isInventedCustomerAnecdote(product.storyText, product.storyHeadline);
+  const sanitizedStoryHeadline = hasInventedStory
+    ? ''
+    : sanitizePublicClaimsText(product.storyHeadline);
+  const sanitizedStoryBody = hasInventedStory
+    ? ''
+    : sanitizePublicClaimsText(product.storyText);
+  const neutralUsageExample =
+    hasInventedStory || (product.storyText && !sanitizedStoryBody)
+      ? getNeutralUsageSummary(product)
+      : null;
 
   // Fallback FAQs if not provided by admin
   const defaultFaqs: ProductFaq[] = [
@@ -932,26 +905,37 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <div className="text-center space-y-3">
           <div className="inline-flex items-center gap-1.5 text-[#B45309] font-black text-[11px] sm:text-xs uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5 text-[#D98200]" />
-            <span>{cfg.heroEyebrow || product.categoryName || 'Verified Everyday Essential'}</span>
+            <span>{displayCategoryLabel}</span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl lg:text-[42px] font-black text-[#111111] leading-[1.2] tracking-tight">
-            {product.headline || product.name}
+            {sanitizePublicClaimsText(product.headline) || product.name}
           </h1>
 
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-            <div className="flex items-center text-amber-500">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="w-4 h-4 fill-current" />
-              ))}
-            </div>
-            <span className="font-black text-gray-900 tabular-nums">
-              {cfg.ratingText || '4.9 / 5.0'}
-            </span>
-            <span className="text-gray-500 font-medium">
-              {cfg.buyerCountText ||
-                `(Over ${product.reviewCount ? product.reviewCount * 30 : '350+'} Verified Nigerian Buyers)`}
-            </span>
+            {verifiedRatingSummary && (
+              <>
+                <div className="flex items-center text-amber-500">
+                  {[...Array(5)].map((_, i) => (
+                    <Star
+                      key={i}
+                      className={`w-4 h-4 ${
+                        i < Math.round(verifiedRatingSummary.rating)
+                          ? 'fill-current'
+                          : 'text-gray-300'
+                      }`}
+                    />
+                  ))}
+                </div>
+                <span className="font-black text-gray-900 tabular-nums">
+                  {verifiedRatingSummary.rating.toFixed(1)} / 5.0
+                </span>
+                <span className="text-gray-500 font-medium tabular-nums">
+                  ({verifiedRatingSummary.count}{' '}
+                  {verifiedRatingSummary.count === 1 ? 'verified review' : 'verified reviews'})
+                </span>
+              </>
+            )}
             <span className="text-emerald-700 font-bold flex items-center gap-1">
               <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
               {cfg.stockBadgeText || 'In Stock & Ready to Dispatch'}
@@ -1241,8 +1225,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
               </div>
 
-              {bundleCombinedRetailValue > basePrice && (
-                <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-900 font-black text-xs px-3 py-1.5 rounded-full self-start sm:self-auto">
+              {allBundleItemsHaveVerifiedPrices && bundleCombinedRetailValue > basePrice && (
+                <span className="inline-flex items-center gap-1.5 bg-emerald-100 text-emerald-900 font-black text-xs px-3 py-1.5 rounded-full self-start sm:self-auto tabular-nums">
                   <span>Save {formatNaira(bundleCombinedRetailValue - basePrice)} vs Buying Individually</span>
                 </span>
               )}
@@ -1264,9 +1248,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       {bItem.quantity > 1 ? `${bItem.quantity}× ` : ''}
                       {bItem.productName}
                     </p>
-                    <p className="text-[11px] text-gray-500 mt-0.5">
-                      Individual value: <span className="line-through">{formatNaira(bItem.regularPrice * (bItem.quantity || 1))}</span>
-                    </p>
+                    {allBundleItemsHaveVerifiedPrices && Number(bItem.regularPrice) > 0 && (
+                      <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                        Individual price: {formatNaira(Number(bItem.regularPrice) * Number(bItem.quantity || 1))}
+                      </p>
+                    )}
                   </div>
                   <span className="text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-1 rounded-lg shrink-0">
                     Included
@@ -1277,40 +1263,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </section>
         )}
 
-        {/* Live Urgency Countdown Box */}
-        {product.enableTimer !== false && (
-          <div className="bg-[#111111] text-white rounded-3xl p-5 sm:p-7 border-2 border-yellow-500 shadow-xl text-center space-y-4">
-            <div className="inline-flex items-center gap-2 text-yellow-400 text-xs sm:text-sm font-black uppercase tracking-wider">
-              <Clock className="w-4 h-4 text-[#F5A623]" />
-              <span>{product.timerHeadline || "🔥 TODAY'S PROMOTIONAL DISCOUNT EXPIRES IN:"}</span>
-            </div>
-
-            <div className="flex items-center justify-center gap-2 sm:gap-3 font-mono font-black text-xl sm:text-3xl tabular-nums">
-              <div className="bg-[#222222] border border-gray-700 px-3 sm:px-4 py-2 rounded-xl">
-                <span>{String(timeLeft.hours).padStart(2, '0')}</span>
-                <span className="block text-[9px] sm:text-[10px] font-sans font-bold text-gray-400 uppercase">Hours</span>
-              </div>
-              <span className="text-yellow-400 font-sans">:</span>
-              <div className="bg-[#222222] border border-gray-700 px-3 sm:px-4 py-2 rounded-xl">
-                <span>{String(timeLeft.minutes).padStart(2, '0')}</span>
-                <span className="block text-[9px] sm:text-[10px] font-sans font-bold text-gray-400 uppercase">Mins</span>
-              </div>
-              <span className="text-yellow-400 font-sans">:</span>
-              <div className="bg-[#222222] border border-gray-700 px-3 sm:px-4 py-2 rounded-xl text-[#F5A623]">
-                <span>{String(timeLeft.seconds).padStart(2, '0')}</span>
-                <span className="block text-[9px] sm:text-[10px] font-sans font-bold text-gray-400 uppercase">Secs</span>
-              </div>
-            </div>
-
-            <p className="text-xs text-gray-300">
-              {cfg.timerScarcityText || (
-                <>
-                  ⚠️ <strong>Warning:</strong> Only <strong>{product.stockQuantity || 7} units</strong> remaining in warehouse at this promotional rate. Once sold out, price reverts to regular retail price.
-                </>
-              )}
-            </p>
-          </div>
-        )}
+        {/* Artificial urgency countdown timer and scarcity warnings are intentionally omitted */}
 
         {/* Pricing Stack & Big CTA Button */}
         <div className="bg-gradient-to-b from-amber-50 to-orange-50/40 rounded-3xl p-6 sm:p-8 border-2 border-[#F5A623] shadow-md text-center space-y-5">
@@ -1337,8 +1290,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
 
           <p className="text-xs sm:text-sm text-gray-700 max-w-lg mx-auto font-medium leading-relaxed">
-            {product.shortDescription ||
-              'Zero advance payment required. Inspect your parcel at your doorstep and pay only when you are 100% satisfied.'}
+            {sanitizedShortDescription ||
+              'Inspect your parcel at delivery where Pay on Delivery applies before completing payment.'}
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 max-w-lg mx-auto">
@@ -1396,57 +1349,76 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         {renderCustomSections('below_price')}
 
         {/* =========================================================================
-            4. RELATABLE STORY & PAIN POINTS (Nigerian Direct Response Angle)
+            4. NEUTRAL USAGE EXAMPLE (REPLACES INVENTED CUSTOMER ANECDOTES)
            ========================================================================= */}
-        {(product.storyText || product.storyHeadline) && (
-          <section className="bg-white rounded-3xl p-6 sm:p-10 border border-gray-200 shadow-sm space-y-6">
+        {neutralUsageExample ? (
+          <section className="bg-white rounded-3xl p-6 sm:p-10 border border-gray-200 shadow-sm space-y-4">
             <div className="space-y-1 text-center sm:text-left">
-              <span className="text-[11px] font-black uppercase text-[#D98200] tracking-widest block">
-                {cfg.storyEyebrow || 'The Relatable Story Behind This Innovation'}
+              <span className="text-[11px] font-black uppercase text-[#B45309] tracking-widest block">
+                {neutralUsageExample.eyebrow}
               </span>
-              <h2 className="text-xl sm:text-3xl font-black text-[#111111] leading-snug">
-                {product.storyHeadline || 'How This Simple Tool Is Saving Everyday Nigerians Time, Stress & Money'}
+              <h2 className="text-xl sm:text-2xl font-black text-[#111111] leading-snug">
+                {neutralUsageExample.heading}
               </h2>
             </div>
 
-            <div className="text-gray-700 text-sm sm:text-base leading-relaxed space-y-4 font-normal whitespace-pre-line border-l-4 border-[#F5A623] pl-4 sm:pl-6 bg-gray-50/70 py-4 rounded-r-2xl">
-              {product.storyText}
-            </div>
-
-            <div className="text-right">
-              <button
-                onClick={scrollToOrderForm}
-                className="text-xs sm:text-sm font-black text-[#D98200] hover:underline cursor-pointer"
-              >
-                {cfg.storyCtaText || 'Claim This Solution Today →'}
-              </button>
-            </div>
+            <p className="text-gray-700 text-sm sm:text-base leading-relaxed bg-[#FAF9F6] p-4 sm:p-5 rounded-2xl border border-gray-200">
+              {neutralUsageExample.body}
+            </p>
           </section>
+        ) : (
+          (sanitizedStoryBody || sanitizedStoryHeadline) && (
+            <section className="bg-white rounded-3xl p-6 sm:p-10 border border-gray-200 shadow-sm space-y-6">
+              <div className="space-y-1 text-center sm:text-left">
+                <span className="text-[11px] font-black uppercase text-[#B45309] tracking-widest block">
+                  Everyday Usage Overview
+                </span>
+                <h2 className="text-xl sm:text-2xl font-black text-[#111111] leading-snug">
+                  {sanitizedStoryHeadline || `Practical overview for ${product.name}`}
+                </h2>
+              </div>
+
+              {sanitizedStoryBody && (
+                <div className="text-gray-700 text-sm sm:text-base leading-relaxed space-y-4 font-normal whitespace-pre-line bg-[#FAF9F6] p-4 sm:p-5 rounded-2xl border border-gray-200">
+                  {sanitizedStoryBody}
+                </div>
+              )}
+
+              <div className="text-right">
+                <button
+                  onClick={scrollToOrderForm}
+                  className="text-xs sm:text-sm font-black text-[#D98200] hover:underline cursor-pointer"
+                >
+                  {cfg.storyCtaText || 'Go to Order Form →'}
+                </button>
+              </div>
+            </section>
+          )
         )}
 
         {/* Problem vs Solution Contrast */}
-        {(product.problem || product.solution) && (
+        {(sanitizedProblem || sanitizedSolution) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            {product.problem && (
+            {sanitizedProblem && (
               <div className="bg-red-50/80 rounded-2xl p-5 border border-red-200 space-y-2">
                 <div className="flex items-center gap-2 text-red-700 font-bold text-xs uppercase">
                   <AlertCircle className="w-4 h-4" />
-                  <span>{cfg.problemHeading || 'The Problem You Face'}</span>
+                  <span>{cfg.problemHeading || 'Everyday Need'}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
-                  {product.problem}
+                  {sanitizedProblem}
                 </p>
               </div>
             )}
 
-            {product.solution && (
+            {sanitizedSolution && (
               <div className="bg-emerald-50/80 rounded-2xl p-5 border border-emerald-200 space-y-2">
                 <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs uppercase">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>{cfg.solutionHeading || `How ${product.name} Helps`}</span>
                 </div>
                 <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
-                  {product.solution}
+                  {sanitizedSolution}
                 </p>
               </div>
             )}
@@ -1454,14 +1426,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
 
         {/* Key Features & Benefits */}
-        {product.benefits && product.benefits.length > 0 && (
+        {sanitizedBenefits.length > 0 && (
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-5">
             <h3 className="text-lg sm:text-2xl font-black text-gray-900 text-center">
-              {cfg.benefitsHeading || `Why You Need ${product.name} In Your Home`}
+              {cfg.benefitsHeading || `Key Features of ${product.name}`}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
-              {product.benefits.map((benefit, bIdx) => (
+              {sanitizedBenefits.map((benefit, bIdx) => (
                 <div
                   key={bIdx}
                   className="flex items-start gap-3 p-3.5 bg-gray-50 rounded-xl border border-gray-200"
@@ -1479,13 +1451,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
 
         {/* Detailed Product Description & Specifications */}
-        {product.description && (
+        {sanitizedDescription && (
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-4">
             <h3 className="text-lg sm:text-xl font-black text-gray-900">
               {cfg.descriptionHeading || 'Detailed Product Description & Features'}
             </h3>
             <div className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-              {product.description}
+              {sanitizedDescription}
             </div>
 
             {product.specifications && (
@@ -1494,7 +1466,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   {cfg.specificationsHeading || 'Specifications & Box Contents'}
                 </h4>
                 <div className="text-xs text-gray-600 whitespace-pre-line bg-gray-50 p-3.5 rounded-xl border border-gray-200">
-                  {product.specifications}
+                  {sanitizePublicClaimsText(product.specifications)}
                 </div>
               </div>
             )}
@@ -1529,16 +1501,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
 
         {/* =========================================================================
-            5. VERIFIED CUSTOMER REVIEWS
+            5. VERIFIED CUSTOMER REVIEWS (OMITTED WHEN NO DOCUMENTED REVIEWS EXIST)
            ========================================================================= */}
-        {cfg.showReviews !== false && (
+        {cfg.showReviews !== false && activeReviews.length > 0 && (
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-sm space-y-6">
             <div className="text-center space-y-2">
-              <span className="text-[11px] font-black uppercase text-[#D98200] tracking-widest block">
-                {cfg.reviewsEyebrow || 'Real Testimonials'}
+              <span className="text-[11px] font-black uppercase text-[#B45309] tracking-widest block">
+                {cfg.reviewsEyebrow || 'Verified Buyer Reviews'}
               </span>
               <h3 className="text-xl sm:text-2xl font-black text-gray-900">
-                {cfg.reviewsHeading || 'What Customers Across Nigeria Are Saying'}
+                {cfg.reviewsHeading || 'Documented Customer Feedback'}
               </h3>
             </div>
 
@@ -1550,7 +1522,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1 text-amber-400">
-                      {[...Array(rev.rating || 5)].map((_, i) => (
+                      {[...Array(Math.min(5, Math.max(1, Number(rev.rating) || 1)))].map((_, i) => (
                         <Star key={i} className="w-3.5 h-3.5 fill-current" />
                       ))}
                     </div>
@@ -1583,11 +1555,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <ShieldCheck className="w-8 h-8" />
             </div>
             <h3 className="text-xl font-black text-emerald-950">
-              {cfg.guaranteeHeading || 'Our 100% Iron-Clad Cash on Delivery Guarantee'}
+              {cfg.guaranteeHeading || 'Inspect Before Paying (Eligible Locations)'}
             </h3>
             <p className="text-xs sm:text-sm text-emerald-900 max-w-xl mx-auto leading-relaxed">
-              {product.guaranteeText ||
-                "Do not pay a kobo until the delivery courier brings the parcel to your doorstep and you inspect it with your own eyes. Plus, enjoy our 7-Day Replacement Warranty if there's any factory defect!"}
+              {sanitizedGuaranteeText ||
+                'Inspect your parcel on delivery where Pay on Delivery applies. Contact Boricart support (07073917746) within 7 days for transit-damage replacement inquiries.'}
             </p>
           </div>
         )}
@@ -1825,7 +1797,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           </div>
 
                           <div className="text-right shrink-0">
-                            {deal.originalPrice && deal.originalPrice > deal.totalPrice && (
+                            {isDiscounted && deal.originalPrice && deal.originalPrice > deal.totalPrice && (
                               <span className="text-xs text-gray-500 line-through block font-semibold">
                                 {formatNaira(deal.originalPrice)}
                               </span>
@@ -2093,24 +2065,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </footer>
       </main>
 
-      {/* =========================================================================
-          9. SUBTLE RECENT BUYER POPUP (Social Proof Ticker)
-         ========================================================================= */}
-      {cfg.showRecentBuyerPopup !== false && recentBuyer && (
-        <div className="fixed bottom-20 sm:bottom-6 left-4 z-50 bg-[#111111]/95 text-white p-3.5 rounded-2xl shadow-2xl border border-gray-800 flex items-center gap-3 text-xs max-w-xs animate-in fade-in slide-in-from-bottom-2">
-          <div className="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-4 h-4" />
-          </div>
-          <div>
-            <p className="font-bold text-gray-200">
-              {recentBuyer.name} from {recentBuyer.city}
-            </p>
-            <p className="text-[10px] text-gray-400">
-              Just ordered {product.name} ({recentBuyer.timeAgo})
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Fabricated recent-buyer popup notification removed */}
 
       {/* =========================================================================
           10. FIXED STICKY CONVERSION BAR (Immediately jumps directly to #checkout)

@@ -2588,7 +2588,12 @@ Generate JSON matching these fields:
       liveDataBlocked,
       currency: spec.currency,
       freeDelivery: spec.freeDelivery,
-      unitNoun: spec.stockUnit === 'tube' ? 'Tubes' : 'Packs',
+      unitNoun:
+        spec.stockUnit === 'tube'
+          ? 'Tubes'
+          : spec.stockUnit === 'kit'
+          ? 'Kits'
+          : 'Packs',
       crmSourceTag: spec.crmSourceTag,
       paymentTermPolicy: spec.paymentTermPolicy,
       offers: spec.packages.map((p) => ({
@@ -2661,12 +2666,41 @@ Generate JSON matching these fields:
         return;
       }
 
-      const packageId = cleanText(body.packageId, 80);
-      const pkg = spec.packages.find((p) => p.packageId === packageId);
+      const rawPackageId = cleanText(body.packageId, 80);
+      const hasQuantity = body.quantity !== undefined && body.quantity !== null && body.quantity !== '';
+      const parsedQuantity = hasQuantity ? Number(body.quantity) : undefined;
+      if (hasQuantity && (!Number.isInteger(parsedQuantity) || (parsedQuantity as number) < 1)) {
+        res.status(400).json({
+          error: 'Quantity must be a valid positive integer.',
+          code: 'INVALID_QUANTITY',
+        });
+        return;
+      }
+
+      let pkg = rawPackageId
+        ? spec.packages.find((p) => p.packageId === rawPackageId)
+        : undefined;
+      if (!pkg && !rawPackageId && parsedQuantity !== undefined) {
+        pkg = spec.packages.find((p) => p.units === parsedQuantity);
+        if (!pkg) {
+          res.status(400).json({
+            error: `Unsupported quantity (${parsedQuantity}). Select a valid offer tier.`,
+            code: 'INVALID_QUANTITY',
+          });
+          return;
+        }
+      }
       if (!pkg) {
         res.status(400).json({
           error: 'Please select a valid bundle package offer.',
           code: 'INVALID_PACKAGE',
+        });
+        return;
+      }
+      if (parsedQuantity !== undefined && parsedQuantity !== pkg.units) {
+        res.status(400).json({
+          error: `Quantity (${parsedQuantity}) does not match selected package (${pkg.units}).`,
+          code: 'INVALID_QUANTITY',
         });
         return;
       }
@@ -2678,6 +2712,16 @@ Generate JSON matching these fields:
       ) {
         res.status(400).json({
           error: `Tampered package price. Expected NGN ${Math.round(pkg.priceNgn)}.`,
+          code: 'PRICE_MISMATCH',
+        });
+        return;
+      }
+      if (
+        body.clientTotal !== undefined &&
+        Number(body.clientTotal) !== Math.round(pkg.priceNgn)
+      ) {
+        res.status(400).json({
+          error: `Tampered clientTotal. Expected NGN ${Math.round(pkg.priceNgn)}.`,
           code: 'PRICE_MISMATCH',
         });
         return;
@@ -2951,6 +2995,18 @@ Generate JSON matching these fields:
       } catch (err: any) {
         res.status(500).json({
           error: err?.message || 'Native SP-6 synthetic test failed.',
+        });
+      }
+    });
+
+    app.post('/api/dev/learning-kit-native/run', async (_req, res) => {
+      try {
+        const mod = await import('./nativeLearningKitRunner');
+        const report = await mod.runNativeLearningKitSuite();
+        res.json(report);
+      } catch (err: any) {
+        res.status(500).json({
+          error: err?.message || 'Native Learning Kit synthetic test failed.',
         });
       }
     });

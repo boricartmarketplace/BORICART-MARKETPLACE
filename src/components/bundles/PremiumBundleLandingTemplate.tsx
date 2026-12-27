@@ -7,12 +7,17 @@ import {
   CheckCircle2,
   ChevronDown,
   ExternalLink,
+  Headphones,
+  Info,
   MessageCircle,
   Package,
+  PenTool,
   Phone,
   Play,
+  ShieldAlert,
   ShieldCheck,
   Truck,
+  Users,
   X,
 } from 'lucide-react';
 import type { Product } from '../../types';
@@ -567,7 +572,14 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
 
             <div className="bg-[#FAF9F6] rounded-xl p-4 text-xs leading-relaxed text-neutral-700 space-y-1.5 border border-neutral-200">
               <p className="font-semibold text-[#111111]">Next steps &amp; payment terms</p>
-              {offer.paymentPolicyMode === 'nationwide_pod_confirm_outside_preferred' ? (
+              {offer.paymentPolicyMode === 'nationwide_pod_confirm_all' ? (
+                <p>
+                  Nationwide Payment on Delivery applies with free doorstep delivery (₦0). Our
+                  support desk will call you to confirm stock availability and your exact delivery
+                  address before dispatch. You pay {formatNgn(receipt.totalAmount)} after inspecting
+                  your parcel on delivery.
+                </p>
+              ) : offer.paymentPolicyMode === 'sp6_nationwide_pod_confirm' ? (
                 receipt.dispatchConfirmationRequired ? (
                   <p>
                     Nationwide Payment on Delivery applies (no deposit required). Because your
@@ -640,12 +652,17 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-600">
                   <span className="font-bold text-[#111111] tabular-nums">
-                    From {formatNgn(Math.min(...offer.packages.map((p) => p.priceNgn)))}
+                    {offer.heroPriceSummaryLabel ||
+                      `From ${formatNgn(Math.min(...offer.packages.map((p) => p.priceNgn)))}`}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>Free nationwide delivery</span>
                   <span aria-hidden="true">·</span>
-                  <span>7-day replacement protection</span>
+                  <span>
+                    {offer.paymentPolicyMode === 'nationwide_pod_confirm_all'
+                      ? 'Pay on delivery (address & stock confirmed first)'
+                      : '7-day replacement protection'}
+                  </span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
@@ -662,7 +679,9 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                     onClick={() => scrollToElement('bundle-packages')}
                     className="h-12 px-5 rounded-xl border border-neutral-300 hover:border-[#111111] text-[#111111] text-sm font-semibold inline-flex items-center justify-center transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Compare {offer.unitNoun === 'Tubes' ? 'Bundle' : 'Pack'} Sizes
+                    {offer.unitNoun === 'Kits'
+                      ? 'Select 1, 2, or 3 Kits'
+                      : `Compare ${offer.unitNoun === 'Tubes' ? 'Bundle' : 'Pack'} Sizes`}
                   </button>
                 </div>
               </div>
@@ -708,6 +727,49 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                       </div>
                     )}
                   </div>
+                ) : offer.conceptIllustrations && offer.conceptIllustrations.length > 0 ? (
+                  <div className="rounded-2xl border border-neutral-200 bg-[#FAF9F6] p-4 sm:p-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2 bg-[#111111] text-[#F5A623] rounded-xl px-3.5 py-2 text-[11px] font-bold tracking-wide">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 shrink-0" />
+                        CONCEPT ILLUSTRATION · PENDING GENUINE OWNER PHOTOS
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {offer.conceptIllustrations.map((item) => (
+                        <div
+                          key={item.src}
+                          className="rounded-xl border border-neutral-200 bg-white overflow-hidden flex flex-col"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImage(item.src)}
+                            className="aspect-[4/3] w-full bg-[#FAF9F6] overflow-hidden cursor-zoom-in block relative"
+                          >
+                            <img
+                              src={item.src}
+                              alt={item.alt}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
+                          <div className="p-3 space-y-1">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#B45309]">
+                              {item.label}
+                            </p>
+                            <p className="text-xs font-bold text-[#111111]">{item.title}</p>
+                            <p className="text-[11px] text-neutral-600 leading-relaxed">
+                              {item.note}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <p className="text-[11px] text-neutral-600 leading-relaxed border-t border-neutral-200 pt-2.5">
+                      {offer.emptyMediaNotice}
+                    </p>
+                  </div>
                 ) : (
                   <HonestProductSpecSummary
                     offer={offer}
@@ -717,6 +779,138 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                 )}
               </div>
             </section>
+
+            {/* =====================================================================
+                2B. TWO WAYS PRACTICE & PARENT GUIDANCE (WHEN SPECIFIED BY OFFER)
+               ===================================================================== */}
+            {offer.twoWaysPractice && (
+              <section className="space-y-6 border-t border-neutral-200 pt-10">
+                <div className="max-w-2xl space-y-1.5">
+                  <p className="text-xs font-semibold text-[#B45309]">Included 2-in-1 workflow</p>
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111]">
+                    {offer.twoWaysPractice.heading}
+                  </h2>
+                  <p className="text-sm text-neutral-600 leading-relaxed">
+                    {offer.twoWaysPractice.subheading}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {offer.twoWaysPractice.cards.map((card, idx) => {
+                    const isListen = idx === 0;
+                    return (
+                      <div
+                        key={card.title}
+                        className={`rounded-2xl border p-6 space-y-4 ${
+                          isListen
+                            ? 'bg-[#111111] text-white border-[#111111]'
+                            : 'bg-[#FFFBEB] text-[#111111] border-[#F5A623]/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <span
+                            className={`text-xs font-bold tracking-wide uppercase ${
+                              isListen ? 'text-[#F5A623]' : 'text-[#B45309]'
+                            }`}
+                          >
+                            {card.tag}
+                          </span>
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                              isListen
+                                ? 'bg-[#F5A623] text-[#111111]'
+                                : 'bg-[#111111] text-[#F5A623]'
+                            }`}
+                          >
+                            {isListen ? (
+                              <Headphones className="w-4 h-4" />
+                            ) : (
+                              <PenTool className="w-4 h-4" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h3 className="font-display text-xl font-bold">{card.title}</h3>
+                          <p
+                            className={`text-xs sm:text-sm leading-relaxed ${
+                              isListen ? 'text-neutral-300' : 'text-neutral-700'
+                            }`}
+                          >
+                            {card.summary}
+                          </p>
+                        </div>
+
+                        <ul className="space-y-2 pt-1 text-xs">
+                          {card.points.map((pt) => (
+                            <li key={pt} className="flex items-start gap-2">
+                              <Check
+                                className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                                  isListen ? 'text-[#F5A623]' : 'text-[#111111]'
+                                }`}
+                              />
+                              <span className={isListen ? 'text-neutral-200' : 'text-neutral-800'}>
+                                {pt}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {(offer.parentGuidedSection || offer.pendingSpecsDisclosure) && (
+              <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 border-t border-neutral-200 pt-10">
+                {offer.parentGuidedSection && (
+                  <div className="lg:col-span-7 rounded-2xl border border-neutral-200 bg-[#FAF9F6] p-6 space-y-4">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-[#111111] text-[#F5A623] flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4" />
+                      </div>
+                      <h2 className="font-display text-xl font-bold text-[#111111]">
+                        {offer.parentGuidedSection.heading}
+                      </h2>
+                    </div>
+                    <p className="text-sm text-neutral-700 leading-relaxed">
+                      {offer.parentGuidedSection.intro}
+                    </p>
+                    <ul className="space-y-2 text-xs text-neutral-700">
+                      {offer.parentGuidedSection.points.map((pt) => (
+                        <li key={pt} className="flex items-start gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {offer.pendingSpecsDisclosure && (
+                  <div className="lg:col-span-5 rounded-2xl border border-amber-300 bg-[#FFFBEB] p-6 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" />
+                      <h3 className="text-sm font-bold text-[#111111]">
+                        {offer.pendingSpecsDisclosure.title}
+                      </h3>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-neutral-700 pl-1">
+                      {offer.pendingSpecsDisclosure.items.map((item) => (
+                        <li key={item} className="flex items-start gap-2">
+                          <span aria-hidden="true" className="font-bold text-[#B45309]">·</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-xs font-semibold text-[#111111] border-t border-amber-200 pt-2.5 leading-relaxed">
+                      {offer.pendingSpecsDisclosure.note}
+                    </p>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* =====================================================================
                 3. CONCISE PROBLEM & PRACTICAL BENEFIT SECTION
@@ -884,11 +1078,11 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                   Free Nationwide Bundle Delivery Included (₦0 Shipping)
                 </p>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111]">
-                  Choose your bundle package
+                  {offer.packageSectionTitle || 'Choose your bundle package'}
                 </h2>
                 <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                  Select a package below to pre-fill the order form. All tiers include free
-                  nationwide delivery across Nigeria’s 36 states &amp; FCT Abuja.
+                  {offer.packageSectionSubtitle ||
+                    'Select a package below to pre-fill the order form. All tiers include free nationwide delivery across Nigeria’s 36 states & FCT Abuja.'}
                 </p>
               </div>
 
@@ -997,11 +1191,17 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-neutral-500">Transparent dispatch process</p>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#111111]">
-                  How ordering works
+                  {offer.orderingSectionHeading || 'How ordering works'}
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div
+                className={`grid grid-cols-1 gap-4 ${
+                  offer.howItWorks.length === 3
+                    ? 'sm:grid-cols-3'
+                    : 'sm:grid-cols-2 lg:grid-cols-4'
+                }`}
+              >
                 {offer.howItWorks.map((step, idx) => (
                   <div
                     key={step.title}
@@ -1219,7 +1419,14 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                       </span>
                     </div>
                     <div className="pt-2 border-t border-neutral-200 text-neutral-700 leading-relaxed">
-                      {offer.paymentPolicyMode === 'nationwide_pod_confirm_outside_preferred' ? (
+                      {offer.paymentPolicyMode === 'nationwide_pod_confirm_all' ? (
+                        <p className="text-[#111111]">
+                          <strong>Free Nationwide Delivery (₦0) · Payment on Delivery:</strong>{' '}
+                          Support will call to confirm stock availability and your exact delivery
+                          address before dispatch. Pay {formatNgn(selectedPkg.priceNgn)} on delivery
+                          after inspecting your parcel.
+                        </p>
+                      ) : offer.paymentPolicyMode === 'sp6_nationwide_pod_confirm' ? (
                         isPreferredHub === null ? (
                           <p>
                             <strong>Delivery payment terms:</strong> Payment on Delivery applies
@@ -1345,12 +1552,12 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {verifiedMedia.reviews.map((rev, i) => (
                     <blockquote
-                      key={`${rev.name}-${i}`}
+                      key={`${rev.author}-${i}`}
                       className="rounded-2xl border border-neutral-200 bg-[#FAF9F6] p-5 space-y-2"
                     >
-                      <p className="text-sm text-neutral-800 leading-relaxed">{rev.text}</p>
+                      <p className="text-sm text-neutral-800 leading-relaxed">{rev.comment}</p>
                       <footer className="text-xs font-medium text-neutral-500">
-                        {rev.name} · {rev.location}
+                        {rev.author}{rev.location ? ` · ${rev.location}` : ''}
                       </footer>
                     </blockquote>
                   ))}
@@ -1397,7 +1604,9 @@ export const PremiumBundleLandingTemplate: React.FC<PremiumBundleLandingTemplate
 
               {/* Safety & Use Notes */}
               <div className="rounded-2xl border border-neutral-200 bg-[#FAF9F6] p-5 sm:p-6 space-y-3">
-                <h3 className="text-sm font-bold text-[#111111]">Safety &amp; care notes</h3>
+                <h3 className="text-sm font-bold text-[#111111]">
+                  Safety, small-parts &amp; battery care notes
+                </h3>
                 <ul className="space-y-2 text-xs text-neutral-600 leading-relaxed">
                   {offer.safetyNotes.map((note) => (
                     <li key={note} className="flex items-start gap-2">

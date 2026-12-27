@@ -41,7 +41,27 @@ import {
   Activity,
   Star,
   Store,
+  Archive,
 } from 'lucide-react';
+import {
+  isStagingCatalogApiEnabled,
+  createStagingProductDraft,
+  updateStagingProduct,
+  publishStagingProduct,
+  unpublishStagingProduct,
+  archiveStagingProduct,
+  deleteStagingDraftProduct,
+  createStagingCategory,
+  updateStagingCategory,
+  publishStagingCategory,
+  unpublishStagingCategory,
+  archiveStagingCategory,
+  reorderStagingCategories,
+  deleteStagingCategory,
+  seedStagingLearningKitDraft,
+} from '../../services/stagingCatalogService';
+import { HomepageBannersTab } from './HomepageBannersTab';
+import { resolveCategoryTheme } from '../../utils/themeContrast';
 import { useAuth } from '../../context/AuthContext';
 import { Product, Category, Order, OrderStatus, PaymentStatus, StoreSettings, AdminRole, PixelSettings, HeroAdSlide } from '../../types';
 import { HeroAdsSlider } from '../../components/home/HeroAdsSlider';
@@ -96,6 +116,7 @@ import { ProfitReportsTab } from './ProfitReportsTab';
 import { AdLinksCampaignTab } from './AdLinksCampaignTab';
 import { TrafficAnalyticsTab } from './TrafficAnalyticsTab';
 import { SalesPageManagerTab } from './SalesPageManagerTab';
+import { getCategoryCleanupReason } from '../../utils/publicCatalogSanitizer';
 import { ProductReviewsTab } from './ProductReviewsTab';
 import { OfflineSalesTab } from './OfflineSalesTab';
 import { NIGERIAN_STATES, DEFAULT_STATE_DELIVERY_FEES } from '../../data/initialCatalog';
@@ -175,6 +196,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [salesEditorProductId, setSalesEditorProductId] = useState<string | null>(null);
   const [productSearch, setProductSearch] = useState('');
   const [productFilterStatus, setProductFilterStatus] = useState<string>('all');
+  const [isSeedingLearningKit, setIsSeedingLearningKit] = useState(false);
 
   // Category modals state
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -493,7 +515,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     });
   }, [products, productOfferFilter, productFilterStatus, productSearch, productCopyAuditMap]);
 
-  // Handle Product Save
+  const usingStagingCatalogApi = isStagingCatalogApiEnabled();
+  const hasLearningKitDraft = useMemo(
+    () => products.some((p) => p.id === 'draft-learning-kit' || p.slug === 'learning-kit'),
+    [products]
+  );
+
+  const handleSeedLearningKitDraft = async () => {
+    if (!usingStagingCatalogApi || isStoreKeeper) return;
+    setIsSeedingLearningKit(true);
+    try {
+      const res = await seedStagingLearningKitDraft();
+      await onRefreshData();
+      setSalesEditorProductId(res.bundle.id);
+      showActionNotice(
+        'success',
+        'Created 2-in-1 Learning Kit Draft bundle + 2 draft component SKUs in D1 staging (stock 0, hidden from storefront).'
+      );
+    } catch (err: any) {
+      showActionNotice('error', err?.message || 'Failed to seed Learning Kit draft.');
+    } finally {
+      setIsSeedingLearningKit(false);
+    }
+  };
+
+  // Handle Product Save (draft-first when connected to Cloudflare D1 staging API)
   const handleSaveProduct = async (productData: Partial<Product> & { name: string }) => {
     if (isStoreKeeper && productData.id && products.some((p) => p.id === productData.id)) {
       const msg = 'Shopkeepers can only add new products and cannot update existing products.';
@@ -501,12 +547,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       throw new Error(msg);
     }
     try {
-      const saved = await saveProduct(productData);
-      await onRefreshData();
-      showActionNotice(
-        'success',
-        `"${saved.name}" successfully saved and synced live!`
-      );
+      let saved: Product;
+      if (usingStagingCatalogApi) {
+        if (productData.id && products.some((p) => p.id === productData.id)) {
+          saved = await updateStagingProduct(productData.id, productData);
+        } else {
+          saved = await createStagingProductDraft(productData);
+        }
+        await onRefreshData();
+        showActionNotice(
+          'success',
+          productData.id
+            ? `"${saved.name}" updated on D1 staging.`
+            : `"${saved.name}" saved as Draft on D1 staging. Click Publish after review.`
+        );
+      } else {
+        saved = await saveProduct(productData);
+        await onRefreshData();
+        showActionNotice(
+          'success',
+          `"${saved.name}" successfully saved.`
+        );
+      }
     } catch (err: any) {
       console.error('Error saving product:', err);
       showActionNotice('error', err?.message || 'Failed to save product.');
@@ -523,25 +585,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setDeleteConfirm({ isOpen: true, type: 'product', id, name });
   };
 
-  // Toggle publish / unpublish
+  // Toggle publish / unpublish (explicit separate action on D1 staging API)
   const handleTogglePublish = async (product: Product) => {
     if (isStoreKeeper) {
       showActionNotice('error', 'Shopkeepers cannot update existing products.');
       return;
     }
     try {
-      const newStatus = product.status === 'published' ? 'draft' : 'published';
-      await saveProduct({
-        ...product,
-        status: newStatus,
-      });
-      await onRefreshData();
-      showActionNotice(
-        'success',
-        `Product "${product.name}" is now ${newStatus === 'published' ? 'Published' : 'Draft'}.`
-      );
+      if (usingStagingCatalogApi) {
+        const updated =
+          product.status === 'published'
+            ? await unpublishStagingProduct(product.id)
+            : await publishStagingProduct(product.id);
+        await onRefreshData();
+        showActionNotice(
+          'success',
+          `Product "${updated.name}" is now ${updated.status === 'published' ? 'Published' : 'Draft'} on D1 staging.`
+        );
+      } else {
+        const newStatus = product.status === 'published' ? 'draft' : 'published';
+        await saveProduct({
+          ...product,
+          status: newStatus,
+        });
+        await onRefreshData();
+        showActionNotice(
+          'success',
+          `Product "${product.name}" is now ${newStatus === 'published' ? 'Published' : 'Draft'}.`
+        );
+      }
     } catch (err: any) {
-      showActionNotice('error', 'Failed to toggle product status.');
+      showActionNotice('error', err?.message || 'Failed to update product status.');
+    }
+  };
+
+  // Archive product (hides from public catalog and locks ordering)
+  const handleArchiveProduct = async (product: Product) => {
+    if (isStoreKeeper) {
+      showActionNotice('error', 'Shopkeepers cannot archive products.');
+      return;
+    }
+    try {
+      if (usingStagingCatalogApi) {
+        await archiveStagingProduct(product.id);
+      } else {
+        await saveProduct({ ...product, status: 'archived' });
+      }
+      await onRefreshData();
+      showActionNotice('success', `Product "${product.name}" has been archived.`);
+    } catch (err: any) {
+      showActionNotice('error', err?.message || 'Failed to archive product.');
     }
   };
 
@@ -761,14 +854,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
-  // Handle Category Save
+  // Handle Category Save (routes to real D1 endpoints when staging API is configured)
   const handleSaveCategory = async (catData: Partial<Category> & { name: string }) => {
     if (isStoreKeeper && catData.id && categories.some((c) => c.id === catData.id)) {
       showActionNotice('error', 'Shopkeepers cannot update existing categories.');
       return;
     }
     try {
-      const saved = await saveCategory(catData);
+      let saved: Category;
+      if (usingStagingCatalogApi) {
+        if (catData.id) {
+          saved = await updateStagingCategory(catData.id, catData);
+        } else {
+          saved = await createStagingCategory(catData);
+        }
+      } else {
+        saved = await saveCategory(catData);
+      }
       await onRefreshData();
       showActionNotice(
         'success',
@@ -777,6 +879,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } catch (err: any) {
       console.error('Error saving category:', err);
       showActionNotice('error', err?.message || 'Failed to save category.');
+      throw err;
+    }
+  };
+
+  const handleMoveCategory = async (idx: number, direction: -1 | 1) => {
+    if (!usingStagingCatalogApi) {
+      showActionNotice('error', 'Connect VITE_STAGING_API_URL to persist category reordering in D1.');
+      return;
+    }
+    const sorted = [...categories].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    const nextIdx = idx + direction;
+    if (nextIdx < 0 || nextIdx >= sorted.length) return;
+    const [moved] = sorted.splice(idx, 1);
+    sorted.splice(nextIdx, 0, moved);
+    try {
+      await reorderStagingCategories(sorted.map((c) => c.id));
+      await onRefreshData();
+      showActionNotice('success', 'Category order updated.');
+    } catch (err: any) {
+      showActionNotice('error', err?.message || 'Failed to reorder categories.');
+    }
+  };
+
+  const handleCategoryStatusAction = async (
+    cat: Category,
+    action: 'publish' | 'unpublish' | 'archive'
+  ) => {
+    if (!usingStagingCatalogApi) {
+      showActionNotice('error', 'Connect VITE_STAGING_API_URL to publish, unpublish, or archive categories in D1.');
+      return;
+    }
+    try {
+      if (action === 'publish') await publishStagingCategory(cat.id);
+      else if (action === 'unpublish') await unpublishStagingCategory(cat.id);
+      else await archiveStagingCategory(cat.id);
+      await onRefreshData();
+      showActionNotice(
+        'success',
+        `Category "${cat.name}" ${action === 'publish' ? 'published' : action === 'unpublish' ? 'moved to draft' : 'archived'}.`
+      );
+    } catch (err: any) {
+      showActionNotice('error', err?.message || `Failed to ${action} category.`);
     }
   };
 
@@ -800,19 +944,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     if (deleteConfirm.type === 'product' && deleteConfirm.id) {
       try {
-        await deleteProduct(deleteConfirm.id);
+        if (usingStagingCatalogApi) {
+          await deleteStagingDraftProduct(deleteConfirm.id);
+        } else {
+          await deleteProduct(deleteConfirm.id);
+        }
         await onRefreshData();
         showActionNotice('success', `Product "${deleteConfirm.name}" successfully deleted.`);
       } catch (err: any) {
-        showActionNotice('error', 'Failed to delete product.');
+        showActionNotice('error', err?.message || 'Failed to delete product.');
       }
     } else if (deleteConfirm.type === 'category' && deleteConfirm.id) {
       try {
-        await deleteCategory(deleteConfirm.id);
+        if (usingStagingCatalogApi) {
+          await deleteStagingCategory(deleteConfirm.id);
+        } else {
+          await deleteCategory(deleteConfirm.id);
+        }
         await onRefreshData();
         showActionNotice('success', `Category "${deleteConfirm.name}" successfully deleted.`);
       } catch (err: any) {
-        showActionNotice('error', 'Failed to delete category.');
+        showActionNotice(
+          'error',
+          err?.message || 'Failed to delete category. Archive it instead if products reference it.'
+        );
       }
     } else if (deleteConfirm.type === 'reseed') {
       try {
@@ -1248,6 +1403,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <option value="all">All Statuses</option>
             <option value="published">Published</option>
             <option value="draft">Drafts</option>
+            <option value="archived">Archived</option>
             <option value="low_stock">Low Stock (≤ 5)</option>
             {!isStoreKeeper && (
               <option value="generic_copy">
@@ -1255,20 +1411,101 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </option>
             )}
           </select>
+          <span
+            className={`hidden md:inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap ${
+              usingStagingCatalogApi
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'bg-neutral-100 text-neutral-600 border border-neutral-200'
+            }`}
+          >
+            {usingStagingCatalogApi ? 'D1 Staging API' : 'Firebase Dev'}
+          </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setPosPreselectedProduct(null);
-            setIsOfflinePosOpen(true);
-          }}
-          className="bg-[#1F1F1F] hover:bg-black text-[#F5A623] font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer"
-        >
-          <Receipt className="w-4 h-4" />
-          <span>Record Offline Sale</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProduct(null);
+              setProductModalOfferMode('single');
+              setIsProductModalOpen(true);
+            }}
+            className="bg-[#111111] hover:bg-black text-white font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Single</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProduct(null);
+              setProductModalOfferMode('bundle');
+              setIsProductModalOpen(true);
+            }}
+            className="bg-[#F5A623] hover:bg-[#D98200] text-[#111111] font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Layers className="w-4 h-4" />
+            <span>New Bundle Offer</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPosPreselectedProduct(null);
+              setIsOfflinePosOpen(true);
+            }}
+            className="bg-[#1F1F1F] hover:bg-black text-[#F5A623] font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Receipt className="w-4 h-4" />
+            <span>Record Offline Sale</span>
+          </button>
+        </div>
       </div>
+
+      {!isStoreKeeper && (import.meta.env.DEV || (usingStagingCatalogApi && !hasLearningKitDraft)) && (
+        <div className="rounded-2xl border border-amber-300 bg-[#FFFBEB] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 text-xs">
+            <p className="font-bold text-[#111111]">
+              2-in-1 Learning Kit Draft (₦25,000 · Reader + Cards &amp; LCD Tablet · Pending Stock &amp; Photos)
+            </p>
+            <p className="text-neutral-700">
+              {hasLearningKitDraft
+                ? 'Draft bundle and 2 component SKUs are loaded in catalog as Draft (hidden from public storefront).'
+                : 'Stays Draft and hidden from public storefront until genuine owner photos, stock, model, screen size, and card count are confirmed.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {usingStagingCatalogApi && !hasLearningKitDraft && (
+              <button
+                type="button"
+                disabled={isSeedingLearningKit}
+                onClick={handleSeedLearningKitDraft}
+                className="px-3.5 py-2 rounded-xl bg-[#111111] hover:bg-black disabled:opacity-50 text-[#F5A623] text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                {isSeedingLearningKit ? 'Creating Draft…' : 'Create Draft in D1 Staging'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('offer', { slug: 'learning-kit' })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-50 text-[#111111] text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Preview /offers/learning-kit</span>
+            </button>
+            {import.meta.env.DEV && (
+              <button
+                type="button"
+                onClick={() => onNavigate('dev-learning-kit-native')}
+                className="px-3.5 py-2 rounded-xl border border-amber-400 bg-white hover:bg-amber-50 text-[#111111] text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Draft QA Suite
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
             {/* Product Sales Copy Scanner (Overall Admin Only) */}
             {!isStoreKeeper && products.length > 0 && (
@@ -1700,17 +1937,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             ) : (
                               <button
                                 onClick={() => handleTogglePublish(prod)}
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
                                   prod.status === 'published'
                                     ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                    : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                    : prod.status === 'archived'
+                                    ? 'bg-neutral-200 text-neutral-600 hover:bg-neutral-300'
+                                    : 'bg-amber-100 text-amber-800 hover:bg-amber-200'
                                 }`}
-                                title="Click to toggle publish status"
+                                title={
+                                  prod.status === 'published'
+                                    ? 'Click to unpublish to Draft'
+                                    : 'Click to publish explicitly'
+                                }
                               >
                                 {prod.status === 'published' ? (
                                   <>
                                     <Eye className="w-3 h-3" />
                                     <span>Published</span>
+                                  </>
+                                ) : prod.status === 'archived' ? (
+                                  <>
+                                    <Archive className="w-3 h-3" />
+                                    <span>Archived</span>
                                   </>
                                 ) : (
                                   <>
@@ -1792,10 +2040,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <Edit className="w-4 h-4" />
                                 </button>
 
+                                {prod.status !== 'archived' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleArchiveProduct(prod)}
+                                    className="p-1.5 text-gray-400 hover:text-neutral-800 hover:bg-neutral-100 rounded-lg transition-colors cursor-pointer"
+                                    title="Archive Product"
+                                  >
+                                    <Archive className="w-4 h-4" />
+                                  </button>
+                                )}
+
                                 <button
                                   onClick={() => handleDeleteProduct(prod.id, prod.name)}
                                   className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                                  title="Delete Product"
+                                  title={
+                                    usingStagingCatalogApi
+                                      ? 'Delete Draft Product (Published items must be archived)'
+                                      : 'Delete Product'
+                                  }
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -1813,85 +2076,193 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     </div>
   );
 
-  const renderCategoriesPanel = () => (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h3 className="font-extrabold text-lg text-[#333333]">Store Categories</h3>
-          <p className="text-xs text-gray-500">
-            Organize your Boricart solutions into intuitive customer collections.
-          </p>
+  const renderCategoriesPanel = () => {
+    const sortedCats = [...categories].sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-extrabold text-lg text-[#333333]">Store Categories</h3>
+            <p className="text-xs text-gray-500">
+              Manage Browse by Category cards, theme accents, display order, visibility, and archive status. Categories with 0 published products stay hidden publicly.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingCategory(null);
+              setIsCategoryModalOpen(true);
+            }}
+            className="bg-[#F5A623] hover:bg-[#D98200] text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Category</span>
+          </button>
         </div>
 
-        <button
-          onClick={() => {
-            setEditingCategory(null);
-            setIsCategoryModalOpen(true);
-          }}
-          className="bg-[#F5A623] hover:bg-[#D98200] text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-1.5 shadow-xs"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Create Category</span>
-        </button>
-      </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          {sortedCats.map((cat, idx) => {
+            const totalCount =
+              typeof cat.totalProductCount === 'number'
+                ? cat.totalProductCount
+                : products.filter((p) => p.categoryId === cat.id || p.categoryId === cat.slug).length;
+            const publishedCount =
+              typeof cat.publishedProductCount === 'number'
+                ? cat.publishedProductCount
+                : products.filter(
+                    (p) =>
+                      p.status === 'published' &&
+                      (p.categoryId === cat.id || p.categoryId === cat.slug)
+                  ).length;
+            const cleanupReason = cat.cleanupReason ?? getCategoryCleanupReason(cat);
+            const catStatus = cat.status || (cat.isVisible === false ? 'draft' : 'published');
+            const swatch = resolveCategoryTheme(cat, idx);
+            const hiddenPublicly = Boolean(cleanupReason) || catStatus !== 'published' || publishedCount <= 0;
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {categories.map((cat) => {
-          const count = products.filter((p) => p.categoryId === cat.id).length;
-          return (
-            <div
-              key={cat.id}
-              className="bg-white rounded-3xl border border-gray-100 overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between"
-            >
-              <div>
-                <div className="aspect-2/1 bg-gray-100 relative">
-                  <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
-                  <span className="absolute top-3 right-3 bg-black/70 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                    Sort: #{cat.sortOrder || 1}
-                  </span>
-                </div>
-                <div className="p-5">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-black text-base text-[#333333]">{cat.name}</h4>
-                    <span className="text-xs font-bold text-[#F5A623] bg-amber-50 px-2 py-0.5 rounded-full">
-                      {count} Products
+            return (
+              <div
+                key={cat.id}
+                className={`bg-white rounded-3xl border overflow-hidden shadow-xs hover:shadow-md transition-shadow flex flex-col justify-between ${
+                  cleanupReason ? 'border-amber-400 ring-1 ring-amber-200' : 'border-gray-100'
+                }`}
+              >
+                <div>
+                  <div
+                    className="aspect-2/1 relative flex items-center justify-center"
+                    style={{ backgroundColor: swatch.bg }}
+                  >
+                    {cat.image ? (
+                      <img
+                        src={cat.image}
+                        alt={cat.imageAlt || cat.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-xs font-semibold" style={{ color: swatch.fg }}>
+                        {cat.name}
+                      </span>
+                    )}
+                    <span className="absolute top-3 left-3 bg-white/90 text-[#111111] text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border border-black/10">
+                      {catStatus}
+                    </span>
+                    <span className="absolute top-3 right-3 bg-black/70 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                      Sort: #{cat.sortOrder || idx + 1}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-500 mt-2 line-clamp-2">
-                    {cat.description || 'No description provided.'}
-                  </p>
-                  <p className="text-[11px] font-mono text-gray-400 mt-2">Slug: {cat.slug}</p>
+                  <div className="p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                          style={{ backgroundColor: swatch.bg }}
+                          title={`Theme: ${cat.themePreset || 'gold'}`}
+                        />
+                        <h4 className="font-black text-base text-[#333333] truncate">{cat.name}</h4>
+                      </div>
+                      <span className="text-[11px] font-bold text-[#124E57] bg-[#E0F0F2] px-2 py-0.5 rounded-full shrink-0 tabular-nums">
+                        {publishedCount}/{totalCount} live
+                      </span>
+                    </div>
+                    {cleanupReason && (
+                      <div className="mt-2 rounded-xl bg-amber-50 border border-amber-300 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                        Needs cleanup: {cleanupReason}. Hidden from public storefront.
+                      </div>
+                    )}
+                    {!cleanupReason && hiddenPublicly && (
+                      <p className="mt-2 text-[11px] font-medium text-neutral-500">
+                        Hidden publicly ({catStatus !== 'published' ? `status: ${catStatus}` : '0 published products'}).
+                      </p>
+                    )}
+                    <p className="text-xs text-gray-500 mt-2 line-clamp-2">
+                      {cat.description || 'No description provided.'}
+                    </p>
+                    <p className="text-[11px] font-mono text-gray-400 mt-2">Slug: {cat.slug}</p>
+                  </div>
                 </div>
+
+                {!isStoreKeeper && (
+                  <div className="p-3.5 border-t border-gray-100 bg-gray-50/50 flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => void handleMoveCategory(idx, -1)}
+                        className="px-2 py-1 text-[11px] font-bold text-gray-600 hover:bg-gray-200 rounded-lg disabled:opacity-40 cursor-pointer"
+                        title="Move earlier"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === sortedCats.length - 1}
+                        onClick={() => void handleMoveCategory(idx, 1)}
+                        className="px-2 py-1 text-[11px] font-bold text-gray-600 hover:bg-gray-200 rounded-lg disabled:opacity-40 cursor-pointer"
+                        title="Move later"
+                      >
+                        ↓
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(cat);
+                          setIsCategoryModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-bold text-gray-700 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      {usingStagingCatalogApi && (
+                        catStatus !== 'published' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleCategoryStatusAction(cat, 'publish')}
+                            className="px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Publish</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleCategoryStatusAction(cat, 'unpublish')}
+                            className="px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                          >
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Draft</span>
+                          </button>
+                        )
+                      )}
+                      {usingStagingCatalogApi && catStatus !== 'archived' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCategoryStatusAction(cat, 'archive')}
+                          className="px-2.5 py-1.5 text-xs font-bold text-neutral-600 hover:bg-neutral-200 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(cat.id, cat.name)}
+                        className="px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                        title={totalCount > 0 ? 'Blocked while products reference this category — archive instead' : 'Delete category'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-
-              {!isStoreKeeper && (
-                <div className="p-4 border-t border-gray-100 bg-gray-50/50 flex items-center justify-end gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingCategory(cat);
-                      setIsCategoryModalOpen(true);
-                    }}
-                    className="px-3 py-1.5 text-xs font-bold text-gray-700 hover:text-[#F5A623] hover:bg-amber-50 rounded-lg transition-colors flex items-center gap-1"
-                  >
-                    <Edit className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleDeleteCategory(cat.id, cat.name)}
-                    className="px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderStoreDeliveryForm = () => (
     <div className="space-y-6 max-w-5xl">
@@ -2891,6 +3262,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         notice={actionNotice}
         onDismissNotice={() => setActionNotice(null)}
         renderProductsSection={() => renderProductsPanel()}
+        renderBannersSection={() => (
+          <HomepageBannersTab
+            products={products}
+            categories={categories}
+            adminRole={adminRole}
+            onShowNotice={showActionNotice}
+          />
+        )}
         renderOfflineSalesSection={() => (
           <OfflineSalesTab
             products={products}
@@ -2913,6 +3292,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           if (subTab === 'sales_reviews') {
             return (
               <div className="space-y-8">
+                {!isStoreKeeper && (import.meta.env.DEV || usingStagingCatalogApi) && (
+                  <div className="rounded-2xl border border-neutral-200 bg-[#FAF9F6] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5 text-xs">
+                      <p className="font-bold text-[#111111]">
+                        Draft Funnel Preview: 2-in-1 Learning Kit (/offers/learning-kit)
+                      </p>
+                      <p className="text-neutral-600">
+                        {hasLearningKitDraft
+                          ? 'Select "2-in-1 Learning Kit" in the editor below to customize copy, images, packages, or component SKUs before publishing.'
+                          : 'Seed the draft bundle + 2 component SKUs in D1 staging or inspect the isolated draft funnel preview.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {usingStagingCatalogApi && !hasLearningKitDraft && (
+                        <button
+                          type="button"
+                          disabled={isSeedingLearningKit}
+                          onClick={handleSeedLearningKitDraft}
+                          className="px-3.5 py-2 rounded-xl bg-[#F5A623] hover:bg-[#D98200] disabled:opacity-50 text-[#111111] text-xs font-bold cursor-pointer whitespace-nowrap"
+                        >
+                          {isSeedingLearningKit ? 'Creating Draft…' : 'Seed Draft to D1 Staging'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('offer', { slug: 'learning-kit' })}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111111] hover:bg-black text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open /offers/learning-kit</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <SalesPageManagerTab
                   products={products}
                   initialProductId={salesEditorProductId}

@@ -27,6 +27,10 @@ import {
   buildSupportWhatsAppUrl,
   resolveSupportPhoneDisplay,
 } from '../../constants/supportConfig';
+import {
+  filterPublicCategories,
+  getPublicCategoryLabel,
+} from '../../utils/publicCatalogSanitizer';
 
 interface HeaderProps {
   categories: Category[];
@@ -50,6 +54,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { totalItems, subtotal, setIsCartOpen } = useCart();
   const { isAdmin } = useAuth();
   const { wishlistCount } = useWishlist();
+  const publicCategories = React.useMemo(() => filterPublicCategories(categories), [categories]);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [categoriesDropdownOpen, setCategoriesDropdownOpen] = useState(false);
@@ -115,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-white shadow-2xs">
       {/* 1. Top Announcement Bar (Exact layout from reference screenshot) */}
-      <div className="bg-[#111111] text-white text-[11px] sm:text-xs py-2 px-4 border-b border-neutral-800">
+      <div className="bg-[#111111] text-white text-[11px] sm:text-xs py-1.5 sm:py-2 px-3 sm:px-4 border-b border-neutral-800">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4 sm:gap-6 overflow-hidden">
             <div className="flex items-center gap-1.5 text-neutral-200">
@@ -189,13 +194,13 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* 2. Main Header (Logo, Search, Account, Wishlist, Cart) */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
-        <div className="flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 py-2 sm:py-3">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-4">
           {/* Mobile menu hamburger toggle */}
           <div className="flex items-center lg:hidden">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="w-10 h-10 -ml-1.5 rounded-full flex items-center justify-center text-neutral-800 hover:bg-neutral-100 hover:text-[#111111] transition-colors cursor-pointer"
+              className="w-9 h-9 -ml-1 rounded-full flex items-center justify-center text-neutral-800 hover:bg-neutral-100 hover:text-[#111111] transition-colors cursor-pointer"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -205,12 +210,12 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Official BORICART Logo (Prominent & Clear) */}
           <div
             onClick={() => onNavigate('home')}
-            className="flex items-center gap-2 cursor-pointer select-none shrink-0 py-1"
+            className="flex items-center gap-2 cursor-pointer select-none shrink-0 py-0.5"
           >
             <img
               src="/assets/aistudio/boricart_logo.png"
               alt="BORICART — Everyday Solutions. Better Living."
-              className="h-11 sm:h-13 md:h-14 w-auto object-contain hover:opacity-95 transition-opacity"
+              className="h-9 sm:h-12 md:h-14 w-auto object-contain hover:opacity-95 transition-opacity"
             />
           </div>
 
@@ -266,7 +271,9 @@ export const Header: React.FC<HeaderProps> = ({
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-xs font-bold text-gray-900 truncate">{prod.name}</p>
-                          <p className="text-[10px] text-gray-500">{prod.categoryName}</p>
+                          <p className="text-[10px] text-gray-500">
+                            {getPublicCategoryLabel(prod.categoryName, 'Everyday Essentials')}
+                          </p>
                         </div>
                         <span className="text-xs font-black text-[#F5A623]">
                           {formatNaira(prod.promotionalPrice || prod.regularPrice)}
@@ -386,18 +393,19 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Mobile Search Input */}
-        <div className="md:hidden pt-3">
+        <div className="md:hidden pt-2 pb-0.5">
           <form onSubmit={handleSearchSubmit} className="relative">
             <input
               type="text"
-              placeholder="Search products, brands and essentials..."
+              placeholder="Search Boricart essentials..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#F1F3F5] text-xs pl-3.5 pr-10 py-2.5 rounded-full border border-transparent focus:outline-none focus:border-[#F5A623] focus:bg-white"
+              className="w-full bg-[#F1F3F5] text-xs pl-3.5 pr-10 py-2 rounded-full border border-transparent focus:outline-none focus:border-[#F5A623] focus:bg-white"
             />
             <button
               type="submit"
-              className="absolute right-1 top-1 bottom-1 w-8 h-8 rounded-full bg-[#F5A623] text-white flex items-center justify-center"
+              aria-label="Search"
+              className="absolute right-1 top-1 bottom-1 w-7 h-7 my-auto rounded-full bg-[#F5A623] text-white flex items-center justify-center"
             >
               <Search className="w-3.5 h-3.5" />
             </button>
@@ -428,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
                 {categoriesDropdownOpen && (
                   <div className="absolute left-0 top-full pt-1.5 w-60 z-50">
                     <div className="bg-white rounded-2xl shadow-xl border border-gray-100 py-2 overflow-hidden">
-                      {categories.map((cat) => (
+                      {publicCategories.map((cat) => (
                         <button
                           key={cat.id}
                           onClick={() => {
@@ -607,7 +615,7 @@ export const Header: React.FC<HeaderProps> = ({
                     Categories
                   </span>
                   <div className="mt-2 space-y-1.5 pl-2">
-                    {categories.map((c) => (
+                    {publicCategories.map((c) => (
                       <button
                         key={c.id}
                         onClick={() => {

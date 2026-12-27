@@ -31,11 +31,13 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Available catalog products (exclude self and other multi-item bundles if desired, or allow any single product first)
+  // Candidate real non-bundle SKU products (exclude self, nested bundles, and archived products)
   const candidateProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return allProducts.filter((p) => {
       if (excludeProductId && p.id === excludeProductId) return false;
+      if (p.offerMode === 'bundle' || p.productType === 'bundle') return false;
+      if (p.status === 'archived') return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -44,6 +46,11 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
       );
     });
   }, [allProducts, excludeProductId, searchTerm]);
+
+  const productById = useMemo(
+    () => new Map(allProducts.map((p) => [p.id, p])),
+    [allProducts]
+  );
 
   const combinedValue = useMemo(
     () => bundleItems.reduce((sum, item) => sum + item.regularPrice * item.quantity, 0),
@@ -54,6 +61,20 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
     () => bundleItems.reduce((sum, item) => sum + item.quantity, 0),
     [bundleItems]
   );
+
+  // Derived max sellable bundles from linked component SKU stock (zero double-counting)
+  const effectiveMaxSets = useMemo(() => {
+    if (bundleItems.length === 0) return 0;
+    let minSets = Infinity;
+    for (const item of bundleItems) {
+      const live = productById.get(item.productId);
+      const stock = live ? Math.max(0, Number(live.stockQuantity || 0)) : 0;
+      const qty = Math.max(1, Number(item.quantity || 1));
+      const sets = Math.floor(stock / qty);
+      if (sets < minSets) minSets = sets;
+    }
+    return Number.isFinite(minSets) ? minSets : 0;
+  }, [bundleItems, productById]);
 
   const handleToggleProduct = (prod: Product) => {
     const existing = bundleItems.find((b) => b.productId === prod.id);
@@ -142,17 +163,34 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
       {/* Selected Products Inside Bundle */}
       {bundleItems.length > 0 ? (
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-gray-800">
               Products Included in This Bundle ({bundleItems.length}):
             </span>
-            <span className="font-black text-purple-700 tabular-nums">
-              Combined Separate Value: {formatNaira(combinedValue)}
-            </span>
+            <div className="flex flex-wrap items-center gap-3 tabular-nums">
+              <span
+                className={`font-bold px-2.5 py-0.5 rounded-full text-[11px] ${
+                  effectiveMaxSets <= 0
+                    ? 'bg-red-100 text-red-700'
+                    : effectiveMaxSets <= 5
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                Max sellable bundles from SKU stock: {effectiveMaxSets}
+              </span>
+              <span className="font-black text-purple-700">
+                Combined Separate Value: {formatNaira(combinedValue)}
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {bundleItems.map((item) => (
+            {bundleItems.map((item) => {
+              const live = productById.get(item.productId);
+              const liveStock = live ? Math.max(0, Number(live.stockQuantity || 0)) : 0;
+              const liveStatus = live?.status || 'draft';
+              return (
               <div
                 key={item.productId}
                 className="flex items-center justify-between gap-2.5 bg-white p-2.5 rounded-xl border border-purple-200 shadow-2xs"
@@ -170,8 +208,22 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-gray-900 truncate">{item.productName}</p>
                     <p className="text-[11px] text-gray-500 tabular-nums">
-                      {formatNaira(item.regularPrice)} each
+                      {live?.sku ? `${live.sku} · ` : ''}{formatNaira(item.regularPrice)} each
                     </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
+                      <span
+                        className={`font-semibold ${
+                          liveStock < item.quantity ? 'text-red-600' : 'text-emerald-700'
+                        }`}
+                      >
+                        {liveStock} in stock
+                      </span>
+                      {liveStatus !== 'published' && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
+                          {liveStatus}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -206,7 +258,8 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : (
@@ -266,7 +319,7 @@ export const BundleItemsBuilder: React.FC<BundleItemsBuilderProps> = ({
                   <div className="flex-1 min-w-0">
                     <p className="text-[11px] font-bold text-gray-900 truncate">{prod.name}</p>
                     <p className="text-[10px] font-bold text-[#D98200] tabular-nums">
-                      {formatNaira(displayPrice)}
+                      {formatNaira(displayPrice)} · {prod.stockQuantity} in stock
                     </p>
                   </div>
                   <div

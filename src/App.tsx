@@ -21,9 +21,11 @@ import { AdminDashboard } from './pages/admin/AdminDashboard';
 import { DevQuickWipePilotPage } from './pages/DevQuickWipePilotPage';
 import { DevQuickWipeNativeTestPage } from './pages/DevQuickWipeNativeTestPage';
 import { DevSp6NativeTestPage } from './pages/DevSp6NativeTestPage';
+import { DevLearningKitNativeTestPage } from './pages/DevLearningKitNativeTestPage';
 import { DevCrmOverviewPreviewPage } from './pages/DevCrmOverviewPreviewPage';
 import { NativeBundleOfferPage } from './pages/NativeBundleOfferPage';
-import { Product, Category, Order, StoreSettings, PageVisit } from './types';
+import { Product, Category, HomepageBanner, Order, StoreSettings, PageVisit } from './types';
+import type { BannersSource } from './components/home/PromoShowcaseSlider';
 import {
   getProducts,
   getCategories,
@@ -34,6 +36,10 @@ import {
   subscribeToOrders,
   recordPageVisit,
 } from './firebase/services';
+import {
+  fetchPublicStagingHomepage,
+  isStagingCatalogApiEnabled,
+} from './services/stagingCatalogService';
 import { DEFAULT_SETTINGS, INITIAL_PRODUCTS, INITIAL_CATEGORIES } from './data/initialCatalog';
 import { initPixels, trackPageView, captureAdAttribution, resolveTrafficSourceInfo } from './services/pixelService';
 import { formatSocialImage } from './utils/seoMetaInjector';
@@ -179,6 +185,12 @@ function parseRouteFromLocation(isAdminUser: boolean): { route: string; params: 
   }
   if (
     import.meta.env.DEV &&
+    (pLower === '/dev/learning-kit-native' || hLower === '#/dev/learning-kit-native')
+  ) {
+    return { route: 'dev-learning-kit-native', params: {} };
+  }
+  if (
+    import.meta.env.DEV &&
     (pLower === '/dev/crm-overview-preview' || hLower === '#/dev/crm-overview-preview')
   ) {
     return { route: 'dev-crm-overview-preview', params: {} };
@@ -206,6 +218,16 @@ function MainApp() {
   const [routeParams, setRouteParams] = useState<Record<string, any>>(() => parseRouteFromLocation(false).params);
   const [products, setProducts] = useState<Product[]>(getInitialFastProducts);
   const [categories, setCategories] = useState<Category[]>(() => INITIAL_CATEGORIES);
+  const [homepageBanners, setHomepageBanners] = useState<HomepageBanner[]>([]);
+  const [homepageCategories, setHomepageCategories] = useState<Category[] | undefined>(undefined);
+  const [bannersSource, setBannersSource] = useState<BannersSource>(() =>
+    isStagingCatalogApiEnabled()
+      ? 'd1'
+      : import.meta.env.DEV
+      ? 'dev_preview'
+      : 'unavailable'
+  );
+  const [bannersError, setBannersError] = useState<string | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_SETTINGS);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -222,9 +244,10 @@ function MainApp() {
     (currentRoute === 'dev-quickwipe-pilot' ||
       currentRoute === 'dev-quickwipe-native' ||
       currentRoute === 'dev-sp6-native' ||
+      currentRoute === 'dev-learning-kit-native' ||
       currentRoute === 'dev-crm-overview-preview');
 
-  // Load store catalog/categories/settings from Firestore (orders come from subscribeToOrders without duplicate getDocs)
+  // Load store catalog/categories/settings from Firestore + dynamic homepage banners/categories from staging D1 when configured
   const loadData = useCallback(
     async (forceRefresh = false) => {
       if (isIsolatedDevRoute) {
@@ -241,6 +264,38 @@ function MainApp() {
         setProducts(fetchedProducts);
         setCategories(fetchedCategories);
         setSettings(fetchedSettings);
+
+        if (isStagingCatalogApiEnabled()) {
+          try {
+            const hp = await fetchPublicStagingHomepage();
+            if (hp.bannersMigrated) {
+              setHomepageBanners(hp.banners);
+              setBannersSource('d1');
+              setBannersError(null);
+            } else {
+              setHomepageBanners([]);
+              setBannersSource('unavailable');
+              setBannersError('Homepage banner storage has not been migrated yet.');
+            }
+            if (hp.categoriesMigrated) {
+              setHomepageCategories(hp.categories);
+            } else {
+              setHomepageCategories(undefined);
+            }
+          } catch {
+            setHomepageBanners([]);
+            setHomepageCategories(undefined);
+            setBannersSource('unavailable');
+            setBannersError('Could not load featured homepage banners right now.');
+          }
+        } else {
+          setHomepageBanners([]);
+          setHomepageCategories(undefined);
+          setBannersSource(import.meta.env.DEV ? 'dev_preview' : 'unavailable');
+          setBannersError(
+            import.meta.env.DEV ? null : 'Homepage banner service is not connected.'
+          );
+        }
 
         if (fetchedSettings?.pixels) {
           initPixels(fetchedSettings.pixels);
@@ -613,6 +668,8 @@ function MainApp() {
           ? 'dev-quickwipe-native'
           : rawNormalized === 'dev/sp6-native'
           ? 'dev-sp6-native'
+          : rawNormalized === 'dev/learning-kit-native'
+          ? 'dev-learning-kit-native'
           : rawNormalized === 'dev/quickwipe-pilot'
           ? 'dev-quickwipe-pilot'
           : rawNormalized === 'dev/crm-overview-preview'
@@ -638,6 +695,8 @@ function MainApp() {
         path = '/dev/quickwipe-native';
       } else if (normalizedPage === 'dev-sp6-native') {
         path = '/dev/sp6-native';
+      } else if (normalizedPage === 'dev-learning-kit-native') {
+        path = '/dev/learning-kit-native';
       } else if (normalizedPage === 'dev-quickwipe-pilot') {
         path = '/dev/quickwipe-pilot';
       } else if (normalizedPage === 'dev-crm-overview-preview') {
@@ -668,29 +727,28 @@ function MainApp() {
     []
   );
 
-  // Find active product for product detail route (resilient lookup)
-  const activeProduct =
-    currentRoute === 'product'
-      ? products.find((p) => {
-          const target = String(routeParams.slug || routeParams.id || '').toLowerCase();
-          return (
-            p.slug.toLowerCase() === target ||
-            p.id.toLowerCase() === target ||
-            (p.sku && p.sku.toLowerCase() === target) ||
-            p.name.toLowerCase() === target
-          );
-        }) ||
-        INITIAL_PRODUCTS.find((p) => {
-          const target = String(routeParams.slug || routeParams.id || '').toLowerCase();
-          return (
-            p.slug.toLowerCase() === target ||
-            p.id.toLowerCase() === target ||
-            (p.sku && p.sku.toLowerCase() === target)
-          );
-        }) ||
-        products[0] ||
-        INITIAL_PRODUCTS[0]
-      : null;
+  // Find active product for product detail route (published products ONLY; no silent fallback to another product)
+  const activeProduct = (() => {
+    if (currentRoute !== 'product') return null;
+    const target = String(routeParams.slug || routeParams.id || '').trim().toLowerCase();
+    if (!target) return null;
+    const publishedProducts = products.filter((p) => p.status === 'published');
+    return (
+      publishedProducts.find(
+        (p) =>
+          p.slug.toLowerCase() === target ||
+          p.id.toLowerCase() === target ||
+          (p.sku && p.sku.toLowerCase() === target)
+      ) ||
+      INITIAL_PRODUCTS.filter((p) => p.status === 'published').find(
+        (p) =>
+          p.slug.toLowerCase() === target ||
+          p.id.toLowerCase() === target ||
+          (p.sku && p.sku.toLowerCase() === target)
+      ) ||
+      null
+    );
+  })();
 
   // Render Page Content
   const renderContent = () => {
@@ -711,6 +769,10 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -890,6 +952,10 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -904,6 +970,10 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -918,6 +988,28 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
+            settings={settings}
+            onNavigate={handleNavigate}
+            whatsappNumber={settings.whatsappNumber}
+          />
+        );
+
+      case 'dev-learning-kit-native':
+        if (import.meta.env.DEV) {
+          return <DevLearningKitNativeTestPage onNavigate={handleNavigate} />;
+        }
+        return (
+          <HomePage
+            products={products}
+            categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -932,6 +1024,10 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -943,6 +1039,10 @@ function MainApp() {
           <HomePage
             products={products}
             categories={categories}
+            homepageBanners={homepageBanners}
+            homepageCategories={homepageCategories}
+            bannersSource={bannersSource}
+            bannersError={bannersError}
             settings={settings}
             onNavigate={handleNavigate}
             whatsappNumber={settings.whatsappNumber}
@@ -956,6 +1056,7 @@ function MainApp() {
     currentRoute === 'dev-quickwipe-pilot' ||
     currentRoute === 'dev-quickwipe-native' ||
     currentRoute === 'dev-sp6-native' ||
+    currentRoute === 'dev-learning-kit-native' ||
     currentRoute === 'dev-crm-overview-preview';
   const isOfferLandingView = currentRoute === 'offer';
   const isProductSalesPageView = currentRoute === 'product';

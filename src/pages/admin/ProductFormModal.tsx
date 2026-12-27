@@ -95,7 +95,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [specifications, setSpecifications] = useState('');
   const [usageInstructions, setUsageInstructions] = useState('');
   const [tagsInput, setTagsInput] = useState('');
-  const [status, setStatus] = useState<'draft' | 'published'>('published');
+  const [status, setStatus] = useState<'draft' | 'published' | 'archived'>('draft');
   const [isFeatured, setIsFeatured] = useState(true);
   const [isBestSeller, setIsBestSeller] = useState(true);
   const [showInHeroAds, setShowInHeroAds] = useState(false);
@@ -426,7 +426,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setSpecifications('');
       setUsageInstructions('');
       setTagsInput('');
-      setStatus('published');
+      setStatus('draft');
       setIsFeatured(true);
       setIsBestSeller(true);
       setCollectionId('');
@@ -907,12 +907,70 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!name.trim()) {
-      setErrorMessage('Product name is required.');
+    if (!name.trim() || name.trim().length < 2) {
+      setErrorMessage('Product name must be at least 2 characters.');
       return;
     }
-    if (!regularPrice || Number(regularPrice) <= 0) {
-      setErrorMessage('Please specify a valid regular price in NGN.');
+    const parsedRegular = Number(regularPrice);
+    if (!Number.isInteger(parsedRegular) || parsedRegular <= 0) {
+      setErrorMessage('Regular price must be a positive whole number in NGN.');
+      return;
+    }
+    if (promotionalPrice !== '' && promotionalPrice !== undefined) {
+      const parsedPromo = Number(promotionalPrice);
+      if (!Number.isInteger(parsedPromo) || parsedPromo <= 0 || parsedPromo >= parsedRegular) {
+        setErrorMessage('Promotional price must be a positive whole number strictly less than Regular price.');
+        return;
+      }
+    }
+    const resolvedSlug = (slug.trim() || slugify(name)).toLowerCase();
+    const reservedSlugs = new Set([
+      'admin', 'api', 'shop', 'cart', 'checkout', 'track-order', 'offers', 'product',
+      'products', 'category', 'categories', 'about', 'contact', 'privacy', 'terms', 'delivery-policy', 'wishlist',
+    ]);
+    if (!/^[a-z0-9-]{2,96}$/.test(resolvedSlug) || reservedSlugs.has(resolvedSlug)) {
+      setErrorMessage('Slug must be 2–96 lowercase letters/numbers/hyphens and cannot be a reserved route name.');
+      return;
+    }
+    const hasVerifiedPromo =
+      offerMode === 'single' &&
+      promotionalPrice !== '' &&
+      Number(promotionalPrice) > 0 &&
+      Number(promotionalPrice) < parsedRegular;
+    if (!hasVerifiedPromo) {
+      const falseClaimPatterns = [
+        /\b\d+\s*%\s*off\b/i,
+        /\bsave\s*(?:₦|ngn\s*)\s*[\d,]+/i,
+        /\bbuy\s+\d+\s+get\s+\d+/i,
+      ];
+      const copyFields = [name, headline, shortDescription, description];
+      if (copyFields.some((f) => falseClaimPatterns.some((pat) => pat.test(String(f || ''))))) {
+        setErrorMessage(
+          'Unverified discount claims ("% off", "buy X get Y", "save ₦") are rejected unless backed by a verified lower promotional price.'
+        );
+        return;
+      }
+    }
+    if (offerMode === 'bundle' && bundleItems.length > 0) {
+      const invalidQty = bundleItems.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1);
+      if (invalidQty) {
+        setErrorMessage('Every linked bundle component requires a positive whole-number quantity.');
+        return;
+      }
+    }
+    const isSafeUrl = (raw: string) => {
+      const clean = raw.trim();
+      if (!clean) return true;
+      if (clean.startsWith('/')) return !clean.startsWith('//') && !clean.includes('\\');
+      try {
+        const parsed = new URL(clean);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    };
+    if (videoUrl.trim() && !isSafeUrl(videoUrl)) {
+      setErrorMessage('Video URL must use https://, http://, or a safe relative path.');
       return;
     }
 
@@ -924,6 +982,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return pendingUrl || normalizeMediaUrl(slot);
     });
     const filledSlotImages = mergedSlotImages.filter((img) => Boolean(img && img.trim()));
+    if (filledSlotImages.some((u) => !isSafeUrl(u))) {
+      setErrorMessage('All product image URLs must use https://, http://, or a safe relative path.');
+      return;
+    }
     const effectiveImages =
       filledSlotImages.length > 0
         ? Array.from(new Set(filledSlotImages))
@@ -3031,14 +3093,21 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-gray-100">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">Publish Status</label>
-                    <select
-                      value={status}
-                      onChange={(e) => setStatus(e.target.value as any)}
-                      className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 font-semibold"
-                    >
-                      <option value="published">Published (Visible in Shop)</option>
-                      <option value="draft">Draft (Hidden from Public)</option>
-                    </select>
+                    {!product?.id ? (
+                      <div className="w-full text-xs bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 font-semibold text-amber-900">
+                        Draft first — review &amp; click Publish from the Products table after saving.
+                      </div>
+                    ) : (
+                      <select
+                        value={status}
+                        onChange={(e) => setStatus(e.target.value as 'draft' | 'published' | 'archived')}
+                        className="w-full text-sm bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 font-semibold"
+                      >
+                        <option value="draft">Draft (Hidden from Public)</option>
+                        <option value="published">Published (Visible in Shop)</option>
+                        <option value="archived">Archived (Hidden &amp; Locked)</option>
+                      </select>
+                    )}
                   </div>
 
                   <div className="flex items-center pt-6">
