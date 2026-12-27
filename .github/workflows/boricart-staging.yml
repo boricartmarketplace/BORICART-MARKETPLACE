@@ -25,10 +25,13 @@ jobs:
         run: bun install
       - name: Typecheck
         run: bunx tsc --noEmit
-      - name: Build and deploy the isolated Worker without routes
+      - name: Verify private preview access
+        run: node --import tsx scripts/private-preview-test.ts
+      - name: Build and deploy guarded staging Worker
         env:
           STAGE_CONFIG: ${{ secrets.BORICART_STAGING_BUILD_CONFIG }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.BORICART_STAGING_CF_TOKEN }}
+          PREVIEW_PASSWORD: ${{ secrets.BORICART_STAGING_PREVIEW_PASSWORD }}
         run: |
           node --input-type=module <<'JS'
           import fs from 'node:fs';
@@ -43,6 +46,12 @@ jobs:
           const file = 'wrangler.staging.generated.toml';
           const original = fs.readFileSync(file,'utf8');
           if (!original.includes('workers_dev = true') || !original.includes('ENVIRONMENT = "staging"')) throw new Error('Unexpected config');
-          fs.writeFileSync(file,original.replace('workers_dev = true','workers_dev = false\npreview_urls = false'));
+          if ((env.PREVIEW_PASSWORD || '').length < 48) throw new Error('Private preview password required');
+          let guarded = original.replace('main = "deploy/cloudflare-staging/worker.ts"','main = "deploy/cloudflare-staging/private-preview.ts"').replace('workers_dev = true','workers_dev = false\npreview_urls = false');
+          if (!guarded.includes('private-preview.ts') || !guarded.includes('run_worker_first = true')) throw new Error('Private guard not configured');
+          fs.writeFileSync(file,guarded);
+          execFileSync('npx',['--yes','wrangler@4','secret','put','STAGING_PREVIEW_PASSWORD','--config',file],{input:env.PREVIEW_PASSWORD+'\n',stdio:['pipe','inherit','inherit'],env});
+          guarded=guarded.replace('workers_dev = false','workers_dev = true');
+          fs.writeFileSync(file,guarded);
           execFileSync('npx',['--yes','wrangler@4','deploy','--config',file],{stdio:'inherit',env});
           JS
