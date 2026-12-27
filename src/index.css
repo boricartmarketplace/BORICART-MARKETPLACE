@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bori-orange: #F5A623;
-  --color-bori-orange-dark: #D98200;
+  --color-bori-orange: #FF6B00;
+  --color-bori-orange-dark: #D94800;
   --color-bori-orange-light: #FFF8EE;
-  --color-bori-charcoal: #1A1A1A;
+  --color-bori-charcoal: #1C1D23;
   --color-bori-charcoal-dark: #111111;
   --color-bori-charcoal-light: #525252;
   --color-bori-bg: #FFFFFF;
@@ -74,7 +74,7 @@ body {
 /* Marketplace colour and interactive surfaces. All product data remains unchanged. */
 .boricart-market-home {
   background: radial-gradient(ellipse at 0 2%, #ffebc2 0, transparent 31rem),
-    radial-gradient(ellipse at 100% 19%, #e0f1f0 0, transparent 27rem), #fffaf4;
+    radial-gradient(ellipse at 100% 19%, #ffe3cd 0, transparent 27rem), #fffaf4;
 }
 .boricart-category-card {
   background-image: linear-gradient(145deg, rgba(255,255,255,.15), transparent);
@@ -85,14 +85,41 @@ body {
   border: 1px solid #eed38c;
 }
 .boricart-section-heading.cool {
-  background: linear-gradient(120deg, #bde9df, #e2f4ee 70%, #d2e9fc);
-  border: 1px solid #bedfd5;
+  background: linear-gradient(120deg, #ffd28d, #fff0d8 70%, #ffe1ca);
+  border: 1px solid #ffcf9d;
 }
-.boricart-bundle-band { background: linear-gradient(150deg, #e9f7f4, #f4fafc 70%, #eaf1ff); }
-.boricart-help-panel { background: linear-gradient(145deg, #172a31, #124e57); }
+.boricart-bundle-band { background: linear-gradient(150deg, #fff1d6, #fffaf4 70%, #ffe4ce); }
+.boricart-help-panel { background: linear-gradient(145deg, #1c1d23, #39322c); }
 @media (prefers-reduced-motion: reduce) {
   .boricart-market-home *, .boricart-market-home *::before, .boricart-market-home *::after {
     scroll-behavior: auto !important;
     transition-duration: .01ms !important;
   }
+}
+
+
+/* Boricart's centered, peek-ahead promotional cards. Use the real banner
+   content controlled by the homepage admin, not duplicated mock offers. */
+.boricart-promo-viewport {
+  --promo-width: 86%;
+  --promo-gap: 10px;
+  touch-action: pan-y;
+}
+.boricart-promo-viewport.is-single { --promo-width: 96%; }
+.boricart-promo-track { gap: var(--promo-gap); align-items: stretch; }
+.boricart-promo-card {
+  width: var(--promo-width);
+  flex-basis: var(--promo-width);
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid rgba(28,29,35,.08);
+  box-shadow: 0 4px 12px rgba(28,29,35,.08);
+}
+@media (min-width: 640px) {
+  .boricart-promo-viewport { --promo-width: 75%; --promo-gap: 14px; }
+  .boricart-promo-card { border-radius: 22px; }
+}
+@media (min-width: 1024px) {
+  .boricart-promo-viewport { --promo-width: min(64%, 1050px); --promo-gap: 16px; }
+  .boricart-promo-viewport.is-single { --promo-width: min(94%, 1050px); }
 }
