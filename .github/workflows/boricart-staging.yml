@@ -1,0 +1,46 @@
+name: Boricart isolated staging deployment
+on:
+  push:
+    branches: [boricart-staging-dec27]
+    paths: ['.github/workflows/boricart-staging.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: boricart-cloudflare-staging
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/boricart-staging-dec27'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: boricart-cloudflare-staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+      - name: Install dependencies
+        run: bun install
+      - name: Typecheck
+        run: bunx tsc --noEmit
+      - name: Build and deploy the isolated Worker without routes
+        env:
+          STAGE_CONFIG: ${{ secrets.BORICART_STAGING_BUILD_CONFIG }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.BORICART_STAGING_CF_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const config = JSON.parse(process.env.STAGE_CONFIG || '{}');
+          if (config.BORICART_STAGING_WORKER_NAME !== 'boricart-staging-preview') throw new Error('Unexpected Worker');
+          for (const value of Object.values(config)) console.log('::add-mask::' + value);
+          const env = {...process.env, ...config};
+          execFileSync('node', ['scripts/build-cloudflare-staging.mjs'], {stdio:'inherit',env});
+          const file = 'wrangler.staging.generated.toml';
+          const original = fs.readFileSync(file,'utf8');
+          if (!original.includes('workers_dev = true') || !original.includes('ENVIRONMENT = "staging"')) throw new Error('Unexpected config');
+          fs.writeFileSync(file,original.replace('workers_dev = true','workers_dev = false\npreview_urls = false'));
+          execFileSync('npx',['--yes','wrangler@4','deploy','--config',file],{stdio:'inherit',env});
+          JS
