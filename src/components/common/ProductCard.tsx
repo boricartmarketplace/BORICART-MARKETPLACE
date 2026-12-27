@@ -42,7 +42,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   };
 
   return (
-    <article className="group bg-white rounded-2xl border border-neutral-200/90 hover:border-neutral-300 shadow-2xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col overflow-hidden relative">
+    <article className="group bg-white rounded-2xl border border-[#EAE1D7] hover:border-[#F5A623] shadow-sm hover:shadow-lg hover:-translate-y-1 motion-reduce:transform-none transition-all duration-200 flex flex-col overflow-hidden relative">
       {/* Wishlist Button */}
       <button
         type="button"
@@ -51,7 +51,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           toggleWishlist(product);
         }}
         className="absolute top-2 right-2 z-10 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/95 hover:bg-white text-neutral-700 hover:text-[#F5A623] border border-neutral-200/80 flex items-center justify-center transition-transform active:scale-90 cursor-pointer"
-        aria-label="Save to Wishlist"
+        aria-pressed={isWishlisted}
+        aria-label={isWishlisted ? "Remove from Wishlist" : "Save to Wishlist"}
       >
         <Heart
           className={`w-3.5 h-3.5 sm:w-4 sm:h-4 transition-colors ${
@@ -85,7 +86,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Details */}
       <div className="p-2.5 sm:p-4 flex-1 flex flex-col justify-between gap-2">
         <div>
-          <p className="text-[10px] sm:text-[11px] font-medium text-neutral-500 mb-0.5 truncate">
+          <p className="inline-block max-w-full rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold text-[#6B4200] bg-[#FFF1D4] mb-1 truncate">
             {isBundle ? 'Bundle · Free Delivery' : displayCategoryLabel}
           </p>
 
@@ -133,7 +134,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <button
             type="button"
             onClick={openProductDetails}
-            className="w-full h-9 sm:h-10 flex items-center justify-center gap-1.5 font-semibold text-[11px] sm:text-xs rounded-full transition-colors cursor-pointer whitespace-nowrap bg-[#111111] hover:bg-[#F5A623] text-white hover:text-[#111111]"
+            className="w-full h-9 sm:h-10 flex items-center justify-center gap-1.5 font-semibold text-[11px] sm:text-xs rounded-full transition-colors cursor-pointer whitespace-nowrap bg-[#F5A623] hover:bg-[#E28B00] text-[#111111]"
           >
             <span>View Details</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
