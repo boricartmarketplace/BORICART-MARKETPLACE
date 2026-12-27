@@ -708,7 +708,10 @@ async function run() {
     const sliderSrc = fs.readFileSync(path.resolve('src/components/home/PromoShowcaseSlider.tsx'), 'utf8');
     assert.ok(sliderSrc.includes('rounded-[16px] sm:rounded-[22px] lg:rounded-[26px]'), 'Inset rounded card radius must stay');
     assert.ok(sliderSrc.includes('aspect-[16/9]'), 'Mobile 16:9 aspect must stay');
-    assert.ok(sliderSrc.includes('lg:aspect-[3.5/1]'), 'Desktop 3.5:1 aspect must stay');
+    assert.ok(sliderSrc.includes('lg:aspect-[2.85/1]'), 'Desktop promotional card uses the updated 2.85:1 ratio');
+    assert.ok(sliderSrc.includes('displaySlides') && sliderSrc.includes('boricart-promo-card') && sliderSrc.includes('inert={!isCurrent}'), 'Carousel shows peek cards without exposing their controls to focus');
+    const css = fs.readFileSync(path.resolve('src/index.css'), 'utf8');
+    assert.ok(css.includes('--promo-width: 86%') && css.includes('--promo-width: min(64%, 1050px)'), 'Mobile and desktop peek widths must be responsive');
     assert.ok(sliderSrc.includes('bannersSource'), 'Slider must distinguish d1 vs dev_preview vs unavailable');
     assert.ok(sliderSrc.includes("slide.renderMode === 'full_image'"), 'Slider must support primary full_image banner rendering');
     assert.ok(sliderSrc.includes('<picture') && sliderSrc.includes('slide.mobileImage'), 'Slider must use responsive <picture> for optional mobile artwork');
