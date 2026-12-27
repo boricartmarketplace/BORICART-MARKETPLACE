@@ -16,6 +16,10 @@ const main=async()=>{
   const login=(code:string,origin=base)=>request('/__preview_login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code})});
   assert.equal((await fetchPrivatePreview(login('incorrect'),env)).status,401);
   assert.equal((await fetchPrivatePreview(login(password,'https://other.example'),env)).status,403);
+  const nullOriginLogin=request('/__preview_login',{method:'POST',headers:{Origin:'null','Sec-Fetch-Site':'same-origin','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:password})});
+  assert.equal((await fetchPrivatePreview(nullOriginLogin,env)).status,303);
+  const crossSiteNull=request('/__preview_login',{method:'POST',headers:{Origin:'null','Sec-Fetch-Site':'cross-site','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:password})});
+  assert.equal((await fetchPrivatePreview(crossSiteNull,env)).status,403);
   const ok=await fetchPrivatePreview(login(password),env);
   assert.equal(ok.status,303);const cookie=ok.headers.get('Set-Cookie')!;
   assert.ok(cookie.includes('Secure; HttpOnly; SameSite=Strict'));
