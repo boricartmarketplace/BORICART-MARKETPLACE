@@ -27,6 +27,8 @@ jobs:
         run: bunx tsc --noEmit
       - name: Verify private preview access (browser same-origin)
         run: node --import tsx scripts/private-preview-test.ts
+      - name: Verify dynamic homepage and banner media lifecycle
+        run: node --import tsx scripts/homepage-dynamic-d1-test.ts
       - name: Build and deploy guarded staging Worker with approved product photos
         env:
           STAGE_CONFIG: ${{ secrets.BORICART_STAGING_BUILD_CONFIG }}
@@ -55,3 +57,5 @@ jobs:
           fs.writeFileSync(file,guarded);
           execFileSync('npx',['--yes','wrangler@4','deploy','--config',file],{stdio:'inherit',env});
           JS
+
+# Deploy branded DailyNeed-style card layout to the private staging Worker.
