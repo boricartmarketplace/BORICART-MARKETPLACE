@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {allowedCatalogueRoute,fetchRelease} from '../deploy/cloudflare-staging/catalog-release';
+import {createNodeSqliteD1Adapter} from '../deploy/cloudflare-staging/d1-sqlite-adapter';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const d=fs.mkdtempSync(path.join(os.tmpdir(),'catalog-release-'));
+const schema=fs.readFileSync('deploy/cloudflare-staging/schema.sql','utf8');
+const adapter=await createNodeSqliteD1Adapter(path.join(d,'empty.sqlite'),schema);
+try{
+const db=adapter.db;
+for(const f of ['0002_catalog_and_bundles.sql','0003_homepage_banners_and_categories.sql','0004_banner_image_mode_and_media.sql'])await db.exec!(fs.readFileSync('deploy/cloudflare-staging/migrations/'+f,'utf8'));
+const env:any={DB:db,RELEASE_CATALOG_ONLY:'true',CATALOG_SOURCE:'d1',CATALOG_OVERRIDE:[{id:'private-test'}]};
+const req=(p:string,m='GET')=>new Request('https://www.boricart.com.ng'+p,{method:m});
+assert.equal(allowedCatalogueRoute('/api/orders','POST'),false);
+assert.equal(allowedCatalogueRoute('/api/abandoned-leads','POST'),false);
+assert.equal(allowedCatalogueRoute('/api/ai/generate','POST'),false);
+assert.equal(allowedCatalogueRoute('/api/admin/products','POST'),true);
+assert.equal(allowedCatalogueRoute('/api/auth/me','GET'),true);
+assert.equal((await fetchRelease(req('/api/orders','POST'),env)).status,403);
+assert.equal((await fetchRelease(req('/api/admin/products','POST'),env)).status,401);
+assert.equal((await fetchRelease(req('/api/auth/me'),env)).status,401);
+assert.equal((await fetchRelease(req('/api/catalog/public'),{})).status,503);
+assert.equal((await fetchRelease(req('/_worker.js'),env)).status,404);
+const cat=await (await fetchRelease(req('/api/catalog/public'),env)).json() as any;
+assert.equal(cat.source,'d1_catalog');
+assert.equal(cat.products.length,0);
+const home=await (await fetchRelease(req('/api/public/homepage'),env)).json() as any;
+assert.equal(home.bannersMigrated,true);assert.equal(home.categoriesMigrated,true);
+console.log('PASS production catalogue guard, auth enforcement, empty D1 only, no checkout or test catalog');
+} finally{adapter.close();fs.rmSync(d,{recursive:true,force:true})}
