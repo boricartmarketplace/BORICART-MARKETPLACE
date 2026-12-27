@@ -70,3 +70,29 @@ body {
     scroll-behavior: auto;
   }
 }
+
+/* Marketplace colour and interactive surfaces. All product data remains unchanged. */
+.boricart-market-home {
+  background: radial-gradient(ellipse at 0 2%, #ffebc2 0, transparent 31rem),
+    radial-gradient(ellipse at 100% 19%, #e0f1f0 0, transparent 27rem), #fffaf4;
+}
+.boricart-category-card {
+  background-image: linear-gradient(145deg, rgba(255,255,255,.15), transparent);
+  box-shadow: 0 4px 14px rgba(50, 39, 20, .06);
+}
+.boricart-section-heading.warm {
+  background: linear-gradient(120deg, #ffe8ac, #fff0d5 73%, #fcd4bc);
+  border: 1px solid #eed38c;
+}
+.boricart-section-heading.cool {
+  background: linear-gradient(120deg, #bde9df, #e2f4ee 70%, #d2e9fc);
+  border: 1px solid #bedfd5;
+}
+.boricart-bundle-band { background: linear-gradient(150deg, #e9f7f4, #f4fafc 70%, #eaf1ff); }
+.boricart-help-panel { background: linear-gradient(145deg, #172a31, #124e57); }
+@media (prefers-reduced-motion: reduce) {
+  .boricart-market-home *, .boricart-market-home *::before, .boricart-market-home *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
