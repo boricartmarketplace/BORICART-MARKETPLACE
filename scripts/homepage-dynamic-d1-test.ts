@@ -219,6 +219,18 @@ async function run() {
       assert.equal((await reqJson(env, method, urlPath, { token: suspToken })).status, 403);
     }
     check('Role enforcement: unauth 401, store_keeper/dispatcher/suspended 403 on banners, categories & media');
+    // The hosted administrator login must use the same authentication and role checks.
+    assert.equal((await reqJson(env, 'GET', '/api/auth/me')).status, 401);
+    assert.equal((await reqJson(env, 'GET', '/api/auth/me', { token: 'invalid' })).status, 401);
+    assert.equal((await reqJson(env, 'GET', '/api/auth/me', { token: suspToken })).status, 403);
+    for (const [token, role] of [[adminToken, 'overall_admin'], [keeperToken, 'store_keeper'], [dispToken, 'order_dispatcher']]) {
+      const me = await reqJson(env, 'GET', '/api/auth/me', { token });
+      assert.equal(me.status, 200);
+      assert.equal(me.json.role, role);
+      assert.equal(me.json.status, 'active');
+      assert.equal(me.json.emailVerified, true);
+    }
+    check('Staff login identity endpoint verifies valid tokens and active roles only');
 
     // 3. Empty public homepage state (0 banners, 0 categories)
     const emptyHp = await reqJson(env, 'GET', '/api/public/homepage');
