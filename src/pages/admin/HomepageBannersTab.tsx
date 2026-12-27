@@ -391,7 +391,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
       return;
     }
     if (renderMode === 'full_image' && !imageUrl.trim()) {
-      setFormError('Upload or select a desktop banner image (~1400x400 / 3.5:1) for Full-Image banner mode.');
+      setFormError('Upload or select a desktop banner image (~1440x505 / 2.85:1) for Full-Image banner mode.');
       return;
     }
     if (imageUrl.trim().toLowerCase().startsWith('data:')) {
@@ -488,7 +488,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
             Homepage Banners
           </h1>
           <p className="text-xs text-neutral-500 mt-1">
-            Upload full designed seasonal banner artwork (~1400×400 desktop 3.5:1 + optional 16:9 mobile) or build a composed card, preview inside the rounded inset carousel, reorder, and publish to staging D1.
+            Upload full designed seasonal banner artwork (~1440×505 desktop 2.85:1 + optional 16:9 mobile) or build a composed card, preview inside the centred, rounded sliding cards, reorder, and publish to staging D1.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -553,7 +553,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
                   previewMode === 'desktop' ? 'bg-[#111111] text-white' : 'bg-neutral-100 text-neutral-600'
                 }`}
               >
-                Desktop 3.5:1
+                Desktop 2.85:1
               </button>
               <button
                 type="button"
@@ -582,7 +582,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
                 Full Designed Banner Image (Primary)
               </p>
               <p className="text-[11px] text-neutral-600 mt-0.5">
-                Renders your uploaded 3.5:1 desktop (+ optional 16:9 mobile) artwork cleanly inside the rounded carousel with no text overlay.
+                Renders your uploaded 2.85:1 desktop (+ optional 16:9 mobile) artwork cleanly inside the rounded carousel with no text overlay.
               </p>
             </button>
             <button
@@ -621,7 +621,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
               {renderMode === 'full_image' ? (
                 <div
                   className={`w-full flex items-center justify-center overflow-hidden ${
-                    previewMode === 'mobile' ? 'aspect-[16/9]' : 'aspect-[3.5/1]'
+                    previewMode === 'mobile' ? 'aspect-[16/9]' : 'aspect-[2.85/1]'
                   }`}
                 >
                   {activePreviewImage ? (
@@ -634,7 +634,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
                     <div className="text-center px-6 py-4 space-y-1 text-neutral-500">
                       <ImageIcon className="w-8 h-8 mx-auto opacity-50" />
                       <p className="text-xs font-semibold text-neutral-700">
-                        Upload {previewMode === 'mobile' ? '16:9 mobile or desktop' : '1400×400 (3.5:1) desktop'} banner artwork
+                        Upload {previewMode === 'mobile' ? '16:9 mobile or desktop' : '1440×505 (2.85:1) desktop'} banner artwork
                       </p>
                       <p className="text-[11px]">
                         Full-image mode shows your uploaded creative edge-to-edge inside the rounded frame with zero duplicated overlay text.
@@ -647,7 +647,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
                   className={`w-full flex items-center ${
                     previewMode === 'mobile'
                       ? 'aspect-[16/9] min-h-[192px] px-9 pt-3 pb-9'
-                      : 'aspect-[3.5/1] px-14 py-6'
+                      : 'aspect-[2.85/1] px-14 py-6'
                   }`}
                 >
                   <div className="w-full h-full grid grid-cols-12 gap-3 items-center">
@@ -749,7 +749,7 @@ export const HomepageBannersTab: React.FC<HomepageBannersTabProps> = ({
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-[#111111]">
-                  Desktop Banner Artwork (~1400×400 · 3.5:1) {renderMode === 'full_image' && <span className="text-red-500">*</span>}
+                  Desktop Banner Artwork (~1440×505 · 2.85:1) {renderMode === 'full_image' && <span className="text-red-500">*</span>}
                 </label>
                 {desktopDimensions && (
                   <span className="text-[10px] font-mono text-neutral-500">
