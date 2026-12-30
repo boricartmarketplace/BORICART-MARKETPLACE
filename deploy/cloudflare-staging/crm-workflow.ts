@@ -1,5 +1,6 @@
 import type { D1LikeDatabase } from './d1-sqlite-adapter';
 import {readDateRange} from './crm-date';
+import {hasHrAccess} from './crm-hr';
 import { NIGERIAN_STATES } from '../../src/constants/deliveryConstants';
 type Actor={uid:string;email:string;role:string;displayName:string};
 type Result={status:number;body:Record<string,unknown>};
@@ -63,6 +64,7 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
    const e=email(body?.email),name=clean(body?.name,100),role=clean(body?.role,25);
    if(!validEmail(e)||!name||!['closer','delivery_agent'].includes(role))return fail(400,'Enter a valid staff email, name and operational role.');
    if(e===actor.email)return fail(409,'The owner already has full access.');
+   if(await hasHrAccess(db,e))return fail(409,'This account is HR. Use Staff & HR to change its role.');
    const existing=await db.prepare('SELECT role,status FROM staff_admins WHERE email=?').bind(e).first<{role:string;status:string}>();
    if(existing&&existing.role!=='order_dispatcher')return fail(409,'This email already has a different staff role.');
    if(existing&&existing.status!=='active')return fail(409,'This staff account is suspended. Review its status before granting CRM access.');

@@ -1,6 +1,9 @@
 import type { D1LikeDatabase, D1LikePreparedStatement } from './d1-sqlite-adapter';
 import { handleCrmWorkflowRoute } from './crm-workflow';
 import { handleCrmFinance } from './crm-finance';
+import { handleNativeFormAdmin,publicIntakeConfigured } from './crm-native-intake';
+import { handleCrmStock } from './crm-stock';
+import { handleCrmHr,hasHrAccess } from './crm-hr';
 import {
   getD1CatalogProductForOrder,
   getPublicD1ProductBySlug,
@@ -100,6 +103,9 @@ export interface WorkerEnv {
   DISABLE_LIVE_TRACKING?: string;
   DISABLE_AI_BILLING?: string;
   ENABLE_CRM_WORKFLOW?: string;
+  ENABLE_PUBLIC_ORDER_FORMS?: string;
+  PUBLIC_ORDER_TURNSTILE_SITE_KEY?: string;
+  PUBLIC_ORDER_TURNSTILE_SECRET?: string;
   /** Test-only injection hooks (never set in Wrangler production/staging config). */
   CATALOG_OVERRIDE?: WorkerCatalogItem[];
   JWKS_OVERRIDE?: { keys: JsonWebKeyWithKid[] };
@@ -1848,6 +1854,7 @@ export async function handleWorkerRequest(
       uid: staff.uid, email: staff.email, emailVerified: true,
       name: staff.displayName, role: staff.role, status: 'active',
       financeOwner: staff.role==='overall_admin'&&staff.email===(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase(),
+      hrAccess: await hasHrAccess(env.DB,staff.email),
     }, 200, request, env);
   }
 
@@ -1861,8 +1868,11 @@ export async function handleWorkerRequest(
     try {
       const body = method==='POST'||method==='PATCH'?await readJsonBody(request):null;
       const finance=path==='/api/admin/crm/finance'||path.startsWith('/api/admin/crm/finance/');
-      if(finance&&(auth.staff.role!=='overall_admin'||auth.staff.email!==(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase()))return jsonResponse({error:'Only the verified owner may access finance.',code:'FORBIDDEN'},403,request,env);
-      const result=finance?await handleCrmFinance(db,auth.staff,method,path,url,body):await handleCrmWorkflowRoute(db,auth.staff,method,path,url,body);
+      const forms=path==='/api/admin/crm/forms'||path.startsWith('/api/admin/crm/forms/');
+      const inventory=path==='/api/admin/crm/inventory'||path.startsWith('/api/admin/crm/inventory/');
+      const hr=path==='/api/admin/crm/staff-management';
+      if((finance||forms||inventory)&&(auth.staff.role!=='overall_admin'||auth.staff.email!==(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase()))return jsonResponse({error:'Only the verified owner may access this section.',code:'FORBIDDEN'},403,request,env);
+      const result=hr?await handleCrmHr(db,auth.staff,(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase(),method,path,body):inventory?await handleCrmStock(db,auth.staff,method,path,url,body):finance?await handleCrmFinance(db,auth.staff,method,path,url,body):forms?await handleNativeFormAdmin(db,auth.staff,method,path,body,publicIntakeConfigured(env)):await handleCrmWorkflowRoute(db,auth.staff,method,path,url,body);
       return jsonResponse(result.body,result.status,request,env);
     } catch {
       return jsonResponse({error:'CRM storage request failed; no success was assumed.',code:'CRM_STORAGE_ERROR'},500,request,env);
