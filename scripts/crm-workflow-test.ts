@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createSign,generateKeyPairSync} from 'node:crypto';
 import {createNodeSqliteD1Adapter} from '../deploy/cloudflare-staging/d1-sqlite-adapter';
 import {fetchRelease} from '../deploy/cloudflare-staging/catalog-release';
+import {fetchCrm} from '../deploy/cloudflare-staging/crm-standalone-release';
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const key={...publicKey.export({format:'jwk'}),kid:'crm-test',alg:'RS256',use:'sig'};
 const project='crm-test-project',owner='owner@boricart.test',closer='closer@boricart.test',agent='agent@boricart.test',other='other@boricart.test';
@@ -16,19 +17,21 @@ const db=adapter.db;const migration=readFileSync('deploy/cloudflare-staging/migr
 const env:any={DB:db,RELEASE_CATALOG_ONLY:'true',ENABLE_CRM_WORKFLOW:'true',ROOT_ADMIN_EMAIL:owner,FIREBASE_PROJECT_ID:project,JWKS_OVERRIDE:{keys:[key]}};
 const check=(s:string)=>console.log('PASS '+s);
 async function req(path:string,method='GET',body?:unknown,who:string|null=owner,flags:Record<string,unknown>={}){
- const r=await fetchRelease(new Request('https://www.boricart.com.ng'+path,{method,headers:{...(who?{Authorization:'Bearer '+jwt(who)}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),{...env,...flags});
+ const r=await (standalone?fetchCrm:fetchRelease)(new Request('https://www.boricart.com.ng'+path,{method,headers:{...(who?{Authorization:'Bearer '+jwt(who)}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined}),{...env,...flags});
  return {status:r.status,data:await r.json() as any,headers:r.headers};
 }
 const base='/api/admin/crm';
+const standalone=process.argv.includes('--standalone');
 const payload={requestId:'test-req-123456789',source:'sniper',externalOrderId:'SYNTHETIC-1',customerName:'Synthetic CRM Test',phone:'08000000000',state:'Lagos',city:'Sample',address:'Internal testing address',product:'Motion sensor light',package:'Four lights',quantity:4,totalAmount:28500,deliveryFee:0,orderDate:'2026-12-29T10:00:00+01:00',comment:'Recorded from a synthetic test'};
 try{
- assert.equal((await req(base+'/orders','GET',undefined,owner,{ENABLE_CRM_WORKFLOW:'false'})).status,403);
+ assert.equal((await req(base+'/orders','GET',undefined,owner,{ENABLE_CRM_WORKFLOW:'false'})).status,standalone?503:403);
  assert.equal((await req(base+'/orders')).status,503);
  await db.exec!(migration);await db.exec!(migration);
  assert.equal((await req(base+'/orders','GET',undefined,null)).status,401);
  assert.equal((await req(base+'/orders','GET',undefined,other)).status,403);
- assert.equal((await req('/api/orders','POST',payload)).status,403);
- assert.equal((await req('/api/abandoned-leads','POST',{})).status,403);
+ assert.equal((await req('/api/orders','POST',payload)).status,standalone?404:403);
+ assert.equal((await req('/api/abandoned-leads','POST',{})).status,standalone?404:403);
+ if(standalone){let path='';const assets={fetch:async(r:Request)=>{path=new URL(r.url).pathname;return new Response('login')}};const x=await fetchCrm(new Request('https://crm.example.test/admin'),{...env,ASSETS:assets});assert.equal(x.status,200);assert.equal(path,'/');assert.equal((await fetchCrm(new Request('https://crm.example.test/_worker.js'),env)).status,404);}
  check('staging feature flag, additive migration, auth and live checkout remain locked');
  let r=await req(base+'/staff','POST',{email:closer,name:'Test closer',role:'closer'});assert.equal(r.status,201,JSON.stringify(r.data));
  r=await req(base+'/staff','POST',{email:agent,name:'Test agent',role:'delivery_agent'});assert.equal(r.status,201);
