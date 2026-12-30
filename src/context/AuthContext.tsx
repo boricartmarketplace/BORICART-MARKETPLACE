@@ -15,6 +15,7 @@ interface AuthContextType {
   isAdmin: boolean;
   adminRole: AdminRole;
   baseRole: AdminRole;
+  financeOwner: boolean;
   staffUser: AdminUser | null;
   isLoading: boolean;
   authError: string | null;
@@ -55,12 +56,14 @@ interface VerifiedStaffMeResponse {
   name?: string;
   role: AdminRole;
   status: 'active' | 'suspended';
+  financeOwner?: boolean;
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminRole, setAdminRole] = useState<AdminRole>('order_dispatcher');
+  const [financeOwner,setFinanceOwner]=useState(false);
   const [baseRole, setBaseRole] = useState<AdminRole>('order_dispatcher');
   const [staffUser, setStaffUser] = useState<AdminUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -68,6 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const resetAuthState = useCallback(() => {
     setIsAdmin(false);
+    setFinanceOwner(false);
     setStaffUser(null);
     setBaseRole('order_dispatcher');
     setAdminRole('order_dispatcher');
@@ -104,6 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const applyVerifiedStaff = useCallback((verified: VerifiedStaffMeResponse) => {
+    setFinanceOwner(verified.financeOwner===true&&verified.role==='overall_admin');
     setBaseRole(verified.role);
     setAdminRole(verified.role);
     setStaffUser({
@@ -249,6 +254,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAdmin,
         adminRole,
         baseRole,
+        financeOwner,
         staffUser,
         isLoading,
         authError,
