@@ -99,6 +99,73 @@ try{
   assert.equal((await req(finance+'/expenses/'+ex.data.id,'PATCH',{reason:'Correction'})).status,200);
   f=await req(finance);assert.equal(f.data.totalExpenseKobo,0);assert.equal(f.data.expenseCount,1);assert.ok(f.data.expenses[0].voided_at);assert.equal(f.headers.get('Cache-Control'),'no-store');
   check('exact root owner finance access, expense audit, verified collections, dates and idempotency');
+  await db.exec!(readFileSync('deploy/cloudflare-staging/migrations/0007_crm_native_intake.sql','utf8'));
+  const formFlags:any={ENABLE_PUBLIC_ORDER_FORMS:'true',PUBLIC_ORDER_TURNSTILE_SITE_KEY:'test-site-key',PUBLIC_ORDER_TURNSTILE_SECRET:'synthetic-test-secret',FETCH_OVERRIDE:async(_:string,init:any)=>{const token=init.body.get('response');return new Response(JSON.stringify({success:token==='synthetic-token',hostname:'www.boricart.com.ng',action:'boricart_order'}),{status:200})}};
+  const formAdmin=base+'/forms';
+  assert.equal((await req(formAdmin,'GET',undefined,closer,formFlags)).status,403);
+  assert.equal((await req(formAdmin,'GET',undefined,'other-admin@boricart.test',formFlags)).status,403);
+  const form=(await req(formAdmin,'GET',undefined,owner,formFlags)).data.forms.find((f:any)=>f.slug==='quickwipe');
+  const publicPath='/api/public/order-form/quickwipe';
+  assert.equal((await req(publicPath,'GET',undefined,null,formFlags)).status,404);
+  let activate=await req(formAdmin+'/quickwipe','PATCH',{product:form.product,packages:form.packages,paymentPolicy:form.payment_policy,pixelId:form.pixel_id,active:true,expectedVersion:form.version},owner,formFlags);
+  assert.equal(activate.status,200,JSON.stringify(activate.data));
+  const formPublic=await req(publicPath,'GET',undefined,null,formFlags);assert.equal(formPublic.status,200);assert.equal(formPublic.data.form.packages[0].price,22000);assert.equal(formPublic.data.form.version,1);
+  assert.ok(!JSON.stringify(formPublic.data).includes('synthetic-test-secret'));
+  const pubPayload={requestId:'synthetic-native-order-1234',packageId:'5',formVersion:1,customerName:'Synthetic Test',phone:'08000000001',state:'Lagos',city:'Ikeja',address:'Synthetic address testing only',ready:true,privacyAccepted:true,measurementConsent:false,turnstileToken:'synthetic-token',totalAmount:1};
+  async function publicSubmit(body:any,origin='https://www.boricart.com.ng',flags=formFlags){
+   const r=await fetchCrm(new Request('https://www.boricart.com.ng'+publicPath,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.8'},body:JSON.stringify(body)}),{...env,...flags});
+   return {status:r.status,data:await r.json() as any,headers:r.headers}
+  }
+  assert.equal((await publicSubmit(pubPayload,'https://example.invalid')).status,403);
+  assert.equal((await publicSubmit({...pubPayload,turnstileToken:'wrong'})).status,400);
+  assert.equal((await publicSubmit({...pubPayload,phone:'123'})).status,400);
+  let native=await publicSubmit(pubPayload);assert.equal(native.status,201,JSON.stringify(native.data));assert.equal(native.data.measurement,null);
+  const nativeRow=await db.prepare('SELECT total_amount,payment_status,status,deposit_required,crm_source_tag FROM orders WHERE order_number=?').bind(native.data.orderNumber).first<any>();assert.equal(nativeRow.total_amount,22000);assert.equal(nativeRow.payment_status,'unpaid');assert.equal(nativeRow.status,'pending');assert.equal(nativeRow.deposit_required,0);assert.equal(nativeRow.crm_source_tag,'crm_native_quickwipe');
+  assert.equal((await publicSubmit(pubPayload)).data.duplicate,true);
+  assert.equal((await publicSubmit({...pubPayload,requestId:'another-native-id-1234'})).status,409);
+  const second=await publicSubmit({...pubPayload,requestId:'another-native-id-8888',phone:'08000000002',state:'Oyo',city:'Ibadan',measurementConsent:true});assert.equal(second.status,201,JSON.stringify(second.data));assert.equal(second.data.measurement.value,22000);
+  assert.equal((await db.prepare('SELECT deposit_required FROM orders WHERE order_number=?').bind(second.data.orderNumber).first<any>()).deposit_required,1);
+  assert.equal((await req(base+'/orders?q='+encodeURIComponent(native.data.orderNumber))).data.total,1);
+  const frame=await fetchCrm(new Request('https://www.boricart.com.ng/order/quickwipe'),{...env,ASSETS:{fetch:async()=>new Response('form',{headers:{'X-Frame-Options':'DENY'}})}});assert.equal(frame.headers.get('X-Frame-Options'),null);assert.ok(frame.headers.get('Content-Security-Policy')?.includes('https://shopatboricart.com.ng'));
+  check('native forms owner authorization, authoritative prices, consent, Turnstile, duplicate and payment policy checks');
+  await db.exec!(readFileSync('deploy/cloudflare-staging/migrations/0008_crm_stock_hr.sql','utf8'));
+  const hrPath=base+'/staff-management',stockPath=base+'/inventory',hr='hr@boricart.test',newCloser='new-closer@boricart.test';
+  assert.equal((await req(hrPath,'GET',undefined,closer)).status,403);
+  let hrCreate=await req(hrPath,'POST',{email:hr,name:'Synthetic HR',role:'hr',status:'active',reason:'Synthetic HR role test'});assert.equal(hrCreate.status,201,JSON.stringify(hrCreate.data));
+  assert.equal((await req('/api/auth/me','GET',undefined,hr)).data.hrAccess,true);
+  assert.equal((await req('/api/auth/me','GET',undefined,hr)).data.financeOwner,false);
+  assert.equal((await req(base+'/orders','GET',undefined,hr)).status,403);
+  assert.equal((await req(finance,'GET',undefined,hr)).status,403);
+  assert.equal((await req(stockPath,'GET',undefined,hr)).status,403);
+  assert.equal((await req(formAdmin,'GET',undefined,hr,formFlags)).status,403);
+  assert.equal((await req(hrPath,'POST',{email:owner,name:'Not allowed',role:'hr',status:'active',reason:'Test owner protection'},hr)).status,403);
+  assert.equal((await req(hrPath,'POST',{email:hr,name:'Not allowed',role:'closer',status:'active',reason:'Test self change protection'},hr)).status,403);
+  let h=await req(hrPath,'POST',{email:newCloser,name:'Test closer',role:'closer',status:'active',reason:'New staff'},hr);assert.equal(h.status,201,JSON.stringify(h.data));
+  let staffList=await req(hrPath,'GET',undefined,hr);assert.equal(staffList.status,200);assert.ok(!staffList.data.staff.some((s:any)=>s.email===owner));
+  let newRow=staffList.data.staff.find((s:any)=>s.email===newCloser);assert.equal(newRow.role,'closer');
+  h=await req(hrPath,'PATCH',{email:newCloser,name:'Test closer',role:'closer',status:'suspended',reason:'Suspension test',expectedUpdatedAt:newRow.updated_at},hr);assert.equal(h.status,200,JSON.stringify(h.data));
+  assert.equal((await req('/api/auth/me','GET',undefined,newCloser)).status,403);
+  staffList=await req(hrPath,'GET',undefined,hr);newRow=staffList.data.staff.find((s:any)=>s.email===newCloser);
+  assert.equal((await req(hrPath,'PATCH',{email:newCloser,name:'Test closer',role:'delivery_agent',status:'active',reason:'Reactivate with updated role',expectedUpdatedAt:newRow.updated_at},hr)).status,200);
+  assert.equal((await req('/api/auth/me','GET',undefined,newCloser)).status,200);
+  check('HR can manage and suspend non-owner staff, but cannot access finance, orders or stock');
+  assert.equal((await req(stockPath,'GET',undefined,agent)).status,403);
+  const stockAgent=await req(stockPath+'/agents','POST',{name:'Synthetic Lagos agent',state:'Lagos',city:'Ikeja',staffEmail:agent});assert.equal(stockAgent.status,201,JSON.stringify(stockAgent.data));
+  const ag=stockAgent.data.id;
+  const mv=(kind:string,quantity:number,version:number,requestId=crypto.randomUUID())=>req(stockPath+'/movements','POST',{agentId:ag,productId:'quickwipe',kind,quantity,expectedVersion:version,comment:'Synthetic stock test',requestId});
+  let m=await mv('stock_sent',20,0);assert.equal(m.status,201,JSON.stringify(m.data));
+  let inventory=await req(stockPath);assert.equal(inventory.data.balances[0].incoming,20);assert.equal(inventory.data.balances[0].available,0);
+  m=await mv('stock_received',20,1);assert.equal(m.status,201,JSON.stringify(m.data));
+  assert.equal((await mv('dispatch_direct',25,2)).status,409);
+  const rid=crypto.randomUUID();m=await mv('reserve',5,2,rid);assert.equal(m.status,201);assert.equal((await mv('reserve',5,2,rid)).data.duplicate,true);
+  assert.equal((await mv('dispatch',5,3)).status,201);assert.equal((await mv('delivered',5,4)).status,201);
+  inventory=await req(stockPath);assert.equal(inventory.data.balances[0].available,15);assert.equal(inventory.data.balances[0].delivered,5);assert.equal(inventory.data.balances[0].dispatched,0);
+  assert.equal((await mv('return_after_delivery',2,5)).status,201);
+  inventory=await req(stockPath+'?agent='+ag+'&product=quickwipe');assert.equal(inventory.data.balances[0].available,17);assert.equal(inventory.data.balances[0].delivered,3);assert.equal(inventory.data.movementCount,6);
+  assert.equal((await mv('damaged',1,2)).status,409);
+  check('agent stock sent, received, reserved, dispatched, delivered and returned with atomic balances and no negatives');
+
+
  }
 
  console.log('All CRM workflow checks passed.');
