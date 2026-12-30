@@ -3,6 +3,7 @@ import { handleWorkerRequest, type WorkerEnv } from './worker';
 type ReleaseEnv = WorkerEnv & { RELEASE_CATALOG_ONLY?: string };
 export function allowedCatalogueRoute(path: string, method: string) {
   if (method === 'GET' && ['/api/health','/api/public/homepage','/api/categories/public','/api/banners/public','/api/catalog/public','/api/auth/me'].includes(path)) return true;
+  if (['GET','POST','PATCH'].includes(method) && /^\/api\/admin\/crm\/(?:orders(?:\/[a-zA-Z0-9_-]{1,100})?|staff)$/.test(path)) return true;
   if (method === 'GET' && /^\/api\/media\/med_[a-zA-Z0-9_-]{6,64}$/.test(path)) return true;
   if (['GET','POST','PATCH','DELETE'].includes(method) && /^\/api\/admin\/(?:media|banners|categories|products)(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(path)) return true;
   return false;

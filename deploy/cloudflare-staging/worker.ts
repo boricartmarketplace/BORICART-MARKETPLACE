@@ -1,4 +1,5 @@
 import type { D1LikeDatabase, D1LikePreparedStatement } from './d1-sqlite-adapter';
+import { handleCrmWorkflowRoute } from './crm-workflow';
 import {
   getD1CatalogProductForOrder,
   getPublicD1ProductBySlug,
@@ -97,6 +98,7 @@ export interface WorkerEnv {
   NATIVE_BUNDLE_LEARNING_KIT_STAGING_VERIFIED?: string;
   DISABLE_LIVE_TRACKING?: string;
   DISABLE_AI_BILLING?: string;
+  ENABLE_CRM_WORKFLOW?: string;
   /** Test-only injection hooks (never set in Wrangler production/staging config). */
   CATALOG_OVERRIDE?: WorkerCatalogItem[];
   JWKS_OVERRIDE?: { keys: JsonWebKeyWithKid[] };
@@ -1847,6 +1849,22 @@ export async function handleWorkerRequest(
     }, 200, request, env);
   }
 
+  // Isolated CRM workflow. Never opens legacy checkout or tracking routes.
+  if (path.startsWith('/api/admin/crm/')) {
+    if (env.ENABLE_CRM_WORKFLOW !== 'true') return jsonResponse({error:'CRM workflow is not enabled.',code:'FEATURE_DISABLED'},403,request,env);
+    const auth = await authenticateStaff(request, env);
+    if (!auth.staff) return jsonResponse({error:auth.error||'Unauthorized',code:auth.code||'UNAUTHORIZED'},auth.status||401,request,env);
+    const db = requireDb(env,request);
+    if (db instanceof Response) return db;
+    try {
+      const body = method==='POST'||method==='PATCH'?await readJsonBody(request):null;
+      const result = await handleCrmWorkflowRoute(db,auth.staff,method,path,url,body);
+      return jsonResponse(result.body,result.status,request,env);
+    } catch {
+      return jsonResponse({error:'CRM storage request failed; no success was assumed.',code:'CRM_STORAGE_ERROR'},500,request,env);
+    }
+  }
+
   // 8b. Protected overall_admin media, banners, category & product/bundle CRUD routes
   if (
     path.startsWith('/api/admin/media') ||
@@ -1915,6 +1933,9 @@ export async function handleWorkerRequest(
     if (dbOrRes instanceof Response) return dbOrRes;
     const db = dbOrRes;
     const { staff } = auth;
+    if (env.ENABLE_CRM_WORKFLOW === 'true' && staff.role === 'order_dispatcher') {
+      return jsonResponse({error:'Use assigned CRM workflow orders.',code:'FORBIDDEN'},403,request,env);
+    }
 
     if (method === 'GET' && path === '/api/orders') {
       const result =
