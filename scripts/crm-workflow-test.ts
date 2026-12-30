@@ -68,5 +68,38 @@ try{
  const raw=await db.prepare('SELECT status,recognized_revenue FROM orders WHERE id=?').bind(id).first<any>();assert.equal(raw.status,'delivered');assert.equal(raw.recognized_revenue,28500);
  assert.equal(order.headers.get('Cache-Control'),'no-store');assert.ok(!JSON.stringify(order.data).includes('lookup_token_hash'));
  check('completed delivery and paid status, authorized revenue, no tokens in private response');
+ assert.equal((await req(base+'/orders?from=2026-12-29&to=2026-12-29&payment=paid&status=delivered')).data.total,1);
+ assert.equal((await req(base+'/orders?from=2026-12-28&to=2026-12-28')).data.total,0);
+ assert.equal((await req(base+'/orders?payment=unpaid&status=delivered')).data.total,0);
+ assert.equal((await req(base+'/orders?from=2026-02-30')).status,400);
+ assert.equal((await req(base+'/orders?payment=nope')).status,400);
+ check('combined original WAT date range, payment and delivery status filters');
+ if(standalone){
+  const finance=base+'/finance';
+  assert.equal((await req(finance)).status,503);
+  await db.exec!(readFileSync('deploy/cloudflare-staging/migrations/0006_crm_finance.sql','utf8'));
+  assert.equal((await req(finance,'GET',undefined,null)).status,401);
+  assert.equal((await req(finance,'GET',undefined,closer)).status,403);
+  assert.equal((await req(finance+'/expenses','POST',{},agent)).status,403);
+  await db.prepare("INSERT INTO staff_admins(email,role,status,display_name,updated_at) VALUES(?,'overall_admin','active','Other admin',?)").bind('other-admin@boricart.test',new Date().toISOString()).run();
+  assert.equal((await req(finance,'GET',undefined,'other-admin@boricart.test')).status,403);
+  assert.equal((await req('/api/auth/me','GET',undefined,closer)).data.financeOwner,false);
+  assert.equal((await req('/api/auth/me','GET',undefined,owner)).data.financeOwner,true);
+  let f=await req(finance);
+  assert.equal(f.status,200,JSON.stringify(f.data));assert.equal(f.data.orders.order_value,28500);assert.equal(f.data.collections.collected,28500);
+  assert.equal(f.data.totalExpenseKobo,0);assert.equal(f.data.netRecordedKobo,2850000);
+  const expense={requestId:'synthetic-expense-1234',expenseDate:'2026-12-29',category:'advertising',amountKobo:399999,description:'Synthetic ad expense',orderRef:payload.externalOrderId};
+  const ex=await req(finance+'/expenses','POST',expense);assert.equal(ex.status,201,JSON.stringify(ex.data));
+  assert.equal((await req(finance+'/expenses','POST',expense)).data.duplicate,true);
+  assert.equal((await req(finance+'/expenses','POST',{...expense,requestId:'synthetic-invalid-exp',amountKobo:-1})).status,400);
+  assert.equal((await req(finance+'/expenses','POST',{...expense,requestId:'synthetic-future-exp',expenseDate:'2099-01-01'})).status,400);
+  f=await req(finance);assert.equal(f.data.totalExpenseKobo,399999);assert.equal(f.data.netRecordedKobo,2450001);assert.equal(f.data.expenseCount,1);
+  assert.equal((await req(finance+'?from=2026-12-28&to=2026-12-28')).data.totalExpenseKobo,0);
+  assert.equal((await req(finance+'/expenses/'+ex.data.id,'PATCH',{reason:'Duplicate was corrected'},closer)).status,403);
+  assert.equal((await req(finance+'/expenses/'+ex.data.id,'PATCH',{reason:'Correction'})).status,200);
+  f=await req(finance);assert.equal(f.data.totalExpenseKobo,0);assert.equal(f.data.expenseCount,1);assert.ok(f.data.expenses[0].voided_at);assert.equal(f.headers.get('Cache-Control'),'no-store');
+  check('exact root owner finance access, expense audit, verified collections, dates and idempotency');
+ }
+
  console.log('All CRM workflow checks passed.');
 }finally{adapter.close()}
