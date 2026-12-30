@@ -1,5 +1,6 @@
 import type { D1LikeDatabase, D1LikePreparedStatement } from './d1-sqlite-adapter';
 import { handleCrmWorkflowRoute } from './crm-workflow';
+import { handleCrmFinance } from './crm-finance';
 import {
   getD1CatalogProductForOrder,
   getPublicD1ProductBySlug,
@@ -1846,6 +1847,7 @@ export async function handleWorkerRequest(
     return jsonResponse({
       uid: staff.uid, email: staff.email, emailVerified: true,
       name: staff.displayName, role: staff.role, status: 'active',
+      financeOwner: staff.role==='overall_admin'&&staff.email===(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase(),
     }, 200, request, env);
   }
 
@@ -1858,7 +1860,9 @@ export async function handleWorkerRequest(
     if (db instanceof Response) return db;
     try {
       const body = method==='POST'||method==='PATCH'?await readJsonBody(request):null;
-      const result = await handleCrmWorkflowRoute(db,auth.staff,method,path,url,body);
+      const finance=path==='/api/admin/crm/finance'||path.startsWith('/api/admin/crm/finance/');
+      if(finance&&(auth.staff.role!=='overall_admin'||auth.staff.email!==(env.ROOT_ADMIN_EMAIL||DEFAULT_ROOT_ADMIN).toLowerCase()))return jsonResponse({error:'Only the verified owner may access finance.',code:'FORBIDDEN'},403,request,env);
+      const result=finance?await handleCrmFinance(db,auth.staff,method,path,url,body):await handleCrmWorkflowRoute(db,auth.staff,method,path,url,body);
       return jsonResponse(result.body,result.status,request,env);
     } catch {
       return jsonResponse({error:'CRM storage request failed; no success was assumed.',code:'CRM_STORAGE_ERROR'},500,request,env);

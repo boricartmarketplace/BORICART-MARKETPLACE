@@ -5,7 +5,7 @@ export async function fetchCrm(request:Request,env:WorkerEnv){
  if(p==='/_worker.js'||p.startsWith('/_worker.js/'))return json(404,'Not found');
  if(p.startsWith('/api/')){
    if(!env.DB||env.ENABLE_CRM_WORKFLOW!=='true')return json(503,'Private CRM storage not configured.');
-   if(!(p==='/api/auth/me'&&request.method==='GET')&&!(['GET','POST','PATCH'].includes(request.method)&&/^\/api\/admin\/crm\/(?:orders(?:\/[a-zA-Z0-9_-]{1,100})?|staff)$/.test(p)))return json(404,'Not found');
+   if(!(p==='/api/auth/me'&&request.method==='GET')&&!(['GET','POST','PATCH'].includes(request.method)&&/^\/api\/admin\/crm\/(?:orders(?:\/[a-zA-Z0-9_-]{1,100})?|staff|finance(?:\/expenses(?:\/exp_[a-f0-9]{32})?)?)$/.test(p)))return json(404,'Not found');
    const res=await handleWorkerRequest(request,{...env,ENVIRONMENT:'production-crm',ALLOWED_ORIGINS:u.origin,ENABLE_NATIVE_BUNDLES:'false',NATIVE_BUNDLES_STAGING_VERIFIED:'false',DISABLE_LIVE_TRACKING:'true',DISABLE_AI_BILLING:'true'});
    const headers=new Headers(res.headers);headers.set('Cache-Control','no-store');headers.set('X-Robots-Tag','noindex, nofollow');
    return new Response(res.body,{status:res.status,headers});

@@ -1,4 +1,5 @@
 import type { D1LikeDatabase } from './d1-sqlite-adapter';
+import {readDateRange} from './crm-date';
 import { NIGERIAN_STATES } from '../../src/constants/deliveryConstants';
 type Actor={uid:string;email:string;role:string;displayName:string};
 type Result={status:number;body:Record<string,unknown>};
@@ -77,6 +78,9 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  if(method==='GET'&&path===base+'/orders'){
    const params:unknown[]=[];const where:string[]=[];
    if(!owner){where.push('w.'+assignedField+'=?');params.push(actor.email)}
+   const range=readDateRange(url);if(!range)return fail(400,'Choose a valid date range.');
+   if(url.searchParams.has('from')||url.searchParams.has('to')){where.push("date(o.created_at,'+1 hour') BETWEEN ? AND ?");params.push(range.from,range.to)}
+   const paymentFilter=url.searchParams.get('payment');if(paymentFilter){if(!['paid','unpaid'].includes(paymentFilter))return fail(400,'Invalid payment filter.');where.push('o.payment_status=?');params.push(paymentFilter)}
    const stage=url.searchParams.get('status');if(stage){if(!stages.includes(stage as Stage))return fail(400,'Invalid status filter.');where.push('COALESCE(w.stage,o.status)=?');params.push(stage)}
    const q=clean(url.searchParams.get('q'),100);if(q){const pattern='%'+q.replace(/[\\%_]/g,'\\$&')+'%';where.push("(o.order_number LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.state LIKE ? ESCAPE '\\')");params.push(pattern,pattern,pattern,pattern,pattern)}
    const predicate=where.length?' WHERE '+where.join(' AND '):'';
