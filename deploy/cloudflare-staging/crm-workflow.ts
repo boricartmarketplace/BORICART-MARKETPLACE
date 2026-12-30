@@ -50,9 +50,15 @@ async function history(db:D1LikeDatabase,id:string){return (await db.prepare("SE
 export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,method:string,path:string,url:URL,body:RecordRow|null):Promise<Result>{
  if(!await hasCrmWorkflow(db))return fail(503,'CRM workflow migration is required. No orders were changed.','CRM_NOT_CONFIGURED');
  const owner=actor.role==='overall_admin';
- const member=owner?null:await activeMember(db,actor.email);
- if(!owner&&!member)return fail(403,'Only authorized CRM staff may access orders.','FORBIDDEN');
- const assignedField=member?.workflow_role==='closer'?'closer_email':'agent_email'; // fixed allowlist, never user-controlled
+ const hr=!owner&&await hasHrAccess(db,actor.email);
+ const member=owner||hr?null:await activeMember(db,actor.email);
+ if(!owner&&!hr&&!member)return fail(403,'Only authorized CRM staff may access orders.','FORBIDDEN');
+ const sales=member?.workflow_role==='closer';
+ const assignedField=sales?'closer_email':'agent_email'; // fixed allowlist, never user-controlled
+ const scope=owner||hr?'':sales?'(w.closer_email=? OR w.closer_email IS NULL)':'w.agent_email=?';
+ const masked=(row:any)=>hr||sales&&!row.closer_email;
+ const present=(row:any)=>masked(row)?{...row,phone:'',whatsapp_number:null,email:null,delivery_address:'',latest_comment:sales?null:row.latest_comment,latest_comment_at:sales?null:row.latest_comment_at,latest_comment_by:sales?null:row.latest_comment_by}:row;
+ if(hr&&method!=='GET')return fail(403,'HR has read-only order access.','FORBIDDEN');
  const base='/api/admin/crm';
  if(method==='GET'&&path===base+'/staff'){
    if(!owner)return fail(403,'Only the owner may manage staff.','FORBIDDEN');
@@ -79,17 +85,24 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  }
  if(method==='GET'&&path===base+'/orders'){
    const params:unknown[]=[];const where:string[]=[];
-   if(!owner){where.push('w.'+assignedField+'=?');params.push(actor.email)}
+   if(scope){where.push(scope);params.push(actor.email)}
    const range=readDateRange(url);if(!range)return fail(400,'Choose a valid date range.');
    if(url.searchParams.has('from')||url.searchParams.has('to')){where.push("date(o.created_at,'+1 hour') BETWEEN ? AND ?");params.push(range.from,range.to)}
    const paymentFilter=url.searchParams.get('payment');if(paymentFilter){if(!['paid','unpaid'].includes(paymentFilter))return fail(400,'Invalid payment filter.');where.push('o.payment_status=?');params.push(paymentFilter)}
    const stage=url.searchParams.get('status');if(stage){if(!stages.includes(stage as Stage))return fail(400,'Invalid status filter.');where.push('COALESCE(w.stage,o.status)=?');params.push(stage)}
-   const q=clean(url.searchParams.get('q'),100);if(q){const pattern='%'+q.replace(/[\\%_]/g,'\\$&')+'%';where.push("(o.order_number LIKE ? ESCAPE '\\' OR o.customer_name LIKE ? ESCAPE '\\' OR o.phone LIKE ? ESCAPE '\\' OR o.external_order_id LIKE ? ESCAPE '\\' OR o.state LIKE ? ESCAPE '\\')");params.push(pattern,pattern,pattern,pattern,pattern)}
+   const q=clean(url.searchParams.get('q'),100);if(q){
+     const pattern='%'+q.replace(/[\\%_]/g,'\\$&')+'%';
+     const esc=" LIKE ? ESCAPE '\\'";
+     const fields=['o.order_number','o.customer_name','o.external_order_id','o.state'];
+     const search=fields.map(f=>f+esc);params.push(...fields.map(()=>pattern));
+     if(!hr){search.push(sales?'(w.closer_email=? AND o.phone'+esc+')':'o.phone'+esc);if(sales)params.push(actor.email);params.push(pattern)}
+     where.push('('+search.join(' OR ')+')');
+   }
    const predicate=where.length?' WHERE '+where.join(' AND '):'';
    const page=Math.min(100000,Math.max(1,Number.parseInt(url.searchParams.get('page')||'1',10)||1));
    const count=await db.prepare('SELECT count(*) AS n FROM orders o LEFT JOIN crm_order_workflows w ON w.order_id=o.id'+predicate).bind(...params).first<{n:number}>();
    const rows=await db.prepare(summarySelect+predicate+' ORDER BY o.created_at DESC,o.id DESC LIMIT 50 OFFSET ?').bind(...params,(page-1)*50).all();
-   return ok({orders:rows.results,total:count?.n||0,page,viewer:owner?'owner':member!.workflow_role})
+   return ok({orders:rows.results.map(present),total:count?.n||0,page,viewer:owner?'owner':hr?'hr':member!.workflow_role})
  }
  if(method==='POST'&&path===base+'/orders'){
    if(!owner)return fail(403,'Only the owner may create/import orders.','FORBIDDEN');
@@ -127,18 +140,22 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  const match=path.match(/^\/api\/admin\/crm\/orders\/([a-zA-Z0-9_-]{1,100})$/);
  if(!match)return fail(404,'CRM route not found.','NOT_FOUND');
  const id=match[1];
- const old=await db.prepare(summarySelect+' WHERE o.id=?'+(!owner?' AND w.'+assignedField+'=?':'')).bind(...(owner?[id]:[id,actor.email])).first<any>();
+ const old=await db.prepare(summarySelect+' WHERE o.id=?'+(scope?' AND '+scope:'')).bind(...(scope?[id,actor.email]:[id])).first<any>();
  if(!old)return fail(404,'Order not found or not assigned to you.','NOT_FOUND');
- if(method==='GET')return ok({order:old,history:await history(db,id)});
+ if(method==='GET')return ok({order:present(old),history:sales&&!old.closer_email?[]:await history(db,id)});
  if(method!=='PATCH'||!body)return fail(400,'Invalid order update.');
  const oldStage=old.stage as Stage,stage=(body.stage??oldStage) as Stage;
  const version=body.expectedVersion;
- const comment=clean(body.comment,2000);
+ const claim=body.claim===true;
+ if(claim&&(!sales||old.closer_email||['cancelled','returned','delivered'].includes(oldStage)))return fail(409,'This order is no longer available to claim. Refresh the queue.','CLAIM_UNAVAILABLE');
+ if(claim&&Object.keys(body).some(k=>!['expectedVersion','claim'].includes(k)))return fail(400,'Claim the order before making additional updates.');
+ if(sales&&!old.closer_email&&!claim)return fail(403,'Claim this order before updating it.','CLAIM_REQUIRED');
+ const comment=claim?'Order claimed by sales closer.':clean(body.comment,2000);
  if(!stages.includes(stage)||typeof version!=='number'||!Number.isInteger(version)||version!==old.version)return fail(409,'The order has changed. Refresh and try again.','VERSION_CONFLICT');
  if(stage!==oldStage&&!transition[oldStage]?.includes(stage))return fail(409,'That status transition is not allowed. Review the order history.');
  if(!owner&&stage!==oldStage&&!(member!.workflow_role==='closer'?closerStages:agentStages).includes(stage))return fail(403,'Your role cannot set this status.','FORBIDDEN');
  if(!owner&&('closerEmail' in body||'agentEmail' in body||'paymentStatus' in body))return fail(403,'Only the owner can change staff or payment status.','FORBIDDEN');
- const closer='closerEmail' in body?(email(body.closerEmail)||null):old.closer_email;
+ const closer=claim?actor.email:'closerEmail' in body?(email(body.closerEmail)||null):old.closer_email;
  const agent='agentEmail' in body?(email(body.agentEmail)||null):old.agent_email;
  const payment=body.paymentStatus??old.payment_status;
  if(!['paid','unpaid'].includes(payment))return fail(400,'Invalid payment status.');
@@ -151,8 +168,8 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  if(!changed&&!comment)return fail(400,'Add a comment or change order details.');
  if((stage!==oldStage&&['cancelled','returned','failed'].includes(stage)||payment!==old.payment_status)&&!comment)return fail(400,'Add a reason or payment confirmation comment.');
  const stamp=now(),eventId=uid('ev'),nextVersion=version+1;
- const guard=owner?'':' AND '+assignedField+'=?';
- const args:unknown[]=[stage,closer,agent,due,nextVersion,eventId,stamp,id,version];if(!owner)args.push(actor.email);
+ const guard=owner?'':claim?' AND closer_email IS NULL':' AND '+assignedField+'=?';
+ const args:unknown[]=[stage,closer,agent,due,nextVersion,eventId,stamp,id,version];if(!owner&&!claim)args.push(actor.email);
  const result=await db.batch([
   db.prepare("INSERT OR IGNORE INTO crm_order_workflows(order_id,stage,version,updated_at) SELECT id,status,0,updated_at FROM orders WHERE id=?").bind(id),
   db.prepare('UPDATE crm_order_workflows SET stage=?,closer_email=?,agent_email=?,next_followup_at=?,version=?,last_event_id=?,updated_at=? WHERE order_id=? AND version=?'+guard).bind(...args),
