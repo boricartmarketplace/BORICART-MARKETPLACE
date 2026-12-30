@@ -153,7 +153,17 @@ try{
   const hrOrders=await req(base+'/orders','GET',undefined,hr);assert.equal(hrOrders.status,200);assert.equal(hrOrders.data.total,3);assert.equal(hrOrders.data.viewer,'hr');assert.ok(hrOrders.data.orders.every((o:any)=>o.phone===''&&o.delivery_address===''&&o.email===null));
   assert.equal((await req(base+'/orders?q=08000000000','GET',undefined,hr)).data.total,0);
   const hrOrder=await req(base+'/orders/'+id,'GET',undefined,hr);assert.equal(hrOrder.status,200);assert.equal(hrOrder.data.order.stage,'delivered');assert.equal(hrOrder.data.order.phone,'');assert.equal(hrOrder.data.history.length,7);
-  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,comment:'Not allowed'},hr)).status,403);
+  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,comment:'Try changing payment',paymentStatus:'unpaid'},hr)).status,403);
+  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,stage:'returned',comment:'Try changing status'},hr)).status,403);
+  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,closerEmail:hr,comment:'Try changing assignment'},hr)).status,403);
+  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,comment:''},hr)).status,400);
+  const hrComment=await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,comment:'HR: confirm remittance with the closer'},hr);assert.equal(hrComment.status,200,JSON.stringify(hrComment.data));
+  assert.equal((await req(base+'/orders/'+id,'PATCH',{expectedVersion:6,comment:'Stale HR note'},hr)).status,409);
+  const commented=await req(base+'/orders/'+id,'GET',undefined,hr);
+  assert.equal(commented.data.order.stage,'delivered');assert.equal(commented.data.order.payment_status,'paid');assert.equal(commented.data.order.closer_email,closer);assert.equal(commented.data.order.latest_comment,'HR: confirm remittance with the closer');
+  assert.equal(commented.data.history[0].actor_name,'Synthetic HR');assert.equal(commented.data.history[0].event_type,'comment');assert.ok(Date.parse(commented.data.history[0].at));assert.equal(commented.data.order.phone,'');
+  assert.equal((await req(base+'/orders/'+id,'GET',undefined,closer)).data.order.latest_comment,'HR: confirm remittance with the closer');
+  assert.equal((await db.prepare('SELECT recognized_revenue FROM orders WHERE id=?').bind(id).first<any>()).recognized_revenue,28500);
   assert.equal((await req(base+'/orders','POST',payload,hr)).status,403);
   assert.equal((await req(base+'/orders?status=delivered&payment=paid','GET',undefined,hr)).data.total,1);
   assert.equal((await req(finance,'GET',undefined,hr)).status,403);
@@ -169,7 +179,7 @@ try{
   staffList=await req(hrPath,'GET',undefined,hr);newRow=staffList.data.staff.find((s:any)=>s.email===newCloser);
   assert.equal((await req(hrPath,'PATCH',{email:newCloser,name:'Test closer',role:'delivery_agent',status:'active',reason:'Reactivate with updated role',expectedUpdatedAt:newRow.updated_at},hr)).status,200);
   assert.equal((await req('/api/auth/me','GET',undefined,newCloser)).status,200);
-  check('HR can manage non-owner staff and view all orders read-only, but cannot access finance, contacts, or stock');
+  check('HR can manage non-owner staff and view orders and append comments, but cannot mutate status/assignments/payments or access finance, contacts, or stock');
   assert.equal((await req(stockPath,'GET',undefined,agent)).status,403);
   const stockAgent=await req(stockPath+'/agents','POST',{name:'Synthetic Lagos agent',state:'Lagos',city:'Ikeja',staffEmail:agent});assert.equal(stockAgent.status,201,JSON.stringify(stockAgent.data));
   const ag=stockAgent.data.id;
