@@ -58,7 +58,6 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  const scope=owner||hr?'':sales?'(w.closer_email=? OR w.closer_email IS NULL)':'w.agent_email=?';
  const masked=(row:any)=>hr||sales&&!row.closer_email;
  const present=(row:any)=>masked(row)?{...row,phone:'',whatsapp_number:null,email:null,delivery_address:'',latest_comment:sales?null:row.latest_comment,latest_comment_at:sales?null:row.latest_comment_at,latest_comment_by:sales?null:row.latest_comment_by}:row;
- if(hr&&method!=='GET')return fail(403,'HR has read-only order access.','FORBIDDEN');
  const base='/api/admin/crm';
  if(method==='GET'&&path===base+'/staff'){
    if(!owner)return fail(403,'Only the owner may manage staff.','FORBIDDEN');
@@ -144,6 +143,7 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  if(!old)return fail(404,'Order not found or not assigned to you.','NOT_FOUND');
  if(method==='GET')return ok({order:present(old),history:sales&&!old.closer_email?[]:await history(db,id)});
  if(method!=='PATCH'||!body)return fail(400,'Invalid order update.');
+ if(hr&&Object.keys(body).some(k=>!['expectedVersion','comment'].includes(k)))return fail(403,'HR may add comments only. Order status, payments and assignments cannot be changed.','FORBIDDEN');
  const oldStage=old.stage as Stage,stage=(body.stage??oldStage) as Stage;
  const version=body.expectedVersion;
  const claim=body.claim===true;
@@ -151,6 +151,7 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  if(claim&&Object.keys(body).some(k=>!['expectedVersion','claim'].includes(k)))return fail(400,'Claim the order before making additional updates.');
  if(sales&&!old.closer_email&&!claim)return fail(403,'Claim this order before updating it.','CLAIM_REQUIRED');
  const comment=claim?'Order claimed by sales closer.':clean(body.comment,2000);
+ if(hr&&!comment)return fail(400,'Enter a comment before saving.');
  if(!stages.includes(stage)||typeof version!=='number'||!Number.isInteger(version)||version!==old.version)return fail(409,'The order has changed. Refresh and try again.','VERSION_CONFLICT');
  if(stage!==oldStage&&!transition[oldStage]?.includes(stage))return fail(409,'That status transition is not allowed. Review the order history.');
  if(!owner&&stage!==oldStage&&!(member!.workflow_role==='closer'?closerStages:agentStages).includes(stage))return fail(403,'Your role cannot set this status.','FORBIDDEN');
@@ -168,12 +169,12 @@ export async function handleCrmWorkflowRoute(db:D1LikeDatabase,actor:Actor,metho
  if(!changed&&!comment)return fail(400,'Add a comment or change order details.');
  if((stage!==oldStage&&['cancelled','returned','failed'].includes(stage)||payment!==old.payment_status)&&!comment)return fail(400,'Add a reason or payment confirmation comment.');
  const stamp=now(),eventId=uid('ev'),nextVersion=version+1;
- const guard=owner?'':claim?' AND closer_email IS NULL':' AND '+assignedField+'=?';
+ const guard=owner?'':hr?" AND EXISTS(SELECT 1 FROM crm_hr_staff h JOIN staff_admins s ON s.email=h.email WHERE h.email=? AND s.status='active' AND s.role='order_dispatcher')":claim?' AND closer_email IS NULL':' AND '+assignedField+'=?';
  const args:unknown[]=[stage,closer,agent,due,nextVersion,eventId,stamp,id,version];if(!owner&&!claim)args.push(actor.email);
  const result=await db.batch([
   db.prepare("INSERT OR IGNORE INTO crm_order_workflows(order_id,stage,version,updated_at) SELECT id,status,0,updated_at FROM orders WHERE id=?").bind(id),
   db.prepare('UPDATE crm_order_workflows SET stage=?,closer_email=?,agent_email=?,next_followup_at=?,version=?,last_event_id=?,updated_at=? WHERE order_id=? AND version=?'+guard).bind(...args),
-  db.prepare('UPDATE orders SET status=?,payment_status=?,recognized_revenue=?,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM crm_order_workflows WHERE order_id=? AND last_event_id=?)').bind(canonicalStage(stage),payment,payment==='paid'?old.total_amount:0,stamp,id,id,eventId),
+  hr?db.prepare('UPDATE orders SET updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM crm_order_workflows WHERE order_id=? AND last_event_id=?)').bind(stamp,id,id,eventId):db.prepare('UPDATE orders SET status=?,payment_status=?,recognized_revenue=?,updated_at=? WHERE id=? AND EXISTS(SELECT 1 FROM crm_order_workflows WHERE order_id=? AND last_event_id=?)').bind(canonicalStage(stage),payment,payment==='paid'?old.total_amount:0,stamp,id,id,eventId),
   db.prepare(`INSERT INTO crm_order_history(id,order_id,at,actor_email,actor_name,event_type,stage_from,stage_to,payment_from,payment_to,closer_email,agent_email,comment,version)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM crm_order_workflows WHERE order_id=? AND last_event_id=?`).bind(eventId,id,stamp,actor.email,actor.displayName,changed?'updated':'comment',oldStage,stage,old.payment_status,payment,closer,agent,comment,nextVersion,id,eventId)
  ]);
